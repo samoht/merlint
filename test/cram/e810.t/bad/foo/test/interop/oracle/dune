@@ -1,2 +1,4 @@
 (test
- (name test))
+ (name test)
+ (deps
+  (source_tree traces)))
