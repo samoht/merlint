@@ -1183,7 +1183,8 @@ module Type_view = struct
     let buffer = Domain.DLS.get print_buffer in
     Buffer.clear buffer;
     let formatter = Fmt.with_buffer buffer in
-    Ocaml_typing.Printtyp.type_expr formatter ct;
+    Merlin.Cl_lock.with_state (fun () ->
+        Ocaml_typing.Printtyp.type_expr formatter ct);
     Fmt.flush formatter ();
     let rendered = Buffer.contents buffer in
     match rendered with

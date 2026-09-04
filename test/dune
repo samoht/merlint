@@ -63,8 +63,8 @@
  (deps
   (sandbox none)
   %{bin:merlint}
-  (alias ../lib/check)
-  (alias ../bin/check)
+  (alias_rec ../lib/check)
+  (alias_rec ../bin/check)
   (source_tree ../lib)
   (source_tree ../bin)
   ../.ocamlformat
