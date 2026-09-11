@@ -376,8 +376,8 @@ let file_view ?profiling ~load_file ~index ~backend filename =
   in
   File_view.v ~filename:source_filename ~content ~typedtree ()
 
-let setup_analysis ~filter ~analyze_set ~index ~index_is_partial ~file_view
-    project_root =
+let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
+    ~index_is_partial ~file_view project_root =
   (* Resolve a relative root (e.g. ".") against the cwd: the analyze_set paths
      derive from it via [Context.path_under], and [Context.project] requires
      those to be absolute so the file-view cache keys canonicalize. *)
@@ -396,7 +396,7 @@ let setup_analysis ~filter ~analyze_set ~index ~index_is_partial ~file_view
   in
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
-      ~index_is_partial ~file_view ()
+      ~whole_project_index ~index_is_partial ~file_view ()
   in
   let enabled_rules =
     Data.all_rules
@@ -769,10 +769,13 @@ let build_result ?(bail = false) ?(unresolved_files = [])
    the derived file set below shadows and the unclaimed accounting still needs.
 *)
 let analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set
-    ~analyze_roots ~index ~index_is_partial ~exclude ~include_vendored ~backend
-    project_root =
+    ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
+    ~include_vendored ~backend project_root =
   let idx = lazy (index ?pool ()) in
   let idx_value = Lazy.force idx in
+  let whole_idx =
+    match whole_index with None -> idx | Some f -> lazy (f ())
+  in
   let analyze_set =
     analysis_files ?analyze_set:requested_set ?analyze_roots ~include_vendored
       idx_value
@@ -780,8 +783,8 @@ let analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set
   in
   let file_view = file_view ?profiling ~load_file ~index:idx_value ~backend in
   let _config, project_ctx, enabled_rules =
-    setup_analysis ~filter ~analyze_set ~index:idx ~index_is_partial ~file_view
-      project_root
+    setup_analysis ~filter ~analyze_set ~index:idx
+      ~whole_project_index:whole_idx ~index_is_partial ~file_view project_root
   in
   Fs.reset_stats ();
   let files_analyzed = List.length analyze_set in
@@ -811,14 +814,14 @@ let analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set
     project_results file_results files_analyzed
 
 let run ?domain_mgr ~load_file ~filter ?analyze_set ?analyze_roots ~index
-    ?(index_is_partial = false) ?profiling ?bail ?(exclude = [])
+    ?whole_index ?(index_is_partial = false) ?profiling ?bail ?(exclude = [])
     ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ~root_dir:project_root () in
   let analyse ?pool () =
     analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set:analyze_set
-      ~analyze_roots ~index ~index_is_partial ~exclude ~include_vendored
-      ~backend project_root
+      ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
+      ~include_vendored ~backend project_root
   in
   Fun.protect
     ~finally:(fun () ->

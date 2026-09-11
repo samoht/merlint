@@ -85,6 +85,7 @@ val run :
   ?analyze_set:Fpath.t list ->
   ?analyze_roots:Fpath.t list ->
   index:(?pool:Eio.Executor_pool.t -> unit -> Project_index.t) ->
+  ?whole_index:(unit -> Project_index.t) ->
   ?index_is_partial:bool ->
   ?profiling:Profiling.t ->
   ?bail:bool ->
@@ -108,6 +109,13 @@ val run :
     [analyze_roots] adds every indexed source file below those directories. If
     both are omitted, iteration defaults to every source file the project index
     knows about.
+
+    [whole_index] is the index over every package the source tree declares,
+    which the rules whose question is about the PROJECT read through
+    {!Context.whole_project_index} rather than the possibly narrowed [index]. It
+    is called at most once and only by such a rule, so a run that asks no
+    project-wide question never pays for it. Omitted, those rules read [index],
+    which is the same answer whenever the caller narrowed nothing.
 
     [index_is_partial] says that [index] scans part of the source tree only, so
     a lookup that resolves to nothing may be a fact this scan never gathered

@@ -53,6 +53,17 @@ let expected_lib_path test_file =
         Some (String.sub basename 5 (String.length basename - 5) ^ ".ml")
       else None
 
+(* THE INDEX THIS RULE READS IS THE PROJECT'S, NOT THE RUN'S.
+
+   "Does any package provide the library module this test names" is a question
+   about the tree. Asked of an index scoped to the files the run was asked
+   about, a package next door is never walked and every module it provides
+   reads as a module nobody provides -- so a test whose library module lives in
+   a SIBLING package was reported as having no library module at all, and the
+   finding was about the scope the question was asked in. The analysis set is
+   untouched: what this rule REPORTS on is still the run's own files. *)
+let index ctx = Context.whole_project_index ctx
+
 let library_module_path ctx file =
   let file = Context.resolve ctx file in
   let rel_file = Fpath.v (Context.project_relative_path ctx file) in
@@ -149,7 +160,7 @@ type scan = { names : String_set.t; unread : string list }
 let artefact_free_source ctx =
   let norm path = Fpath.(v path |> normalize |> to_string) in
   let artefact_free =
-    Project_index.artefact_free_source_files (Context.index ctx)
+    Project_index.artefact_free_source_files (index ctx)
     |> List.map (fun p -> norm (Fpath.to_string p))
     |> String_set.of_list
   in
@@ -238,7 +249,7 @@ let check_test_file ~library_module_paths ~referenced_modules ~unscanned
    libraries -- the modules a test in this stanza is entitled to exercise even
    when the source directory does not mirror the test directory. *)
 let stanza_provided_basenames ctx (stanza : Project_index.source_stanza) =
-  let index = Context.index ctx in
+  let index = index ctx in
   stanza.libraries
   |> List.concat_map (Project_index.libraries_of_name index)
   |> List.concat_map Project_index.Library.files
@@ -258,7 +269,7 @@ let stanza_provided_basenames ctx (stanza : Project_index.source_stanza) =
   |> String_set.of_list
 
 let enumerate ctx =
-  let libraries = Project.Query.source_libraries (Context.index ctx) in
+  let libraries = Project.Query.source_libraries (index ctx) in
   let library_module_paths = library_module_paths ctx libraries in
   let library_source_files = library_source_files ctx libraries in
   let scan = scan_libraries ctx library_source_files in

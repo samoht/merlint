@@ -73,6 +73,9 @@ type project = {
       (** Monopam package/library index: opam pkg -> dune library -> modules,
           tags, depends, source directories. Walks the monorepo source tree and
           the [_opam/lib/] install tree. Built on first access. *)
+  whole_project_index : Project_index.t memo;
+      (** Every package the source tree declares, whatever this run was asked
+          about. See {!whole_project_index}. *)
   file_view_cache : path -> File_view.t;
       (** Project-wide memoized file views, shared by project-scoped and
           file-scoped rules. *)
@@ -117,6 +120,7 @@ val project :
   ?file_view:(path -> File_view.t) ->
   ?file_content:(path -> string) ->
   ?index_is_partial:bool ->
+  ?whole_project_index:Project_index.t Lazy.t ->
   config:Config.t ->
   project_root:path ->
   analyze_set:path list ->
@@ -126,10 +130,23 @@ val project :
 (** [project ~config ~project_root ~analyze_set ~index ()] creates a project
     context. [analyze_set] is the source set matched by the user's
     [merlint <args>] invocation; project-scoped rules should restrict their work
-    to it. *)
+    to it. [whole_project_index] is the index over every package the tree
+    declares, for the rules whose question is about the project; it defaults to
+    [index], which is the same index whenever the caller narrowed nothing. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
+
+val whole_project_index : project -> Project_index.t
+(** [whole_project_index p] forces and returns the index over every package the
+    source tree declares, which is what a rule asking a question about the
+    PROJECT must read. [index] is scoped to what this run was asked about, so a
+    package the run never named is absent from it and every library that package
+    provides resolves to nothing there, exactly as a library nobody provides
+    does -- a finding computed from that is about the scope the question was
+    asked in and not about the tree. It is the same value as {!index} when the
+    caller narrowed nothing, and is built on first access, so a run whose rules
+    ask no project-wide question never pays for it. *)
 
 val index_is_partial : project -> bool
 (** [index_is_partial p] is [true] when this run built its project index over

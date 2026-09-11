@@ -645,18 +645,18 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
 
 let run_engine ?domain_mgr ~load_file ?profiling ~json_output ~bail ~exclude
     ~include_vendored ~index_is_partial rule_filter analyze_set analyze_roots
-    build_index project_root =
+    build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
       Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
-        ?analyze_roots ~index:build_index ~index_is_partial ?profiling ~bail
-        ~exclude ~include_vendored project_root
+        ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
+        ?profiling ~bail ~exclude ~include_vendored project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
           Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
-            ?analyze_roots ~index:build_index ~index_is_partial ?profiling ~bail
-            ~exclude ~include_vendored project_root
+            ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
+            ?profiling ~bail ~exclude ~include_vendored project_root
       | Error msg ->
           (* An empty result here would report a run that examined nothing as a
              clean one. The filter is merlint's own literal, so a parse failure
@@ -710,7 +710,8 @@ let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
 let run_analysis ?domain_mgr ~load_file ~json_output ~repair ~skipped
     ~index_is_partial project_root analyze_set analyze_roots
     (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
-    rule_filter show_profile ~bail ~exclude ~include_vendored =
+    (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
+    ~exclude ~include_vendored =
   let profiling_state =
     if show_profile then Some (Merlint.Profiling.v ()) else None
   in
@@ -721,7 +722,7 @@ let run_analysis ?domain_mgr ~load_file ~json_output ~repair ~skipped
   let analyse () =
     run_engine ?domain_mgr ~load_file ?profiling:profiling_state ~json_output
       rule_filter ~bail ~exclude ~include_vendored ~index_is_partial analyze_set
-      analyze_roots build_index project_root
+      analyze_roots build_index whole_index project_root
   in
   let result = analyse () in
   let repaired, result =
@@ -1115,6 +1116,53 @@ let installed_index_mode rule_filter =
   in
   if dep_rule_enabled then Project_index.Referenced else Project_index.Skip
 
+(* THE TWO INDEXES A RUN READS, EACH BUILT AT MOST ONCE.
+
+   The first is scoped to what this run was asked about, which is what keeps a
+   one-file run from walking sixty-nine packages: measured 2026-09-11,
+   Project_index.build is 605 ms over one file's package and 3813 ms over every
+   one of them. Every rule reads it, and the ones that answer "I cannot tell"
+   rather than guess when it is partial go on doing that.
+
+   The second is the whole source tree, for a rule whose question is about the
+   PROJECT and cannot be answered from a scope. E610 asks whether any package
+   provides the library module a test names, and over a one-file scope a module
+   a SIBLING package provides reads as a module nobody provides, so the rule
+   fired on a correct tree: over space/test/test_registry_refusal.ml, whose
+   module is in space-build, merlint reported it missing and exited 1 at file
+   scope, and reported nothing and exited 0 over both packages, on one tree and
+   one binary.
+
+   It is built on first access and only if such a rule reads it, and a caller
+   that narrowed nothing gets the first one back, so there is one scan. *)
+let project_indexes ~fs ~monorepo ~installed ~index_roots =
+  let scoped = ref None in
+  let build_index ?pool () =
+    match !scoped with
+    | Some index -> index
+    | None ->
+        let index =
+          build_project_index ~fs ~monorepo ?roots:index_roots ~installed ?pool
+            ()
+        in
+        scoped := Some index;
+        index
+  in
+  let whole = ref None in
+  let whole_index () =
+    match !whole with
+    | Some index -> index
+    | None ->
+        let index =
+          match index_roots with
+          | None -> build_index ()
+          | Some _ -> build_project_index ~fs ~monorepo ~installed ()
+        in
+        whole := Some index;
+        index
+  in
+  (build_index, whole_index)
+
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
     ?(include_vendored = false) ?(json_output = false) files =
@@ -1147,17 +1195,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     | Some roots -> not (List.exists (root_covers ~monorepo) roots)
   in
   let installed = installed_index_mode rule_filter in
-  let index_cache = ref None in
-  let build_index ?pool () =
-    match !index_cache with
-    | Some index -> index
-    | None ->
-        let index =
-          build_project_index ~fs ~monorepo ?roots:index_roots ~installed ?pool
-            ()
-        in
-        index_cache := Some index;
-        index
+  let build_index, whole_index =
+    project_indexes ~fs ~monorepo ~installed ~index_roots
   in
   let lazy_index = lazy (build_index ()) in
   maybe_build_project mgr ~json_output ~clock ~project_root ~analyze_roots
@@ -1171,8 +1210,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
          ~index:(fun () -> build_index ())
          mgr)
     ~skipped ~index_is_partial project_root analyze_set analyze_roots
-    analysis_index rule_filter show_profile ~bail ~exclude:exclude_patterns
-    ~include_vendored
+    analysis_index whole_index rule_filter show_profile ~bail
+    ~exclude:exclude_patterns ~include_vendored
 
 let files =
   let doc =

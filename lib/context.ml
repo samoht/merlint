@@ -53,6 +53,15 @@ type project = {
   lib_modules : string list memo;
   test_modules : string list memo;
   index : Project_index.t memo;
+  whole_project_index : Project_index.t memo;
+      (** The index over every package the source tree declares, whatever this
+          run was asked about. A rule whose question is about the project rather
+          than about the files -- E610 asks whether any package provides the
+          library module a test names -- reads this one, because a package the
+          run never asked about still answers it and an index scanned for the
+          asked-about files alone would call a module it provides a module
+          nobody provides. It is the same index as {!index} when the caller
+          narrowed nothing, and is forced only by a rule that reads it. *)
   file_view_cache : path -> File_view.t;
   file_content_cache : path -> string;
   unevaluated : unevaluated;
@@ -214,9 +223,14 @@ let discover_test_stanzas ~index =
   |> List.concat_map Project_index.Package.test_stanzas
   |> List.sort_uniq compare
 
-let project ?file_view ?file_content ?(index_is_partial = false) ~config
-    ~project_root ~analyze_set ~index () =
+let project ?file_view ?file_content ?(index_is_partial = false)
+    ?whole_project_index ~config ~project_root ~analyze_set ~index () =
   let index_memo = memo (fun () -> Lazy.force index) in
+  let whole_index_memo =
+    match whole_project_index with
+    | None -> index_memo
+    | Some whole -> memo (fun () -> Lazy.force whole)
+  in
   let analyze_set_tbl = Hashtbl.create (List.length analyze_set) in
   List.iter (fun file -> Hashtbl.replace analyze_set_tbl file ()) analyze_set;
   let in_analyze_set file = Hashtbl.mem analyze_set_tbl file in
@@ -246,6 +260,7 @@ let project ?file_view ?file_content ?(index_is_partial = false) ~config
     test_modules =
       memo (fun () -> discover_test_modules ~index:(force_memo index_memo));
     index = index_memo;
+    whole_project_index = whole_index_memo;
     file_view_cache;
     file_content_cache;
     unevaluated = no_unevaluated ();
@@ -253,6 +268,7 @@ let project ?file_view ?file_content ?(index_is_partial = false) ~config
   }
 
 let index_is_partial ctx = ctx.index_is_partial
+let whole_project_index ctx = force_memo ctx.whole_project_index
 
 (* Project rules run concurrently on the executor pool, so the sink takes the
    lock for the append. It is taken per undecidable question, and a run that
