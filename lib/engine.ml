@@ -151,10 +151,13 @@ let warn_unresolved ~index ~analyzed ~unclaimed stats =
   missing
 
 (* The other way a run can be left without a typedtree for a file it was asked
-   to analyse: the compiler read the source in full and refused it. That is not
-   the warning above -- [dune build] is what the user would be sent to there,
-   and here it reaches the same error -- so it gets its own, and says the one
-   thing that does clear it. Asked of [analyzed] alone, for the same reason. *)
+   to analyse: the typechecker refused the source. That is not the warning above
+   -- there, nothing said what to type the file against at all -- so it gets its
+   own, and names what clears it. The error is not always the source's own: a
+   module the build has not produced yet leaves a correct buffer unbound, and a
+   tree built from that refusal would report the file as mentioning nothing the
+   typechecker could not place. Asked of [analyzed] alone, for the same
+   reason. *)
 let warn_uncompilable ~analyzed ~unclaimed stats =
   let in_scope = path_mem analyzed in
   let is_unclaimed = path_mem unclaimed in
@@ -167,14 +170,15 @@ let warn_uncompilable ~analyzed ~unclaimed stats =
      let n = List.length broken in
      Log.warn (fun m ->
          m
-           "@[<v>%d file%s not compile, so the compiler left only the part of \
-            the unit it typed before the error and the rules that read a \
-            typedtree were skipped. Fix the compile error%s; no build produces \
-            an artefact for %s until then.%a@]"
+           "@[<v>%d file%s refused by the typechecker, so nothing describes %s \
+            and the rules that read a typedtree were skipped. Fix the error%s \
+            the source carries, or build the module%s it names that nothing \
+            has compiled yet.%a@]"
            n
-           (if n = 1 then " does" else "s do")
-           (if n = 1 then "" else "s")
+           (if n = 1 then " was" else "s were")
            (if n = 1 then "it" else "them")
+           (if n = 1 then "" else "s")
+           (if n = 1 then "" else "s")
            pp_sample broken));
   broken
 
