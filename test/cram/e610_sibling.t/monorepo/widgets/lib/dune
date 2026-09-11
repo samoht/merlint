@@ -1,0 +1,4 @@
+(library
+ (name widgets)
+ (public_name e610-widgets)
+ (flags :standard -w -32))
