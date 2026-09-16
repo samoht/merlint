@@ -1,10 +1,6 @@
 (** Thin counted wrappers around [Sys] / [Stdlib] filesystem primitives so rules
-    can be profiled by I/O class (directory scans, existence checks,
-    open-for-read).
-
-    The counters are process-level and reset by {!reset_stats}; the engine
-    snapshots them via {!stats} after each run and logs them alongside the other
-    I/O numbers. *)
+    can be profiled by I/O class. The counters are process-level and reset by
+    {!reset_stats}; the engine snapshots them via {!stats} after each run. *)
 
 type counters = {
   mutable readdirs : int;

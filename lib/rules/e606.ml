@@ -1,5 +1,3 @@
-(** E606: Test Files Mixed From Different Libraries *)
-
 type payload = { test_module : string; library_name : string }
 
 let ml_module file =

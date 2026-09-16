@@ -1,5 +1,3 @@
-(** Tests for Data module *)
-
 let test_all_rules_count () =
   (* Test that we have the expected number of rules *)
   let rule_count = List.length Merlint.Data.all_rules in
@@ -14,7 +12,6 @@ let test_rule_codes_unique () =
     "all codes unique" (List.length codes) (List.length unique_codes)
 
 let test_rule_categories () =
-  (* Test that rules have valid categories *)
   let categories =
     List.map (fun r -> Merlint.Rule.category r) Merlint.Data.all_rules
   in
@@ -25,7 +22,6 @@ let test_rule_categories () =
     categories
 
 let test_rule_codes () =
-  (* Test that rules have valid codes *)
   let rules = Merlint.Data.all_rules in
   List.iter
     (fun rule ->

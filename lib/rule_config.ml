@@ -38,13 +38,10 @@ let regex_of_glob pattern =
         (* ? matches any single character except / *)
         convert (']' :: '/' :: '^' :: '[' :: acc) rest
     | '.' :: rest ->
-        (* Escape dots *)
         convert ('.' :: '\\' :: acc) rest
     | '[' :: rest ->
-        (* Escape brackets *)
         convert ('[' :: '\\' :: acc) rest
     | ']' :: rest ->
-        (* Escape brackets *)
         convert (']' :: '\\' :: acc) rest
     | c :: rest -> convert (c :: acc) rest
   in

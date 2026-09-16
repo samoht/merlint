@@ -1,5 +1,3 @@
-(** E333: Prefer [<dst>_of_<src>] over [<src>_to_<dst>] / [<dst>_from_<src>] *)
-
 type kind =
   | Sep_or_t_pattern
   | To_prefix_non_t of {
@@ -138,7 +136,7 @@ let is_t_sourced ~aliases ct =
 
 (** Suggested rename. For [_to_] (left=src, right=dst): [<dst>_of_<src>] swaps
     the sides. For [_from_] (left=dst, right=src): [<dst>_of_<src>] is just
-    [<left>_of_<right>] — same word order, different separator. *)
+    [<left>_of_<right>] -- same word order, different separator. *)
 let suggested_name ~sep (left, right) =
   match sep with
   | "_to_" -> right ^ "_of_" ^ left
@@ -152,7 +150,7 @@ let try_pattern ~sep name =
 
 (** Module-local type [t] is implicit context. Names like [foo_of_t] and
     [t_of_foo] mention it redundantly and should collapse to the shorter
-    [to_foo] / [of_foo] forms — the stdlib convention for module-internal
+    [to_foo] / [of_foo] forms -- the stdlib convention for module-internal
     conversions ([List.to_seq], [Bytes.to_string], [String.of_seq]). Only fires
     when the [t] half is a literal single-character word. *)
 let try_t_pattern name =
@@ -230,7 +228,7 @@ let to_prefix_issue ~loc ~aliases ~name ~ct =
 (* Names starting with underscore are deliberately marked as unused
    (warning 32). Renaming them yields a still-leading-[_] name, which keeps
    the warning, OR a name without [_] which trips warning 32 again. Either
-   way the rename isn't safe — leave these alone. *)
+   way the rename isn't safe -- leave these alone. *)
 let is_underscore_prefixed name = String.length name > 0 && name.[0] = '_'
 
 let check_item ~config ~module_name ~aliases item =

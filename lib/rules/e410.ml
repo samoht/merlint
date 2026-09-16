@@ -1,5 +1,3 @@
-(** E410: Bad Documentation Style *)
-
 type payload = { value_name : string; location : Location.t; issue : string }
 
 let doc_signature labels =

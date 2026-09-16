@@ -1,5 +1,3 @@
-(** E610: Test Without Library *)
-
 module Issue_location = Location
 
 type payload = {

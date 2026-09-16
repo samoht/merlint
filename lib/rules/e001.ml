@@ -1,5 +1,3 @@
-(** E001: High Cyclomatic Complexity *)
-
 type payload = { name : string; complexity : int; threshold : int }
 (** Payload for complexity issues *)
 

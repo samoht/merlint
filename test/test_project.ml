@@ -65,7 +65,6 @@ let test_config_files_nested () =
   write_file (Filename.concat sub "merlint.toml") "max-complexity = 15";
   let configs = Project.config_files sub in
   Alcotest.(check int) "two configs" 2 (List.length configs);
-  (* Outermost first *)
   Alcotest.(check bool)
     "outermost first" true
     (String.length (List.nth configs 0) < String.length (List.nth configs 1))

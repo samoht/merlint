@@ -1,5 +1,3 @@
-(** E810: Missing regen alias in traces/dune *)
-
 type payload = { dir : string }
 
 let traces_dune ctx (dir : Interop.oracle_dir) =

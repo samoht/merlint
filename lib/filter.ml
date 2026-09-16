@@ -30,7 +30,6 @@ let pp ppf t =
         Fmt.(list ~sep:(const string "-") string)
         t.disabled
 
-(* Error helper functions *)
 let err_invalid_range range_str = Error ("Invalid range format: " ^ range_str)
 let err_invalid_spec spec = Error ("Invalid rule specification: " ^ spec)
 

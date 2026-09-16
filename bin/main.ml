@@ -45,13 +45,11 @@ let relativize_rendered_issue text =
   Buffer.contents buf
 
 let print_issue_group (error_code, issues) =
-  (* Sort issues within each group by location *)
-  let sorted_issues = List.sort Merlint.Rule.Run.compare issues in
+    let sorted_issues = List.sort Merlint.Rule.Run.compare issues in
   match sorted_issues with
   | [] -> ()
   | first_issue :: _ ->
-      (* Get title from the first issue *)
-      let title = Merlint.Rule.Run.title first_issue in
+            let title = Merlint.Rule.Run.title first_issue in
       let issue_count = List.length sorted_issues in
       let issue_word = if issue_count = 1 then "issue" else "issues" in
       Fmt.pr "  %a %a (%d %s)@."
@@ -62,8 +60,7 @@ let print_issue_group (error_code, issues) =
         (Console.Style.styled Console.Style.bold Fmt.string)
         title issue_count issue_word;
 
-      (* Find the rule to get the hint *)
-      let rule_opt =
+            let rule_opt =
         List.find_opt
           (fun rule -> Merlint.Rule.code rule = error_code)
           Merlint.Data.all_rules
@@ -72,16 +69,14 @@ let print_issue_group (error_code, issues) =
       | Some rule ->
           let hint = Merlint.Rule.hint rule in
           let wrapped_hint = wrap_text ~indent:2 hint in
-          (* Print each line of the hint in gray *)
-          String.split_on_char '\n' wrapped_hint
+                    String.split_on_char '\n' wrapped_hint
           |> List.iter (fun line ->
               Fmt.pr "%a@."
                 (Console.Style.styled Console.Style.faint Fmt.string)
                 line)
       | None -> ());
 
-      (* Print each issue with location and description *)
-      if List.length sorted_issues > 0 then
+            if List.length sorted_issues > 0 then
         List.iter
           (fun issue ->
             let text =
@@ -90,7 +85,6 @@ let print_issue_group (error_code, issues) =
             Fmt.pr "  - %s@." text)
           sorted_issues
 
-(** Group issues by error code *)
 let group_issues_by_code issues =
   List.fold_left
     (fun acc issue ->
@@ -103,9 +97,7 @@ let group_issues_by_code issues =
       (error_code, issue :: current) :: List.remove_assoc error_code acc)
     [] issues
 
-(* Merlint_doc.Exit_status owns the mask, its reserved-value check and the
-   manual entry that publishes it; the comment there says why each bit exists.
-   The status is read here and nowhere else. *)
+(* The status is read here and nowhere else. *)
 let exit_with_status ~unchecked ~skipped ~failed all_issues =
   match
     Merlint_doc.Exit_status.of_run ~findings:(List.length all_issues) ~unchecked
@@ -299,21 +291,12 @@ module Json_report = struct
     failure f.rule (Option.map report_path f.file) kind f.error
 
   (* A run that examined less than it was asked to reports a non-zero status for
-     it, and the document says so too, so a caller reading the JSON and a caller
-     reading the exit status never disagree. It names the files as well as
-     counting them: a caller whose question is "what did this run not look at"
-     reads the answer here instead of rediscovering it a directory at a time.
-     [unchecked] counts the two sets a build or an edit fixes; [skipped_paths]
-     is apart from them because nothing merlint does fixes it;
-     [failed_checks] is apart from both because nothing in the tree it was
-     reading caused it, and it counts checks rather than files: a [crashed]
-     member is a defect in merlint, an [unevaluated] one names the fact a rule
-     needed and this run's project index does not hold. The text report counts
-     these and stops; this is where the whole set is named. [build_failure] is
-     apart from all four: no verdict was computed at all, so its report has
-     zero counts and names the failed instrument instead of putting every
-     source under [unchecked_files]. [passed] is false while any of the four
-     has a member, and in every refused report. *)
+     it and names the files, so a caller reading the JSON and a caller reading
+     the exit status never disagree. [unchecked] counts the two sets a build or
+     an edit fixes; [skipped_paths] nothing merlint can fix; [failed_checks]
+     counts checks, not files, and no tree state caused it. [build_failure] is
+     apart: no verdict was computed at all. [passed] is false while any has a
+     member, and in every refused report. *)
   let of_analysis ~project_root ~files_analyzed ~rules_applied ~unchecked_files
       ~unclaimed_files ~skipped ~failed ~excluded issues =
     let issues =
@@ -331,10 +314,8 @@ module Json_report = struct
       issues
       (List.map exclusion_of_engine excluded)
 
-  (* Every refused run reports the same document: no counts, and
-     [build_failure] naming the instrument that failed. [kind] is the
-     machine-readable half, so a caller tells "your tree does not build" from
-     "merlint does not work" by reading a field rather than the prose. *)
+  (* Every refused run reports the same document: no counts, and [build_failure]
+     naming the instrument that failed. [kind] is the machine-readable half. *)
   let refused ~project_root ~kind ~error =
     v project_root 0 0 0 0 [] [] [] []
       (Some (build_failure kind error))
@@ -360,11 +341,8 @@ let print_json_refusal ~project_root reason =
     ~error:(Merlint.Build.message reason)
   |> Json_report.print
 
-(* A refusal whose cause is merlint rather than the tree it was pointed at. It
-   ends where the others end -- nothing analysed, status 4 -- because a caller
-   acts on that identically: it stops and reads the text. The distinction it
-   does act on is in the document, under [kind], which is the field built to
-   carry it. *)
+(* A refusal whose cause is merlint rather than the tree: it ends like the
+   others, but [kind] carries the distinction the caller acts on. *)
 let refuse_internal ~json_output ~project_root error =
   if json_output then
     Json_report.refused ~project_root ~kind:"internal" ~error
@@ -377,7 +355,6 @@ let refuse_internal ~json_output ~project_root error =
   end;
   Stdlib.exit Merlint_doc.Exit_status.refused
 
-(* Group issues by category for visual reporting *)
 let group_issues_by_category all_issues =
   let all_categories =
     [
@@ -397,8 +374,7 @@ let group_issues_by_category all_issues =
         List.filter
           (fun issue ->
             let code = Merlint.Rule.Run.code issue in
-            (* Find the rule to get its category *)
-            match
+                        match
               List.find_opt
                 (fun r -> Merlint.Rule.code r = code)
                 Merlint.Data.all_rules
@@ -412,7 +388,6 @@ let group_issues_by_category all_issues =
       (category_name, category_issues))
     all_categories
 
-(* Print issues grouped by category *)
 let print_categorized_issues issues_by_category =
   List.iter
     (fun (category_name, issues) ->
@@ -424,8 +399,7 @@ let print_categorized_issues issues_by_category =
            (Merlint.Report.print_status category_passed))
         category_name total_issues;
 
-      (* Group by error code and print *)
-      if total_issues > 0 then
+            if total_issues > 0 then
         let grouped_issues = group_issues_by_code issues in
         let sorted_groups =
           List.sort (fun (a, _) (b, _) -> String.compare a b) grouped_issues
@@ -433,7 +407,6 @@ let print_categorized_issues issues_by_category =
         List.iter print_issue_group sorted_groups)
     issues_by_category
 
-(* Title of the rule with the given code, or the code itself if unknown. *)
 let rule_title_of_code code =
   match
     List.find_opt (fun r -> Merlint.Rule.code r = code) Merlint.Data.all_rules
@@ -441,14 +414,12 @@ let rule_title_of_code code =
   | Some rule -> Merlint.Rule.title rule
   | None -> code
 
-(* Format the per-code breakdown into a single string. *)
 let format_breakdown breakdown =
   if List.length breakdown <= 2 then String.concat ", " breakdown
   else
     let first_two = List.filteri (fun i _ -> i < 2) breakdown in
     Fmt.str "%s, ..." (String.concat ", " first_two)
 
-(* Build a summary row for one category, or None when there are no issues. *)
 let summary_row (category_name, issues) =
   let count = List.length issues in
   if count = 0 then None
@@ -465,7 +436,6 @@ let summary_row (category_name, issues) =
     let details = format_breakdown breakdown in
     Some [ category_name; Fmt.str "%d (%s)" count details ]
 
-(* Print summary table by category *)
 let print_summary_table issues_by_category =
   let rows = List.filter_map summary_row issues_by_category in
   if rows <> [] then (
@@ -486,11 +456,8 @@ let print_summary_table issues_by_category =
     in
     Fmt.pr "%a@." Console.Table.pp table)
 
-(* What to do about files nothing could be read for. Nothing merlint can read
-   from the tree says why an artefact is missing, so the only thing left to say
-   is that merlint already tried the build -- which it does whenever a file it
-   was asked to read has no artefact -- and the build itself is what needs
-   looking at. *)
+(* What to do about files nothing could be read for: merlint already tried the
+   build whenever such a file was named, so the build itself needs looking at. *)
 let unchecked_remedy ~project_root ~repaired =
   if not repaired then None
   else
@@ -503,10 +470,8 @@ let unchecked_remedy ~project_root ~repaired =
       Fpath.pp root
 
 (* A run that examined less than it was asked to reports what it could not
-   reach and, when the tree says why, what to do about it. A file gets here two
-   ways: it was named for analysis and nothing said what to type it against,
-   which a build answers, or no dune stanza claims it at all, in which case no
-   rule ran on it and a build changes nothing. *)
+   reach. A file gets here because nothing said what to type it against, which a
+   build answers, or because no dune stanza claims it, which a build does not. *)
 let print_incomplete ?remedy unchecked =
   let plural = if unchecked = 1 then "" else "s" in
   let it = if unchecked = 1 then "it" else "them" in
@@ -518,18 +483,10 @@ let print_incomplete ?remedy unchecked =
     unchecked plural it it;
   match remedy with Some remedy -> Fmt.pr "%s@." remedy | None -> ()
 
-(* merlint has rules for .ml and .mli and for no other kind of file, so a path
-   of any other kind is one it read nothing of. The report answers for the
-   files it did read, and a caller reads that as the verdict over every
-   argument it gave, so the paths that carried no verdict are named here.
-
-   Named, not refused. A path that does not exist refuses the whole run because
-   the caller's list is wrong and no verdict computed from a wrong list means
-   anything. This list is not wrong: linting the files a change touched names
-   dune stanzas, cram transcripts and shell scripts beside the sources, and
-   refusing that would leave the caller nothing to run. So the run answers for
-   what it can read and says, in the summary and in the status, that it read
-   less than it was given. *)
+(* merlint has rules for .ml and .mli only, so a path of any other kind is one
+   it read nothing of. Named, not refused: the caller's list is not wrong, and
+   refusing would leave it nothing to run. The run answers for what it can read
+   and says in the summary and the status that it read less than it was given. *)
 let print_skipped skipped =
   let n = List.length skipped in
   Fmt.pr
@@ -541,10 +498,8 @@ let print_skipped skipped =
   List.iter (fun path -> Fmt.pr "    %s@." path) skipped
 
 (* A check that raised did not run, and what it returned is what a check that
-   ran and found nothing returns. The difference between those two is the whole
-   of what a caller reading "0 issues" is entitled to know, so the summary says
-   which of them this was. The engine's warning already names each one, and
-   naming them twice would leave two lists to disagree. *)
+   found nothing returns. The summary says which of the two this was; the
+   engine's warning already names each one. *)
 let print_crashed failures =
   let n = List.length failures in
   Fmt.pr
@@ -559,28 +514,18 @@ let print_crashed failures =
     (if n = 1 then "it" else "them")
 
 (* A rule that could not evaluate is the third way an empty finding list is
-   produced, beside a rule that found nothing and a rule that crashed. The
-   summary counts it and the exit status carries it, and that is all it gets:
-   the count is what a reader needs, and --json names the rule and the fact it
-   could not resolve for a reader who wants more.
-
-   Counted by rule, not by question. One rule that could not resolve forty
-   names is one rule this run did not check, and a count of forty would read as
-   forty rules. Deduplication is over the rule code, so a failure carrying no
-   code still counts as one. *)
+   produced. Counted by rule, not by question: one rule that could not resolve
+   forty names is one rule this run did not check. Deduplication is over the rule
+   code, so a failure carrying no code still counts as one. *)
 let rules_unchecked failures =
   List.map (fun (f : Merlint.Engine.failure) -> f.rule) failures
   |> List.sort_uniq (Option.compare String.compare)
   |> List.length
 
 (* What the summary line adds when the run answered for less than it was given.
-   The four reasons are counted apart because they are fixed apart: an
-   unchecked file is one merlint was going to read and could not, which a build
-   or an edit answers; a skipped path is one it has no rule for, which only
-   dropping it from the arguments answers; a crashed check is a defect in
-   merlint, which only merlint answers; and a rule that was not checked needed a
-   fact the project index does not hold, which widening the run or building the
-   tree answers. *)
+   The four reasons are counted apart because they are fixed apart: a build or an
+   edit for an unchecked file, dropping the argument for a skipped path, merlint
+   itself for a crash, and a wider run or a built tree for an unevaluated rule. *)
 let incomplete_clauses ~unchecked ~skipped ~crashed ~unevaluated =
   let clause n singular plural =
     if n = 0 then []
@@ -591,12 +536,9 @@ let incomplete_clauses ~unchecked ~skipped ~crashed ~unevaluated =
   @ clause crashed "check crashed" "checks crashed"
   @ clause unevaluated "rule not checked" "rules not checked"
 
-(* Print summary and status *)
-(* A run whose typedtree-backed rules could not read an artefact, or that was
-   handed a path it has no rule for, examined less than it was asked to. Saying
-   only "0 issues" would report that as the same outcome as a complete run, so
-   what it did not answer for goes in the summary line itself, where a caller
-   reading the last line of output sees it. *)
+(* A run missing an artefact, or handed a path it has no rule for, examined
+   less than it was asked to; what it did not answer for goes in the summary
+   line, where a caller reading the last line of output sees it. *)
 let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
     all_issues rules_applied =
   let total_issues = List.length all_issues in
@@ -658,9 +600,8 @@ let run_engine ?domain_mgr ~load_file ?profiling ~json_output ~bail ~exclude
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
             ?profiling ~bail ~exclude ~include_vendored project_root
       | Error msg ->
-          (* An empty result here would report a run that examined nothing as a
-             clean one. The filter is merlint's own literal, so a parse failure
-             is a defect in merlint and it says so rather than passing. *)
+          (* An empty result would report a run that examined nothing as a clean
+             one; a parse failure here is a defect in merlint, not a pass. *)
           Fmt.kstr
             (refuse_internal ~json_output ~project_root)
             "the default rule filter does not parse: %s" msg)
@@ -684,12 +625,9 @@ let print_exclusion_stats all_excluded =
   end
 
 (* The human-readable report: the file count, the findings by category, the
-   summary line, and the profiling tables when asked for.
-
-   The count leads every run, zero included. It used to be omitted at zero, so
-   the only way to tell a verdict over nothing from a verdict over the tree was
-   to notice a line that was not there, and a reader who did not know to look
-   read "All checks passed" as the answer it appears to be. *)
+   summary line, and the profiling tables when asked for. The count leads every
+   run, zero included, so a verdict over nothing is never read as a verdict
+   over the tree. *)
 let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
     ~skipped ~failed ~repaired ~excluded ~profiling issues =
   Fmt.pr "Running merlint analysis...@.@.Analyzing %d files@.@." files_analyzed;
@@ -742,10 +680,9 @@ let run_analysis ?domain_mgr ~load_file ~json_output ~repair ~skipped
   } =
     result
   in
-  (* One number, three reasons. A file nothing said what to type against, one
-     the compiler refused, and one no stanza compiles are all files this run
-     says nothing about, and a summary that counted only some of them would
-     report a gap as a clean run. *)
+  (* One number, three reasons: a file nothing said what to type against, one the
+     compiler refused, and one no stanza compiles are all files this run says
+     nothing about. *)
   let unchecked_files = unresolved_files @ uncompilable_files in
   let unchecked = List.length unchecked_files + List.length unclaimed_files in
   if json_output then
@@ -759,27 +696,14 @@ let run_analysis ?domain_mgr ~load_file ~json_output ~repair ~skipped
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
 
-(* merlint asked dune for the artefacts its typedtree-backed rules read, and did
-   not get them. What it used to print was a warning, then "Function type
-   analysis may not work properly", then "Continuing with analysis..." -- which
-   is the sentence "this verdict was computed without the artefacts it rests
-   on", written in a register nobody re-reads. It was read as advisory: a
-   pre-commit hook over 233 files printed "All checks passed!" and exited 0 on a
-   build that never ran, while another session held the dune root.
+(* merlint asked dune for the artefacts its typedtree-backed rules read and did
+   not get them. A run that could not build cannot tell a clean tree from an
+   untypechecked one, so the whole run is refused: no partial verdict is
+   reported, and no number is produced that a caller could read as one.
 
-   There is no continuing. A run that could not build cannot tell a clean tree
-   from an untypechecked one, and either answer it printed would be a guess. So
-   the whole run is refused, the way a path that does not exist is refused: no
-   partial verdict is reported, and no number is produced that a caller could
-   read as one.
-
-   The two causes differ in what merlint does before giving up, never in where
-   it ends up. A build that could not start because another dune holds the root
-   is waited on -- bounded, and saying each time what it is waiting for and for
-   how long, because a silent wait reads exactly like a hung process. A project
-   that does not compile is refused at once, with what dune said about it.
-   Neither ends in green: a busy tree stays committable by costing wall time,
-   not by buying a pass. *)
+   A build that could not start because another dune holds the root is waited on,
+   bounded, saying each time what it waits for and for how long. A project that
+   does not compile is refused at once, with what dune said about it. *)
 let build_attempts = 6
 let build_wait = 10.0
 
@@ -817,21 +741,12 @@ let ensure_project_built ~json_output ~clock ~root ~scopes ~targets mgr =
   in
   attempt 1
 
-(* A file nothing could say what to type against is a file the typedtree-backed
-   rules did not run on, and one [dune build] is what produces the artefact
-   they read. Merlint runs that build itself and looks again: the condition is
-   not one the caller created, and repairing it costs a scoped build where
-   refusing costs the caller the same build plus a round trip. Refusal is what
-   is left when the build changes nothing, and the summary then says so.
-
-   It runs after a pass rather than before one, so it fires on the files a run
-   really failed to read rather than on every artefact that looks out of date.
-   An artefact that no longer describes its source is not one of these: the
-   source is typechecked in its place and every rule still runs on it, so
-   building for that would spend a build to learn nothing.
-
-   Once per run. A run that warmed the build already had its build, and a
-   second identical one produces the same artefacts it just produced. *)
+(* A file nothing could say what to type against: one [dune build] produces the
+   artefact the typedtree-backed rules read, so merlint runs that build itself
+   and looks again, once per run. It runs after a pass rather than before one, so
+   it fires on the files a run really failed to read rather than on every
+   out-of-date artefact. Refusal is what is left when the build changes
+   nothing. *)
 let repair_unresolved ~built ~json_output ~clock ~index mgr ~project_root files
     =
   match files with
@@ -867,13 +782,10 @@ let classify_path path =
   else if is_ocaml_source path then `File
   else `Other
 
-(* A path merlint cannot find is a path it read nothing of. Reporting the rest
-   of the run and leaving that one out ends in "All checks passed" over a file
-   nobody looked at, which is the sentence a caller acts on. The whole run is
-   refused instead, and a missing path beside paths that are there refuses just
-   the same: the summary is one verdict over every argument, so a partial run
-   carries the same false reading, and it is the caller's list that has to be
-   fixed before any of it means anything. *)
+(* A path merlint cannot find is a path it read nothing of, and reporting the
+   rest ends in "All checks passed" over a file nobody looked at. The whole run
+   is refused: the summary is one verdict over every argument, and the caller's
+   list must be fixed before any of it means anything. *)
 let missing_paths files =
   List.filter
     (fun path ->
@@ -882,12 +794,9 @@ let missing_paths files =
       | `Dir | `File | `Other -> false)
     files
 
-(* A path that is there, is not a directory and is not OCaml source. merlint
-   has no rule that reads one, so it is a path this run said nothing about, and
-   the summary names it rather than answering for it with the files it did
-   read. Reported where it is asked for -- the arguments -- and not inside the
-   walk of a directory argument, where a file of another kind is not something
-   the caller asked about at all. *)
+(* A path that is there, is not a directory and is not OCaml source: merlint
+   has no rule that reads one. The summary names it, but only where it is asked
+   for -- the arguments -- not inside the walk of a directory argument. *)
 let skipped_paths files =
   List.filter
     (fun path ->
@@ -926,24 +835,16 @@ let analyze_roots_of_files files =
   | [] -> None
   | roots -> Some roots
 
-(* Narrow [analyze_set] from CLI arguments. Bare-file arguments enumerate the
-   files to analyse directly; a directory argument leaves [analyze_set = None]
-   and rides in [analyze_roots], which the engine expands; no argument at all
-   leaves both empty and the engine walks [Project_index.source_files].
-
-   Arguments that name only paths merlint has no rule for are the fourth case,
-   and they enumerate the empty set rather than falling back to [None].
-   Falling back put the run back on the whole index: [merlint notes.txt]
-   answered with a verdict over every source in the project the path resolved a
-   root from, under a command that named one file and no source at all. That is
-   the reading a path naming nothing is refused for, arriving from a path that
-   is there. *)
+(* Narrow [analyze_set] from CLI arguments: bare-file arguments enumerate the
+   files directly, a directory argument rides in [analyze_roots], and no argument
+   leaves both empty. Arguments naming only paths merlint has no rule for
+   enumerate the empty set rather than falling back to the whole index. *)
 let analyze_set_of_files files =
   match files with
   | [] -> None
   | _ -> (
-      (* Asked again of the paths as they will be read, so a file that goes
-         away between the command line and here refuses too. *)
+      (* Asked of the paths as they will be read, so a file that goes away
+         between the command line and here refuses too. *)
       refuse_missing_paths files;
       let explicit =
         List.filter_map
@@ -957,11 +858,10 @@ let analyze_set_of_files files =
       | [], Some _ -> None
       | explicit, _ -> Some explicit)
 
-(* The directories whose [check] alias the [--build] warm-up must build. A
-   directory argument is its own scope; a file argument is scoped by the
-   directory holding it, which is the directory whose alias compiles it. With
-   nothing to scope to the run analyses the whole project, and the warm-up
-   builds the whole project. *)
+(* The directories whose [check] alias the [--build] warm-up must build: a
+   directory argument is its own scope, a file argument is scoped by the
+   directory holding it, and with nothing to scope to, both cover the whole
+   project. *)
 let build_scopes_of_files files =
   List.filter_map
     (fun p ->
@@ -971,18 +871,10 @@ let build_scopes_of_files files =
       | `Other | `Missing -> None)
     files
 
-(* A path outside the dune root is a path merlint will not read: every rule
-   resolves its sources under that root, so nothing this run does answers for
-   it. It reached the engine, which resolves it with [Project_index.Path.under]
-   and raises, and the run ended in "merlint: internal error, uncaught
-   exception" over an argument merlint had parsed perfectly and simply could
-   not act on -- reported as a defect in merlint, and as status 125, which
-   timeout(1) also spends.
-
-   Refused here instead, where the root has just been chosen, because that is
-   the first point that knows both halves. The root is named as well as the
-   path: the answer is a pair, and a caller who sees only the path it gave will
-   look for the fault in the path. *)
+(* A path outside the dune root is a path merlint will not read, since every
+   rule resolves its sources under that root. Refused here, where the root has
+   just been chosen, naming both the root and the path so the caller does not
+   look for the fault in the path alone. *)
 let refuse_paths_outside_root ~project_root files =
   let root = Project_index.Path.v project_root in
   let outside =
@@ -996,9 +888,8 @@ let refuse_paths_outside_root ~project_root files =
   match outside with
   | [] -> ()
   | outside ->
-      (* The resolved path, not the argument as written: a relative one is
-         refused for where it landed, and a caller cannot check that against a
-         root without seeing both sides resolved the same way. *)
+      (* The resolved path, not the argument as written, so the caller can check
+         it against the root the same way. *)
       List.iter
         (fun path ->
           Fmt.epr "merlint: %s is outside the dune root %s@."
@@ -1017,19 +908,10 @@ let project_root_of_files = function
   | [] -> Merlint.Project.root "."
 
 (* A checkout whose dependencies resolve only inside a larger workspace is
-   built there, so that is where its typedtree artefacts are and where a build
-   can be asked for. Analysed on its own it has no artefact for any of its
-   files, and every rule that reads a typedtree is skipped. When its
-   merlint.toml names that workspace, move the whole analysis to the paths the
-   workspace knows these files by: from there on this is an ordinary run
-   rooted at the workspace.
-
-   A declaration that does not apply here -- what a second working tree of the
-   checkout sees, since no workspace reaches it -- is a note, not a refusal.
-   The run continues where it stands: a tree that builds where it is has its
-   artefacts there and is checked normally, and one that does not is told so by
-   the summary, which is the same answer it would give with no declaration at
-   all. *)
+   built there, so when its merlint.toml names that workspace the whole analysis
+   moves to the paths the workspace knows these files by. A declaration that
+   does not apply here is a note, not a refusal: the run continues where it
+   stands. *)
 let redirect_analysis files =
   let anchor = match files with file :: _ -> file | [] -> "." in
   match Merlint.Project.workspace_link anchor with
@@ -1059,12 +941,9 @@ let maybe_build_project mgr ~json_output ~clock ~project_root ~analyze_roots
     ~build_scopes ~index ~build =
   if build then (
     Log.info (fun m -> m "Building project...");
-    (* Freeze the analysis set before starting Dune. A source added while the
-       build is running cannot have been part of that build; discovering it
-       afterwards would make this run analyse a file the build never saw. The
-       following run will include and build the new source. Walking the sources
-       is what freezes them: the index scans on demand, so forcing it alone
-       settles nothing. *)
+    (* Freeze the analysis set before starting Dune: a source added while the
+       build runs cannot have been part of it. Walking the sources is what
+       freezes them; the index scans on demand. *)
     let frozen_index = Lazy.force index in
     ignore
       (Project_index.source_files ?roots:analyze_roots frozen_index
@@ -1081,11 +960,9 @@ let resolve_index_root raw =
   if Fpath.is_abs p then Fpath.normalize p
   else Fpath.normalize Fpath.(v (Sys.getcwd ()) // p)
 
-(* [root] covers [monorepo] when it is that directory or one above it: the scan
-   it selects then reaches every package. Both sides lose a trailing empty
-   segment first, because [.] resolves to a directory path and [monorepo] does
-   not, and comparing the two as written answers "different" for one directory.
-*)
+(* [root] covers [monorepo] when it is that directory or one above it. Both
+   sides lose a trailing empty segment first, so [.] and [monorepo] compare
+   equal for one directory. *)
 let root_covers ~monorepo root =
   let root = normalize_fpath root and monorepo = normalize_fpath monorepo in
   Fpath.equal root monorepo || Fpath.is_prefix root monorepo
@@ -1103,8 +980,7 @@ let build_project_index ~fs ~monorepo ?roots ?pool ?installed () =
 
 (* The installed-package roots ([_opam/lib], [_build/install]) are scanned only
    to resolve external library uses to their providing package, which only the
-   dependency-hygiene rules need. When one of them runs, scan just the installed
-   packages those uses reference; otherwise skip the roots entirely. *)
+   dependency-hygiene rules need; otherwise they are skipped. *)
 let installed_index_mode rule_filter =
   let dep_rule_enabled =
     match rule_filter with
@@ -1116,25 +992,19 @@ let installed_index_mode rule_filter =
   in
   if dep_rule_enabled then Project_index.Referenced else Project_index.Skip
 
-(* THE TWO INDEXES A RUN READS, EACH BUILT AT MOST ONCE.
+(* The two indexes a run reads, each built at most once.
 
-   The first is scoped to what this run was asked about, which is what keeps a
-   one-file run from walking sixty-nine packages: measured 2026-09-11,
-   Project_index.build is 605 ms over one file's package and 3813 ms over every
-   one of them. Every rule reads it, and the ones that answer "I cannot tell"
-   rather than guess when it is partial go on doing that.
+   The first is scoped to what this run was asked about, which keeps a one-file
+   run from walking every package. Every rule reads it, and the ones that answer
+   "I cannot tell" rather than guess when it is partial go on doing that.
 
    The second is the whole source tree, for a rule whose question is about the
-   PROJECT and cannot be answered from a scope. E610 asks whether any package
-   provides the library module a test names, and over a one-file scope a module
-   a SIBLING package provides reads as a module nobody provides, so the rule
-   fired on a correct tree: over space/test/test_registry_refusal.ml, whose
-   module is in space-build, merlint reported it missing and exited 1 at file
-   scope, and reported nothing and exited 0 over both packages, on one tree and
-   one binary.
+   project and cannot be answered from a scope: over a one-file scope a module a
+   sibling package provides reads as a module nobody provides.
 
-   It is built on first access and only if such a rule reads it, and a caller
-   that narrowed nothing gets the first one back, so there is one scan. *)
+   The whole index is built on first access and only if such a rule reads it, and
+   a caller that narrowed nothing gets the first one back, so there is one
+   scan. *)
 let project_indexes ~fs ~monorepo ~installed ~index_roots =
   let scoped = ref None in
   let build_index ?pool () =
@@ -1182,13 +1052,9 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   let build_scopes = build_scopes_of_files files in
   let monorepo = monorepo_for_index project_root in
   let index_roots = index_roots_of_files files in
-  (* Whether the index this run builds covers the whole source tree. A root
-     that is [monorepo] itself, or an ancestor of it, narrows nothing; anything
-     below it leaves packages unscanned, and a name they provide then resolves
-     to nothing exactly as a name nobody provides does. The caller that narrows
-     the scan is the only place that knows it did, so the fact is derived here,
-     once, and threaded down rather than re-derived from a directory listing by
-     whoever needs it. *)
+  (* Whether the index this run builds covers the whole source tree. A root at
+     [monorepo] or above it narrows nothing; anything below leaves packages
+     unscanned. Derived here once and threaded down. *)
   let index_is_partial =
     match index_roots with
     | None -> false
@@ -1265,10 +1131,8 @@ let build_flag =
   Arg.(value & flag & info [ "build" ] ~doc)
 
 (* Load the merlint.toml governing this run before anything else does, so a
-   file merlint refuses -- an unknown key, malformed TOML -- ends the run as
-   the user error it is. Left to the first rule that happens to read the
-   config, the same refusal surfaces as an uncaught exception and reads as a
-   merlint bug. *)
+   config merlint refuses ends the run as the user error it is rather than as an
+   uncaught exception. *)
 let check_configuration files =
   let path = match files with [] -> Sys.getcwd () | path :: _ -> path in
   match Merlint.Config.load path with
@@ -1276,9 +1140,8 @@ let check_configuration files =
   | exception Failure msg ->
       (* The message already opens with "merlint config: <file>:". *)
       Fmt.epr "%s@." msg;
-      (* Refused, not a finding: the run stopped before it read a source, so
-         the status that means "the code merlint read has issues" would be
-         reporting on code nothing looked at. *)
+      (* Refused, not a finding: the status that means "the code merlint read
+         has issues" would be reporting on code nothing looked at. *)
       Stdlib.exit Merlint_doc.Exit_status.refused
 
 let show_configuration files =
@@ -1330,8 +1193,8 @@ let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
   else
     let rule_filter = parse_rule_filter rules_spec in
     let json_output = Observe.json_enabled () in
-    (* The display owns whichever stream it is given, and log events are routed
-       into it, so under --json stdout has to belong to the document alone. *)
+    (* The display owns whichever stream it is given, so under --json stdout
+       belongs to the document alone. *)
     let ppf = if json_output then Fmt.stderr else Fmt.stdout in
     Eio_main.run @@ fun env ->
     let clock = Eio.Stdenv.clock env in
@@ -1412,11 +1275,9 @@ let cmd =
   let info = Cmd.info "merlint" ~version:Version.string ~doc ~man ~exits in
   Cmd.group ~default:analyze_term info [ scan; Cmd_config.cmd; Cmd_help.cmd ]
 
-(* Cmdliner's [Cmd.group] only invokes the default term when argv has zero
-   positionals; with any other first positional it expects a subcommand name
-   and errors otherwise. [merlint .] should run [scan] on the current
-   directory, so when argv.(1) isn't a known subcommand or a help/version
-   flag, splice [scan] in front. *)
+(* Cmdliner's [Cmd.group] invokes the default term only with zero positionals,
+   so when argv.(1) is not a known subcommand or a help/version flag, splice
+   [scan] in front. *)
 let known_first_args = [ "scan"; "config"; "help" ]
 
 let rewrite_argv argv =

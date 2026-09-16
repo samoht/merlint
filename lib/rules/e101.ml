@@ -1,5 +1,3 @@
-(** E101: No Marshal usage *)
-
 type payload = { name : string }
 
 let marshal_use ref_ =

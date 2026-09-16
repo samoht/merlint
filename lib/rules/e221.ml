@@ -1,22 +1,3 @@
-(** E221: Disallowed module.
-
-    Bans the use of configured module paths in matching files. The ban list is
-    [disallowed_modules] in [merlint.toml]; it is empty by default, so the rule
-    is silent until a project opts in. Because merlint merges every
-    [merlint.toml] from a file's directory up to the workspace root, the ban is
-    naturally scoped: drop a [merlint.toml] carrying
-    [disallowed_modules = ["Stdlib.Printf"; "Stdlib.Format"; "Fmt"]] into a
-    subtree (for example a [js_of_ocaml] directory) and only the files under it
-    are checked.
-
-    Matching is on resolved (typedtree) paths, so a local module that shadows
-    [Printf] is not flagged: only a use that genuinely resolves to the banned
-    module trips the rule. A configured entry matches a reference when its
-    dotted path is a prefix of the reference's resolved path, so [Fmt] bans
-    [Fmt.pr] and [Fmt.Dump.list], and [Stdlib.Printf] bans [Printf.printf]. The
-    path is fully resolved, so a use reached through [open Fmt] is flagged at
-    the call site exactly like a qualified [Fmt.pr]. *)
-
 type payload = { used : string; disallowed : string }
 
 (** [is_prefix short full] is [true] when [short] is an element-wise prefix of

@@ -1,58 +1,31 @@
 (** Centralized configuration for all merlint rules. *)
 
 type t = {
-  (* Complexity rules *)
   max_complexity : int;
   max_function_length : int;
   max_nesting : int;
   exempt_data_definitions : bool; (* Don't check length for pure data *)
-  (* Naming rules *)
   max_underscores_in_name : int;
   min_name_length_underscore : int;
   allowed_words : string list;
-      (** Words treated as atomic by naming rules (e.g. EdDSA, ECDSA). Parsed
-          from [allowed_words] or [acronyms] in [merlint.toml]. *)
+      (** Words treated as atomic by naming rules (e.g. EdDSA, ECDSA). *)
   topics : string list;
-      (** Canonical opam tag vocabulary. Parsed from [topics] in [merlint.toml].
-          When non-empty, E915 rejects any opam tag not in this list (plus the
-          [org:*] namespace prefix which is always allowed). *)
+      (** Canonical opam tag vocabulary; E915 rejects any tag not in it. *)
   allowed_states : string list;
-      (** State-machine module basenames for a protocol package whose machines
-          do not use the default role vocabulary, parsed from [allowed_states]
-          in [merlint.toml]. When set, this list {e replaces} the default
-          vocabulary for the protocol rules (E946-E949): the package's state
-          machines are exactly these modules, and [State] and the role names are
-          no longer recognised. A package with several deliberate machines (e.g.
-          a CFDP Class-1/Class-2 sender and receiver) splits them into one
-          module per machine and declares those module names here. *)
+      (** State-machine module basenames replacing the default role vocabulary
+          for the protocol rules (E946-E949) when set. *)
   allowed_names : string list;
-      (** Value names a package documents as exempt from the naming rules that
-          would otherwise flag them, parsed from [allowed-names] in
-          [merlint.toml]. Currently consulted by E955 (the ban on the ['] verb
-          suffix): a name listed here keeps its ['] (e.g. a format-native
-          keyword escape like ["object'"], or a ["pp"]/["pp'"]
-          configuration-variant pair) without being rejected. *)
+      (** Value names exempt from the naming rules, e.g. E955's ban on the ['] verb
+          suffix. *)
   disallowed_modules : string list;
-      (** Module paths whose use is banned in matching files, parsed from
-          [disallowed_modules] in [merlint.toml] (e.g.
-          [["Stdlib.Printf"; "Stdlib.Format"; "Fmt"]]). E221 flags any reference
-          whose resolved path is, or sits under, one of these. Empty by default,
-          so the rule is silent until a project opts in -- typically via a
-          [merlint.toml] in the subtree it should cover (a [js_of_ocaml]
-          directory that must not pull in [Printf]/[Format]/[Fmt]). *)
+      (** Module paths whose use E221 flags; empty by default. *)
   disallowed_libraries : string list;
-      (** Library / opam-package names banned from a package's dependencies,
-          parsed from [disallowed_libraries] in [merlint.toml] (e.g. [["fmt"]]).
-          E942 flags any package that links one of these via [(libraries ...)]
-          or declares it in [depends:]. Empty by default. *)
-  (* Style rules *)
+      (** Library / opam-package names E942 flags; empty by default. *)
   allow_obj_magic : bool;
   allow_str_module : bool;
   allow_catch_all_exceptions : bool;
-  (* Format rules *)
   require_ocamlformat_file : bool;
   require_mli_files : bool;
-  (* Rule exclusions *)
   exclusions : Rule_config.t;
 }
 
@@ -85,9 +58,8 @@ val load : string -> t
     exclusions accumulate.
 
     @raise Failure
-      on a key merlint does not know, naming the key, the file it came from and
-      the known key it is closest to. A typo would otherwise read as
-      configuration that is in force when none of it is. *)
+      on a key merlint does not know, naming the key, its file and the known key
+      closest to it. *)
 
 val for_file : string -> t
 (** [for_file file] returns the config that applies to [file], merging

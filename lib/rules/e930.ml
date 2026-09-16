@@ -1,19 +1,3 @@
-(** E930: I/O-free policy.
-
-    Any package whose tags include any [codec.*] topic (the encoding kind) or
-    the top-level [protocol] tag (a state machine wrapping a wire codec)
-    declares the {e I/O-free} contract. The rule enforces it by checking the
-    package's [depends:] and every dune [(library ...)] in the package:
-
-    - {b Pure I/O-free} (no [eio] tag): bans every IO runtime ([eio*], [lwt*],
-      [miou*], [mirage*], [unix], [threads.posix]) and ambient-clock deps.
-    - {b Eio adapter} ([codec.*]/[protocol] paired with [eio] tag): allows
-      [eio*], still bans [lwt*], [miou*], [mirage*] -- the org standardises on
-      Eio.
-
-    A non-Eio IO runtime in either depends or a [(libraries ...)] field is a
-    finding. *)
-
 type kind = Non_codec | Pure_codec | Eio_codec
 
 type finding =

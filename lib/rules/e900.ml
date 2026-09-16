@@ -1,5 +1,3 @@
-(** E900: Wire.Codec without a wired c/ directory *)
-
 (* [Missing] is no c/ at all. [Unwired] is a c/ that exists but lacks the files
    that build it ([gen.ml] generator, [dune], generated [dune.inc]), so the
    EverParse projection never runs even though the directory is present. *)

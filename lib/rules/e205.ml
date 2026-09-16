@@ -1,5 +1,3 @@
-(** E205: Consider Using Fmt Module *)
-
 type payload = { module_used : string }
 
 (** Check if this is a printf-like function *)
@@ -8,7 +6,7 @@ let is_printf_function base =
   || String.ends_with ~suffix:"sprintf" base
   || String.ends_with ~suffix:"asprintf" base
 
-(* Resolved typedtree paths only — a user's local [Printf] / [Format]
+(* Resolved typedtree paths only -- a user's local [Printf] / [Format]
    should not trip this rule. Skip the file when only parsetree is
    available; the engine surfaces the missing-resolution count. *)
 let check (ctx : Context.file) =

@@ -1,29 +1,3 @@
-(** E525: Package root dune must enable strict warnings for standalone builds.
-
-    Inside the monorepo, the workspace-root [dune] file declares
-
-    {v (env (dev (flags :standard %{dune-warnings}))) v}
-
-    which promotes warnings to errors under the [dev] profile. That stanza only
-    applies when dune is run from the workspace root. When a package is
-    published standalone (e.g. installed via opam from its own subtree), the
-    workspace-root [dune] is not shipped and the strict-warnings policy
-    disappears — a release that was clean in-tree may compile with warnings
-    after upstream publication.
-
-    Each package must therefore carry its own root [dune] file that redeclares
-    the [%\{dune-warnings\}] flag set, and its [dune-project] must declare
-    [(lang dune 3.21)] or newer (the release that introduced
-    [%\{dune-warnings\}]).
-
-    Reference standalone package: [alcobar/dune]:
-
-    {v (env (dev (flags :standard %{dune-warnings}))) v}
-
-    {b How to fix:}
-    - create [<package>/dune] with the stanza above, and
-    - set [(lang dune 3.21)] (or newer) in [<package>/dune-project]. *)
-
 type kind =
   | Missing_dune
   | Missing_warnings

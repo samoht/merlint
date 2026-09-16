@@ -1,5 +1,3 @@
-(** E700: Fuzz Module Convention *)
-
 module Issue_location = Location
 
 type payload = { filename : string; module_name : string }

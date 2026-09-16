@@ -1,5 +1,3 @@
-(** E815: Interop trace-regeneration rule not REGEN-gated *)
-
 type payload = { dir : string; file : string }
 
 let parse ctx path =

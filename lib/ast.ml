@@ -1,9 +1,7 @@
 (* Bare [Parse], [Parsetree], [Lexer], [Docstrings] and [Syntaxerr] here are
-   compiler-libs': this module deliberately does not [open Ocaml_parsing],
-   because merlin's vendored lexer has docstring handling switched off and would
-   return a parsetree with no doc comments in it at all. Everything merlint
-   reads out of a parse -- the declarations and the comments written on them --
-   therefore comes from this one. *)
+   compiler-libs': merlin's vendored lexer has docstring handling switched off,
+   so every parse -- and every doc comment read from one -- comes from this
+   module. *)
 
 type t =
   | Implementation of Parsetree.structure
@@ -19,13 +17,9 @@ let v ~filename ~content =
   let interface = File_kind.is_mli filename in
   let lexbuf = Lexing.from_string content in
   lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = filename };
-  (* The lexer and the docstring collector are process-global: the lexer keeps
-     the comment it is inside and the buffer it is filling, the collector keeps
-     the docstrings seen so far and which declaration they are waiting for. Two
-     domains parsing at once walk over each other's -- the lexer trips its own
-     assertion, and the doc comments that survive land on the wrong
-     declarations. So a parse runs under the mutex every entry into
-     compiler-libs runs under, and starts from a reset state. *)
+  (* The lexer and the docstring collector are process-global, so a parse runs
+     under the mutex every entry into compiler-libs runs under and starts from a
+     reset state. *)
   Merlin.Cl_lock.with_lock (fun () ->
       Lexer.init ();
       Docstrings.init ();

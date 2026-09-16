@@ -1,5 +1,3 @@
-(** Tests for the Docs module *)
-
 (* Helper to make style_issue testable for Alcotest *)
 let style_issue : Merlint.Docs.style_issue Alcotest.testable =
   Alcotest.testable Merlint.Docs.pp_style_issue Merlint.Docs.equal_style_issue

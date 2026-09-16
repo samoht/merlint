@@ -1,5 +1,3 @@
-(** E718: Non-Fuzz File in Fuzz Directory *)
-
 type payload = {
   directory : string;
   kind :

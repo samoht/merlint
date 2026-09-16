@@ -1,5 +1,3 @@
-(** E816: Interop generate.sh ignores its output-dir argument *)
-
 type payload = { dir : string }
 
 (* generate.sh must accept the output directory as its first argument so the

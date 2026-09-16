@@ -33,11 +33,9 @@ type 'a memo
 
 type unevaluated
 (** What this run's rules could not decide. A rule that asked the project index
-    for a fact it does not hold returns the empty list a rule that checked
-    everything and found nothing returns. It records the question here instead,
-    under its own code, and the run counts it apart from the findings. The
-    project rules run concurrently and share this value, so it carries its own
-    lock. *)
+    for a fact it does not hold records the question here, under its own code,
+    and the run counts it apart from the findings. The project rules run
+    concurrently and share this value, so it carries its own lock. *)
 
 type file = {
   filename : path;  (** The current file being analyzed. *)
@@ -129,47 +127,34 @@ val project :
   project
 (** [project ~config ~project_root ~analyze_set ~index ()] creates a project
     context. [analyze_set] is the source set matched by the user's
-    [merlint <args>] invocation; project-scoped rules should restrict their work
-    to it. [whole_project_index] is the index over every package the tree
-    declares, for the rules whose question is about the project; it defaults to
-    [index], which is the same index whenever the caller narrowed nothing. *)
+    [merlint <args>] invocation; project-scoped rules restrict their work to it.
+    [whole_project_index] defaults to [index]. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
 
 val whole_project_index : project -> Project_index.t
 (** [whole_project_index p] forces and returns the index over every package the
-    source tree declares, which is what a rule asking a question about the
-    PROJECT must read. [index] is scoped to what this run was asked about, so a
-    package the run never named is absent from it and every library that package
-    provides resolves to nothing there, exactly as a library nobody provides
-    does -- a finding computed from that is about the scope the question was
-    asked in and not about the tree. It is the same value as {!index} when the
-    caller narrowed nothing, and is built on first access, so a run whose rules
-    ask no project-wide question never pays for it. *)
+    source tree declares, which a rule asking a question about the project must
+    read: [index] is scoped to what this run was asked about, so a package the
+    run never named is absent from it. It is the same value as {!index} when the
+    caller narrowed nothing, and is built on first access. *)
 
 val index_is_partial : project -> bool
 (** [index_is_partial p] is [true] when this run built its project index over
-    part of the source tree only, because the caller named directories or files
-    rather than the whole project. A lookup that resolves to nothing then says
-    two different things -- nothing provides this name, or nothing this scan
-    read provides it -- and a rule cannot tell which. Over a whole-project index
-    the same lookup is an answer: every in-tree package was read, and anything
-    else would have to come from the switch, which is scanned for exactly the
-    names the sources reference. *)
+    part of the source tree only, because the caller named directories or files.
+    A lookup that resolves to nothing then says two different things: nothing
+    provides this name, or nothing this scan read provides it. *)
 
 val cannot_evaluate : project -> rule:string -> string -> unit
 (** [cannot_evaluate p ~rule question] records that [rule] could not decide
     [question] on this run, because a fact it needed is not in the project
-    index. [question] is one sentence naming what could not be resolved and what
-    needed it; [--json] shows it verbatim, and the text summary counts the rule
-    rather than repeating the sentence.
+    index. [--json] shows the sentence verbatim; the text summary counts the
+    rule.
 
     Call it where a resolution query answers "nothing" for a reason that is not
-    an answer -- a library or binary whose providing package this run's index
-    never scanned, an installed root that was not populated. Do not call it
-    where "nothing" is the answer: a rule that looked and found the tree clean
-    says so by returning no issues. *)
+    an answer. Do not call it where "nothing" is the answer: a rule that looked
+    and found the tree clean says so by returning no issues. *)
 
 val unevaluated_questions : project -> (string * string) list
 (** [unevaluated_questions p] is every question recorded by {!cannot_evaluate},
@@ -177,7 +162,6 @@ val unevaluated_questions : project -> (string * string) list
     same undecidable question of forty packages is one thing the run could not
     do, not forty. *)
 
-(** {2 File context accessors} *)
 
 val view : file -> File_view.t
 (** [view file] returns the underlying {!File_view.t}. *)
@@ -211,7 +195,6 @@ val resolve_file : file -> Fpath.t -> path
 val resolve_file_path : file -> Fpath.t -> string
 (** [resolve_file_path f file] is [resolve_file f file] as a string. *)
 
-(** {2 Project context accessors} *)
 
 val analyze_set : project -> path list
 (** [analyze_set p] is the user's analyze-set: the source files matched by the

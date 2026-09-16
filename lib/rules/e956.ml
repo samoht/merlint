@@ -1,26 +1,3 @@
-(** E956: Dead library dependency.
-
-    A stanza's [(libraries ...)] entry is dead when no compilation unit of that
-    library appears in the imports the compiler recorded in the stanza's [.cmt]
-    artefacts. Matching happens on object names -- the linker-level unit
-    identity -- so an internal [wire.ml] of a wrapped library [spy] is
-    [Spy__Wire], never [Wire]: a doc-comment token or a source-basename
-    collision with another library's entry module can neither hide a dead entry
-    nor invent a live one. This is the artefact-backed replacement for
-    text-based module-reference scans.
-
-    Not flagged: [(re_export ...)] entries (an umbrella library exposes them to
-    its dependents without importing them); stanzas with [-linkall] in
-    [(link_flags ...)] (every dependent library links whole, so side-effect-only
-    libraries are live); C-shipping libraries in stanzas with
-    [(foreign_stubs ...)] (C code can reach their symbols without an OCaml
-    import); virtual-library implementations ([(implements ...)] resolves at
-    link time); builtin compiler-distributed libraries; libraries whose units
-    are unknown (not indexed or not built). A stanza with a missing, stale or
-    partial [.cmt] for any of its sources is skipped rather than guessed at -- a
-    partial one is what the compiler leaves when the unit does not compile, and
-    its import list stops at the error. *)
-
 type payload = { stanza : string; library : string }
 
 let pp ppf { stanza; library } =

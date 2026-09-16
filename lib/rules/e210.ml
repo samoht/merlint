@@ -1,5 +1,3 @@
-(** E210: Avoid X__Y Module Access - Use X.Y Instead *)
-
 type payload = { module_path : string; suggested_path : string }
 
 let special_identifiers =

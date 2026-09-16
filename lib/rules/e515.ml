@@ -1,5 +1,3 @@
-(** E515: Tests and Libraries in Same Directory *)
-
 type payload = { directory : string; library_name : string; test_name : string }
 
 (** Check if a directory path looks like a test directory *)
@@ -24,7 +22,6 @@ let is_test_support_library name =
    stanza's directory then reports a test and a library sharing lib/ when they
    share nothing. *)
 let check (ctx : Context.project) =
-  (* Directories declaring a non-test library *)
   let lib_dirs =
     List.filter_map
       (fun lib ->

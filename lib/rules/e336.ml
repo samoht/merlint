@@ -1,5 +1,3 @@
-(** E336: Pretty-printer naming convention *)
-
 type payload = { function_name : string; expected : string }
 
 let is_formatter typ =

@@ -10,11 +10,10 @@ module Ident = Ocaml_typing.Ident
 type t = Abstract | Transparent of Types.type_expr list | Unknown
 
 (* The modules and module types the compilation unit under analysis defines
-   itself. A module bound here is not a compilation unit and has no interface on
-   disk - a functor applied here writes no artefact at all - so a type it names
+   itself. A module bound here has no interface on disk, so a type it names
    resolves only from the module type the typechecker recorded for the binding.
    Keyed by the binding's source name, which is how [Path.name] spells the head
-   of such a type's path ("Streams.key", "Id.t"). *)
+   of such a type's path. *)
 type locals = {
   modules : (string, Types.module_type) Hashtbl.t;
   module_types : (string, Types.module_type) Hashtbl.t;
@@ -193,11 +192,9 @@ let locals tree =
   { modules; module_types; memo = Hashtbl.create 64 }
 
 (* A wrapped library records a reference to a sibling compilation unit by its
-   short alias - [Css.declaration] is [type declaration = Declaration.declaration],
-   stored as ["Declaration.declaration"], not ["Cascade__Declaration.declaration"].
-   Such a name resolves only once the enclosing library is known: [qualify
-   "cascade" "Declaration.declaration"] re-expresses it as a sub-unit of the
-   library, ["cascade__Declaration.declaration"]. *)
+   short alias, stored as ["Declaration.declaration"] rather than
+   ["Cascade__Declaration.declaration"]. Such a name resolves only once the
+   enclosing library is known. *)
 let qualify lib path =
   match String.split_on_char '.' path with
   | first :: rest -> String.concat "." ((lib ^ "__" ^ first) :: rest)
@@ -219,14 +216,9 @@ let library_of ?enclosing path =
 
 (* Resolve a fully qualified type to its declaration kind by reading the
    declaring module's interface. [module_path] is the chain of modules from the
-   library wrapper down to the type; [mods] are submodules still to navigate
-   inside the located interface; [name] is the type.
-
-   A library .cmti carries each top-level module, so the deepest module may live
-   inside a shallower [.cmti] as a submodule: try the longest
-   "lib__M1__...__Mk" that exists and navigate the remaining modules. A module
-   alias ([module M = N]) is followed to the aliased module, bounded by [fuel]
-   so a cyclic alias cannot loop forever. *)
+   library wrapper down to the type; [mods] are submodules still to navigate;
+   [name] is the type. Try the longest [lib__M1__...__Mk] .cmti that exists and
+   navigate the rest. A module alias is followed, bounded by [fuel]. *)
 let rec resolve_module ~fuel ~locals index module_path mods name =
   if fuel <= 0 then Unknown
   else
@@ -313,10 +305,9 @@ and resolve_in_mod ~fuel ~locals index (me : T.module_expr) mods name =
   | _ -> Unknown
 
 (* Walk into nested submodules [mods] then read the named type's declaration. An
-   [include module type of M] (the "_intf trick": the real declarations live in
-   an [.ml]-only [M_intf], re-exported here) appears as a single [Tsig_include]
-   whose [incl_type] holds the expanded signature; search it so a type or
-   submodule surfaced that way still resolves instead of reading as abstract. *)
+   [include module type of M] appears as a single [Tsig_include] whose
+   [incl_type] holds the expanded signature; search it so a type or submodule
+   surfaced that way still resolves. *)
 and resolve_in_sig ~fuel ~locals index (sg : T.signature) mods name =
   let from_item (item : T.signature_item) =
     match (item.sig_desc, mods) with

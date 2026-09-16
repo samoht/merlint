@@ -1,5 +1,3 @@
-(** Tests for Command module *)
-
 let test_run_success () =
   Eio_main.run @@ fun env ->
   let mgr = Eio.Stdenv.process_mgr env in

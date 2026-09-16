@@ -1,5 +1,3 @@
-(** E325: Function Naming Convention *)
-
 type payload = { function_name : string; expected : string }
 
 (** A type-variable [Ptyp_var "a"] means merlin couldn't resolve the type; skip

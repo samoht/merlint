@@ -1,5 +1,3 @@
-(** E820: Hand-rolled CSV parsing in interop test *)
-
 type payload = { dir : string }
 
 let has_resolved_path refs path =

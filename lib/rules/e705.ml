@@ -1,5 +1,3 @@
-(** E705: Missing Fuzz MLI File *)
-
 type payload = { filename : string; module_name : string }
 
 (** Check if a fuzz_*.mli file exports only suite with correct type. *)

@@ -1,5 +1,3 @@
-(** E505: Missing MLI File *)
-
 type payload = { ml_file : string; expected_mli : string }
 
 let log_src = Logs.Src.create "merlint.rules.e505" ~doc:"E505 rule diagnostics"

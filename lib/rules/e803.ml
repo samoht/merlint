@@ -1,5 +1,3 @@
-(** E803: Interop test shells out to external tool *)
-
 type payload = { dir : string; pattern : string }
 
 let shell_call view =

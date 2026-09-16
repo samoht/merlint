@@ -1,17 +1,3 @@
-(** E942: Disallowed library dependency.
-
-    Bans configured library / opam-package names from a package's dependencies.
-    The ban list is [disallowed_libraries] in [merlint.toml] (read from the
-    project root, since this is a project-scoped rule); it is empty by default,
-    so the rule is silent until a project opts in.
-
-    A package is flagged when one of its banned names appears in any
-    [(libraries ...)] field it owns -- across its libraries, executables, and
-    tests -- or in its opam [depends:]. Matching is literal on the name as
-    written, so [fmt] catches both [(libraries fmt)] and a [fmt] runtime
-    dependency. This is the build-level companion to E221, which bans module
-    {e use} in source. *)
-
 type payload = { package : string; library : string }
 
 module P = Project_index.Package

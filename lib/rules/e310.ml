@@ -1,5 +1,3 @@
-(** E310: Value Naming Convention *)
-
 type payload = { value_name : string; expected : string }
 (** Payload for bad value naming *)
 

@@ -1,5 +1,3 @@
-(** E622: Package-less test stanza in multi-package project. *)
-
 type payload = { dune_file : string; packages : string list }
 
 let check (ctx : Context.project) =

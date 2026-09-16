@@ -31,7 +31,7 @@ let categories =
     ("Testing", "E600-E699", "Test coverage and test quality issues");
   ]
 
-(* {1 Text — plain terminal output} *)
+(* {1 Text -- plain terminal output} *)
 
 module Text = struct
   let example (ex : Rule.example) =
@@ -79,7 +79,7 @@ module Text = struct
     |> String.concat "\n"
 end
 
-(* {1 Markdown — style guide} *)
+(* {1 Markdown -- style guide} *)
 
 module Markdown = struct
   let example (ex : Rule.example) =
@@ -125,7 +125,7 @@ module Markdown = struct
   let render_all _rules = style_guide ()
 end
 
-(* {1 HTML — reference documentation} *)
+(* {1 HTML -- reference documentation} *)
 
 module Html = struct
   let body_styles =

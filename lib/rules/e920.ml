@@ -1,5 +1,3 @@
-(** E920: documentation files with OCaml code blocks must be MDX-tested. *)
-
 type payload = { dune_file : string; doc_file : string }
 
 (* Markdown fenced ``` ocaml block, allowing language tags like ocaml,

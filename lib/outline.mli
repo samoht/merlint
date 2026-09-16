@@ -1,15 +1,8 @@
-(** The declarations of one source file, from its parse.
-
-    What a file declares -- the name, the kind, the span, the attributes written
-    on it, and the nesting of members inside a module, constructors inside a
-    type, fields inside a record -- is what the source says, so a parse answers
-    it. Reading the outline here rather than off a typedtree is what lets a rule
-    that needs nothing else run against a file no build has ever touched.
-
-    A declared type is syntactic too, but only where one is written: an
-    interface writes every value's type, an implementation infers most. So
-    {!field-arg_labels} carries what an arrow written in the source says and
-    nothing more; the inferred type of a binding is in the typedtree alone. *)
+(** The declarations of one source file, from its parse: the name, kind, span,
+    attributes and nesting of each. Reading them from a parse rather than a
+    typedtree lets a rule that needs nothing else run against a file no build
+    has touched. {!field-arg_labels} carries only what an arrow written in the
+    source says; an inferred type is in the typedtree alone. *)
 
 (** The syntactic kind of a declaration. *)
 type kind =

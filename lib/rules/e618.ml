@@ -1,5 +1,3 @@
-(** E618: Non-Test File in Test Stanza *)
-
 type payload = { filename : string; test_stanza : string }
 
 let is_valid basename =

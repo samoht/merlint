@@ -22,7 +22,6 @@ let test_print_status () =
   Alcotest.(check bool) "statuses differ" true (true_status <> false_status)
 
 let test_get_all_issues () =
-  (* Create multiple reports *)
   let report1 =
     Report.v ~rule_name:"Rule 1" ~passed:true ~issues:[] ~file_count:1
   in

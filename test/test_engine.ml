@@ -20,7 +20,6 @@ let test_run_empty_filter () =
         "no results with all rules disabled" 0
         (List.length result.Engine.issues)
 
-(* {2 File accounting} *)
 
 let rec rm_rf path =
   match Unix.lstat path with

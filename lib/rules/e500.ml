@@ -1,5 +1,3 @@
-(** E500: Missing OCamlformat File *)
-
 (* The directories that should each carry their own [.ocamlformat]: the project
    root and every package discovered in the source tree. A monorepo needs one
    per package directory -- each subtree is published standalone and must format

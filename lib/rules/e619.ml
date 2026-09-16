@@ -1,5 +1,3 @@
-(** E619: Test Suite Never Run *)
-
 type payload = { module_ : string; library : string }
 
 let log_src = Logs.Src.create "merlint.rules.e619" ~doc:"E619 rule diagnostics"
@@ -7,20 +5,14 @@ let log_src = Logs.Src.create "merlint.rules.e619" ~doc:"E619 rule diagnostics"
 module Log = (val Logs.src_log log_src : Logs.LOG)
 
 (* Which source files can name a library's suites. A [suite] is defined in one
-   file and invoked from another, so the question this rule answers is not a
-   property of the defining file: it is answered by the files of every stanza
-   that links the defining file's library, and by the library's own files. The
-   edges come from the [(libraries ...)] fields the index already parsed, so
-   nothing here re-reads a dune file.
+   file and invoked from another, so the question is answered by the files of
+   every stanza that links the defining file's library, and by the library's own
+   files. The edges come from the [(libraries ...)] fields the index already
+   parsed, so nothing here re-reads a dune file. *)
 
-   One thing this does not see, measured on 2026-08-30 and visible in the [-vv]
-   trace rather than silently absent: a library
-   {!Project.Query.source_libraries} does not report. It walks the packages'
-   library lists, and a private library the index attributes to no package is
-   absent from them: [fsm_trace_target] and [crypto_backend_tests] are, though
-   each is named in a [(libraries ...)] field of a stanza that does carry a
-   package. So [ocaml-crypto/test/backend]'s suites stay unseen even now that
-   {!Suite.bindings} reads them. *)
+(* One thing this does not see: {!Project.Query.source_libraries} walks the
+   packages' library lists, so a private library the index attributes to no
+   package is absent from them and its suites stay unseen. *)
 type env = {
   own : (string, Fpath.t list) Hashtbl.t;
       (** Local library name -> its own [.ml] files. *)

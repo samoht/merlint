@@ -1,5 +1,3 @@
-(** E807: Rust oracle missing Cargo.toml *)
-
 type payload = { dir : string }
 
 let check (ctx : Context.project) =

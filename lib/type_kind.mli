@@ -52,23 +52,19 @@ val collapse_underscores : string -> string
 *)
 
 val library_of : ?enclosing:string -> string -> string
-(** [library_of ?enclosing path] names the library [path]'s head belongs to, so
-    a type's members - themselves short sibling references - resolve against it.
-    A wrapped sub-unit head names its library before the ["__"]
-    (["Cascade__Css.t"] -> ["cascade"]); a bare head is a short sibling alias
-    when [enclosing] is set (taking that library) or a library of its own
-    otherwise (["Re.t"] -> ["re"]). *)
+(** [library_of ?enclosing path] names the library [path]'s head belongs to. A
+    wrapped sub-unit head names its library before the ["__"] (["Cascade__Css.t"]
+    -> ["cascade"]); a bare head is a short sibling alias when [enclosing] is set
+    (taking that library) or a library of its own otherwise (["Re.t"] ->
+    ["re"]). *)
 
 val classify :
   root:string -> ?locals:locals -> ?lib:string -> path:string -> unit -> t
-(** [classify ~root ~path ()] resolves the fully qualified type [path] (e.g.
-    ["X509.Key_type.t"]) against the project's built interfaces under [root],
-    memoised. Follows module aliases, reads a type re-exported via
-    [include module type of], and reads a [.cmt] implementation for modules that
-    ship no [.mli]. [?lib] resolves a short sibling reference that does not
-    resolve on its own (a wrapped library records cross-unit aliases by their
-    short name) by retrying it as a sub-unit of library [lib]. [?locals]
-    resolves a path headed by one of the citing unit's own modules from the
-    module type the typechecker recorded for that binding, since no interface
-    for it exists on disk; such a path is memoised per unit rather than per
-    project. Reads cmt files purely; never touches [Env] / [Load_path]. *)
+(** [classify ~root ~path ()] resolves the fully qualified type [path] against
+    the project's built interfaces under [root], memoised. Follows module
+    aliases, reads a type re-exported via [include module type of], and reads a
+    [.cmt] implementation for modules with no [.mli]. [?lib] retries a short
+    sibling reference as a sub-unit of library [lib]; [?locals] resolves a path
+    headed by one of the citing unit's own modules from the typechecker's
+    recorded module type. Reads cmt files purely; never touches [Env] /
+    [Load_path]. *)

@@ -1,7 +1,4 @@
-(** Tests for Rule module *)
-
 let test_category_name () =
-  (* Test category names *)
   let categories =
     [
       Merlint.Rule.Complexity;
@@ -20,7 +17,6 @@ let test_category_name () =
     categories
 
 let test_accessors () =
-  (* Test rule accessor functions *)
   let rules = Merlint.Data.all_rules in
   match rules with
   | [] -> Alcotest.fail "No rules found"

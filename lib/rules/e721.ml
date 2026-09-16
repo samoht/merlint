@@ -1,5 +1,3 @@
-(** E721: Misplaced Fuzz Directory *)
-
 type payload = { fuzz_dir : string }
 
 let path_segments s =

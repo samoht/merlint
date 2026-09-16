@@ -1,10 +1,7 @@
 (* Bare [Parsetree], [Asttypes], [Warnings] and [Longident] here are
    compiler-libs': the tree walked is the one {!Ast} parsed with the stock
-   parser, so that a declaration's span is the very span [Doc_comments] keyed
-   its doc comment by. What leaves the module is in merlint's ambient types --
-   merlin's [Ocaml_parsing] -- because that is what a location and an argument
-   label are everywhere else here; the two conversions below are that
-   boundary. *)
+   parser. What leaves the module is in merlin's [Ocaml_parsing]; the two
+   conversions below are that boundary. *)
 
 type kind =
   | Value

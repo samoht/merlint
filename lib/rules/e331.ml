@@ -1,5 +1,3 @@
-(** E331: Redundant Function Prefixes *)
-
 (** Stdlib-aligned [find_*] names where stripping the [find_] prefix would lose
     information: [List.find_all], [Hashtbl.find_all], [List.find_map], etc. The
     bare suffix ([all], [map]) alone isn't descriptive enough, and the stdlib

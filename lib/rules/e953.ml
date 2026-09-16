@@ -1,5 +1,3 @@
-(** E953: Encoding verb vocabulary. *)
-
 module FV = File_view
 module P = Project_index.Package
 module L = Project_index.Library

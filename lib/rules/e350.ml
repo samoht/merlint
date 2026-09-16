@@ -1,5 +1,3 @@
-(** E350: Boolean Blindness - functions with 2+ boolean parameters *)
-
 type payload = { function_name : string; bool_count : int }
 
 (* A value bound to an expression rather than defined with parameters gets its

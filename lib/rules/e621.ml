@@ -1,5 +1,3 @@
-(** E621: Empty Test Suite *)
-
 type payload = { suite_name : string }
 
 let check =

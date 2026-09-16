@@ -1,11 +1,3 @@
-(** E940: Dune warnings flag missing.
-
-    The top-level [dune] file of every OCaml project (or each subtree in a
-    monorepo) should enable the canonical warning set via
-    [(env (dev (flags :standard %{dune-warnings})))]. Without it, the project
-    builds with a different warning set than its dune-project peers, and
-    warnings that would fail CI elsewhere quietly pass locally. *)
-
 let log_src = Logs.Src.create "merlint.rules.e940" ~doc:"E940 rule diagnostics"
 
 module Log = (val Logs.src_log log_src : Logs.LOG)

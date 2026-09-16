@@ -1,11 +1,3 @@
-(** E219: [let rec ... and ...] groups that aren't mutually recursive.
-
-    A [let rec f x = ... and g x = ...] binding group only needs the [and] chain
-    when at least one binding actually references another binding in the group.
-    When a binding in the chain references neither its siblings nor itself,
-    [and] is misused -- the binding should be lifted to its own [let] above or
-    below the group. *)
-
 module T = Ocaml_typing.Typedtree
 module Tast_iterator = Ocaml_typing.Tast_iterator
 

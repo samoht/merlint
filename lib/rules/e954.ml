@@ -1,20 +1,3 @@
-(** E954: Protocol state machine entry points.
-
-    A protocol's state machine is found through a uniform surface: it is built
-    by a constructor and stepped by one inbound verb. The constructor is [v] (or
-    a role constructor: [client] / [server] / [sender] / [receiver] /
-    [initiator] / [responder] / [requester]), and the inbound transition is
-    [incoming]. E948 rejects the synonyms; this rule requires the canonical
-    entry points to exist in the first place, so a reviewer (and a state-machine
-    learner) can always locate where the machine is built and where it consumes
-    a peer message.
-
-    This rule flags, in a state-machine module (the closed role vocabulary --
-    see {!Protocol_modules}), the absence of [incoming] and the absence of any
-    constructor. A module missing both produces two issues; a module with both
-    is clean. See E946 (the module is present), E948 (verb names), E950
-    (transitions are total). *)
-
 module FV = File_view
 
 type payload = { module_ : string; missing : string }

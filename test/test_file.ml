@@ -1,7 +1,4 @@
-(** Tests for File module *)
-
 let test_process_lines_with_location () =
-  (* Test processing lines with location *)
   let content = "line1\nline2\nline3" in
   let results =
     Merlint.File.process_lines_with_location "test.ml" content
@@ -13,7 +10,6 @@ let test_process_lines_with_location () =
   | _ -> Alcotest.fail "Expected exactly one result"
 
 let test_empty_file () =
-  (* Test processing empty file *)
   let results =
     Merlint.File.process_lines_with_location "test.ml" "" (fun _ line _ ->
         if line = "" then None else Some "found")

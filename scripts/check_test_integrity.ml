@@ -1,5 +1,3 @@
-(* Compile regular expressions once *)
-
 (* Matches a merlint command with -r flag: $ ... merlint ... -r ... *)
 let re_merlint_r_cmd =
   Re.compile
@@ -550,7 +548,6 @@ let check_expected_outputs cram_dir defined_rules test_dirs errors =
         List.iter (check_test_output cram_dir rule_code errors) test_outputs)
     defined_rules
 
-(* Report results and exit *)
 let report_results errors =
   if !errors = [] then (
     Fmt.pr "✓ Test integrity check passed!@.";
@@ -585,7 +582,6 @@ let main () =
   (* Check 6: Parse run.t files to verify expected behavior *)
   check_expected_outputs cram_dir defined_rules test_dirs errors;
 
-  (* Report results *)
   report_results errors
 
 let () = main ()

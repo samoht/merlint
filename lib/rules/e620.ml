@@ -1,5 +1,3 @@
-(** E620: Multiple Test Stanzas in Directory *)
-
 type payload = { directory : string; stanza_names : string list }
 
 (* Group by the directory the stanza is declared in, which the stanza record

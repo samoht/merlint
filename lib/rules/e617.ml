@@ -1,5 +1,3 @@
-(** E617: Test Suite Naming Convention *)
-
 module Issue_location = Location
 module T = Ocaml_typing.Typedtree
 

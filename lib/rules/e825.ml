@@ -1,5 +1,3 @@
-(** E825: Interop test uses CSV traces but dune lacks csv dependency *)
-
 type payload = { dir : string }
 
 let dune_file ctx (dir : Interop.oracle_dir) =

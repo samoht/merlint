@@ -1,17 +1,3 @@
-(** E945: AST/codec layering -- the AST must not depend on [Codec].
-
-    One layering for data codecs (ocaml-encodings) and wire protocols
-    (ocaml-protocols). The AST module is the base, a plain data type: it is
-    named [Value] for a data codec and [Message] for a protocol, but it plays
-    the same role. [Codec] is the typed bidirectional codec; it depends on the
-    AST (and is built on some parser/wire layer -- [core.ml], ocaml-wire,
-    [parser.ml], an internal detail). The dependency runs codec -> AST, one way.
-
-    An AST module ([value.ml] or [message.ml]) that references its sibling
-    [Codec] inverts that order. A protocol is just a codec plus a state machine,
-    so [message.ml] follows the same rule as [value.ml]. Dependency order only;
-    which parser the codec is built on is unconstrained. *)
-
 (* A path component naming a [Codec] module. Dune wraps a sibling as
    [Lib__Codec], so accept the bare and wrapped forms. *)
 let is_codec_comp c =

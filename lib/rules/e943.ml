@@ -1,22 +1,3 @@
-(** E943: Misclassified runtime dependency.
-
-    A package declares an opam dep in its runtime [depends:], but every library
-    that pulls in that dep lives outside any runtime stanza, or the package does
-    not use the dep at all. Three variants:
-
-    - {b test scope}: the dep is reached from a [(test ...)] / [(tests ...)]
-      stanza or a private executable attached to the [runtest] alias (fuzz
-      driver, regression harness). Suggest [{with-test}].
-    - {b dev-setup scope}: the dep is reached only from a private executable
-      that is {b not} attached to [runtest] -- generator, benchmark, dev tool.
-      Suggest [{with-dev-setup}].
-    - {b unused}: the dep is not reached by any stanza in this package. A
-      sibling package's executable never justifies this package's runtime
-      [depends:].
-
-    Either way, leaving the dep in unconditional [depends:] forces every
-    downstream [opam install <pkg>] to pull machinery it doesn't need. *)
-
 type suggestion = Test | Dev_setup | Remove
 
 type payload = {

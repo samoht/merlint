@@ -1,12 +1,10 @@
 (** Centralized configuration for all merlint rules *)
 
 type t = {
-  (* Complexity rules *)
   max_complexity : int;
   max_function_length : int;
   max_nesting : int;
   exempt_data_definitions : bool; (* Don't check length for pure data *)
-  (* Naming rules *)
   max_underscores_in_name : int;
   min_name_length_underscore : int;
   allowed_words : string list;
@@ -21,25 +19,20 @@ type t = {
   (* Module paths banned from use in matching files (E221). *)
   disallowed_libraries : string list;
   (* Library / opam-package names banned from a package's deps (E942). *)
-  (* Style rules *)
   allow_obj_magic : bool;
   allow_str_module : bool;
   allow_catch_all_exceptions : bool;
-  (* Format rules *)
   require_ocamlformat_file : bool;
   require_mli_files : bool;
-  (* Rule exclusions *)
   exclusions : Rule_config.t;
 }
 
 let default =
   {
-    (* Complexity defaults *)
     max_complexity = 10;
     max_function_length = 50;
     max_nesting = 4;
     exempt_data_definitions = true;
-    (* Naming defaults *)
     max_underscores_in_name = 4;
     min_name_length_underscore = 5;
     allowed_words = [];
@@ -48,14 +41,11 @@ let default =
     allowed_names = [];
     disallowed_modules = [];
     disallowed_libraries = [];
-    (* Style defaults - all issues enabled *)
     allow_obj_magic = false;
     allow_str_module = false;
     allow_catch_all_exceptions = false;
-    (* Format defaults *)
     require_ocamlformat_file = true;
     require_mli_files = true;
-    (* Rule exclusions *)
     exclusions = Rule_config.empty;
   }
 
@@ -80,9 +70,8 @@ let parse_int value =
 (** Normalize config key from kebab-case to snake_case *)
 let normalize_key key = String.map (function '-' -> '_' | c -> c) key
 
-(* Every key a [merlint.toml] may set, normalized. Only used to suggest the key
-   a rejected one is a near miss of; [apply_config] below is what decides
-   whether a key is known. *)
+(* Every key a [merlint.toml] may set, normalized, used to suggest the key a
+   rejected one is a near miss of. *)
 let known_keys =
   [
     "max_complexity";
@@ -140,12 +129,9 @@ let nearest_key ~raw normalized =
   | [] -> None
   | (_, closest) :: _ -> Some closest
 
-(* A key merlint has no case for is a typo, a key that was renamed, or one from
-   a merlint that never existed. Reading past it leaves the file looking like
-   configuration that is in force when none of it is: a misspelt
-   [disallowed-modules] leaves E221's ban list empty and the rule the author
-   configured never runs. Refuse, and name the key merlint knows that it is
-   closest to. *)
+(* A key merlint has no case for is a typo or a renamed key. Reading past it
+   leaves the file looking like configuration that is in force when none of it
+   is, so refuse and name the closest key merlint knows. *)
 let err_unknown_key ~file ~raw normalized =
   match nearest_key ~raw normalized with
   | Some closest ->
@@ -172,14 +158,12 @@ let parse_list value =
 (** Apply a configuration key-value pair to the config *)
 let apply_config ~file config key value : t =
   match normalize_key key with
-  (* Complexity rules *)
   | "max_complexity" -> { config with max_complexity = parse_int value }
   | "max_function_length" ->
       { config with max_function_length = parse_int value }
   | "max_nesting" -> { config with max_nesting = parse_int value }
   | "exempt_data_definitions" ->
       { config with exempt_data_definitions = parse_bool value }
-  (* Naming rules *)
   | "max_underscores_in_name" ->
       { config with max_underscores_in_name = parse_int value }
   | "min_name_length_underscore" ->
@@ -208,12 +192,10 @@ let apply_config ~file config key value : t =
         config with
         disallowed_libraries = config.disallowed_libraries @ parse_list value;
       }
-  (* Style rules *)
   | "allow_obj_magic" -> { config with allow_obj_magic = parse_bool value }
   | "allow_str_module" -> { config with allow_str_module = parse_bool value }
   | "allow_catch_all_exceptions" ->
       { config with allow_catch_all_exceptions = parse_bool value }
-  (* Format rules *)
   | "require_ocamlformat_file" ->
       { config with require_ocamlformat_file = parse_bool value }
   | "require_mli_files" -> { config with require_mli_files = parse_bool value }

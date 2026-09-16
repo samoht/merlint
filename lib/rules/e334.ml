@@ -1,5 +1,3 @@
-(** E334: Redundant Variant/Field Prefixes *)
-
 type case_kind = Constructor | Field
 
 type payload = {

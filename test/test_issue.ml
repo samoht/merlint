@@ -9,7 +9,6 @@ let test_creation () =
   let issue_with_loc = Issue.v ~loc:location "test payload" in
   let issue_without_loc = Issue.v "test payload" in
 
-  (* Check location retrieval *)
   (match Issue.location issue_with_loc with
   | Some loc ->
       Alcotest.(check string) "location file" "test.ml" (Location.file loc);
@@ -47,7 +46,6 @@ let test_pp () =
   let pp = Issue.pp Fmt.string in
   let str = Fmt.to_to_string pp issue in
 
-  (* Just check that it produces some output *)
   Alcotest.(check bool) "pp produces output" true (String.length str > 0)
 
 let suite =

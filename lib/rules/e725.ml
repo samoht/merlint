@@ -1,5 +1,3 @@
-(** E725: Fuzz Test Suite Mismatch *)
-
 module Issue_location = Location
 
 type payload = {

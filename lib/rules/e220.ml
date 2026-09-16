@@ -1,5 +1,3 @@
-(** E220: Prefer module alias over unconstrained 'module type of' *)
-
 module T = Ocaml_typing.Typedtree
 
 type payload = { module_name : string; target : string }
@@ -7,13 +5,13 @@ type payload = { module_name : string; target : string }
 (* Walk the typedtree: collect signature items of the form
    [module X : module type of Y] where Y is a simple module path and no
    [with type] / [with module] constraint narrows the signature. Those
-   are equivalent to [module X = Y] but heavier — they re-elaborate the
+   are equivalent to [module X = Y] but heavier -- they re-elaborate the
    target signature, and worse, they lose definitional equality on types
    (forcing every reader to remember the alias is opaque). *)
 
 (* A [module type of] without [with type t1 = ...] constraints behaves like
    an alias but allocates and loses transparency. With at least one [with]
-   clause it's a real signature narrowing — leave alone. *)
+   clause it's a real signature narrowing -- leave alone. *)
 let rec is_plain_module_type_of (mty : T.module_type) =
   match mty.mty_desc with
   | Tmty_typeof _ -> true

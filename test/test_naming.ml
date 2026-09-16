@@ -8,23 +8,19 @@ let test_to_capitalized_snake_case () =
       expected actual
   in
 
-  (* Basic PascalCase conversions *)
   test "WaitingForInput" "Waiting_for_input";
   test "ProcessingData" "Processing_data";
   test "ErrorOccurred" "Error_occurred";
 
-  (* Acronyms at start *)
   test "XMLParser" "XML_parser";
   test "HTMLElement" "HTML_element";
   test "OCaml" "OCaml";
   test "OCamlCompiler" "OCaml_compiler";
 
-  (* Acronyms at end *)
   test "PartIII" "Part_III";
   test "ParseHTML" "Parse_HTML";
   test "ConvertToXML" "Convert_to_XML";
 
-  (* Mixed cases *)
   test "HTTPSConnection" "HTTPS_connection";
   test "IOError" "IO_error";
 
@@ -32,11 +28,9 @@ let test_to_capitalized_snake_case () =
   test "getUserName" "get_user_name";
   test "myValue" "my_value";
 
-  (* Already correct *)
   test "Already_correct" "Already_correct";
   test "Has_underscores" "Has_underscores";
 
-  (* Edge cases *)
   test "A" "A";
   test "AB" "AB";
   test "ABC" "ABC";
@@ -49,14 +43,12 @@ let test_is_pascal_case () =
     Alcotest.(check bool) (Fmt.str "is_pascal_case %s" input) expected actual
   in
 
-  (* True cases *)
   test "PascalCase" true;
   test "XMLParser" true;
   test "A" true;
   test "ABC" true;
   test "AbC" true;
 
-  (* False cases *)
   test "snake_case" false;
   test "Snake_case" false;
   test "camelCase" false;

@@ -1,5 +1,3 @@
-(** E100: No Obj usage *)
-
 type payload = { member : string }
 
 let obj_member ref_ =

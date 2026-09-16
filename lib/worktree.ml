@@ -1,10 +1,9 @@
 (** Git working trees. *)
 
-(* A linked working tree keeps a [.git] file rather than a directory, holding
-   "gitdir: <repo>/.git/worktrees/<name>". The [commondir] beside that path
-   names the repository's own [.git], and its parent is the main working tree:
-   the tree a linked one was branched from, and the only one whose untracked,
-   gitignored companions -- a local opam switch above all -- are there to be
+(* A linked working tree keeps a [.git] file holding
+   "gitdir: <repo>/.git/worktrees/<name>". The [commondir] beside it names the
+   repository's own [.git], and its parent is the main working tree: the only one
+   whose gitignored companions, a local opam switch above all, are there to be
    reused. *)
 
 let first_line path =

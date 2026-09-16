@@ -1,5 +1,3 @@
-(** E835: pip install --break-system-packages in interop script *)
-
 type payload = { dir : string; file : string }
 
 let script_has_break_system_packages scripts file =

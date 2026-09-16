@@ -1,22 +1,3 @@
-(** E951: Reject unexpected messages.
-
-    A protocol state machine dispatches on the message it just received. A
-    catch-all [| _ -> ...] arm over the message type is fine when it *rejects*
-    the unexpected message -- [| _ -> Error "unexpected"], or
-    [| s -> Error (`Unexpected s)] to name it. It is a bug when it *silently
-    accepts*: the body returns a normal value (an [Ok], a new state, [()]) and
-    the machine keeps going on a message it had no business handling. That is
-    the nqsb-tls / "Messy State of the Union" (USENIX 2015) flaw: the
-    FREAK/SKIP-class attacks came from state machines that fell through to a
-    normal transition on an unexpected message.
-
-    This rule flags, in a state-machine module (see {!Protocol_modules}), a
-    [match] whose scrutinee's type is the protocol message type (its path has a
-    [Message] component, e.g. [Ssh.Message.t]) and whose catch-all arm silently
-    accepts. Enumerating the message type instead is impractical when it has
-    many constructors; rejecting at the catch-all ([Error _]) is the idiom this
-    rule enforces. See E946-E950 and E952 for the rest of the protocol shape. *)
-
 module FV = File_view
 
 type payload = { module_ : string }

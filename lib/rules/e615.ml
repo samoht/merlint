@@ -1,5 +1,3 @@
-(** E615: Test Suite Not Included *)
-
 module Issue_location = Location
 
 type payload = { module_ : string; runner_file : string }
@@ -87,8 +85,8 @@ let check_test_info ctx env (test_stanza : Project_index.source_stanza) =
                 Fmt.(list ~sep:comma string)
                 modules);
           (* An unresolved runner answers no absence claims: flagging every
-             module because the typedtree is stale is how this rule used to
-             flap under a concurrent build. *)
+             module because the typedtree is stale would flap under a
+             concurrent build. *)
           modules
           |> List.map String.capitalize_ascii
           |> Suite.missing_references view

@@ -1,15 +1,7 @@
-(** Shared protocol state-machine vocabulary, used by E946-E949.
-
-    A protocol's state machine lives in a module named from a closed vocabulary:
-    [State] (symmetric, one role) or a role name (asymmetric). The same
-    vocabulary is documented in the ocaml-protocols skill's "role vocabulary"
-    section; the two are kept in sync.
-
-    A package whose machines do not use this vocabulary lists their module
-    basenames in [allowed_states] in its [merlint.toml]. That list does not
-    extend the vocabulary -- it {e replaces} it: when set, the package's state
-    machines are exactly the declared modules, and [State] / [Client] / [Server]
-    / [Sender] / [Receiver] / ... are no longer recognised. *)
+(** Shared protocol state-machine vocabulary, used by E946-E949: [State]
+    (symmetric, one role) or a role name (asymmetric). A package whose machines
+    do not use this vocabulary lists their module basenames in [allowed_states];
+    that list replaces the default vocabulary. *)
 
 module P = Project_index.Package
 

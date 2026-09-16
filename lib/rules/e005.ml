@@ -1,5 +1,3 @@
-(** E005: Function Too Long *)
-
 type payload = { name : string; length : int; threshold : int }
 (** Payload for function length issues *)
 

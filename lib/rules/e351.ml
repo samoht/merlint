@@ -1,21 +1,3 @@
-(** E351: Detection of global mutable state patterns.
-
-    Reads native typedtree value signatures and flags [val x : T] declarations
-    whose outer type path resolves to [Stdlib.ref] or the compiler primitive
-    [array].
-
-    Because the path comes from the typed tree, a local definition like
-
-    {[
-    type 'a ref = 'a list
-
-    val x : int ref
-    ]}
-
-    does {e not} trip the rule: the local [ref] has [prefix = []] while the
-    stdlib one has [prefix = ["Stdlib"]]. Wraps like [val y : t array cons] are
-    also skipped -- the outer path is [cons], not [array]. *)
-
 type payload = { kind : string; name : string }
 (** Payload for mutable state issues *)
 

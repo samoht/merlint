@@ -1,21 +1,3 @@
-(** E524: One Cmdliner subcommand per file.
-
-    A CLI tool typically composes its top-level command as a [Cmd.group] of
-    subcommands. The convention here is that each subcommand lives in its own
-    file (e.g. [bin/cmd_pull.ml] / [bin/cmd_push.ml] / ...), and [bin/main.ml]
-    only references them. This keeps each subcommand's arguments, manpage and
-    term self-contained and reviewable in isolation.
-
-    A file that defines two or more [Cmd.v ...] terms is mixing several
-    subcommands together. Split each one into its own file.
-
-    {b How to fix:} for each [Cmd.v] in the offending file, create a sibling
-    file (e.g. [cmd_<name>.ml]) that exposes a single [val cmd : ... Cmd.t], and
-    reference it from [main.ml]'s [Cmd.group]. Sub-subcommands of a grouped
-    subcommand should likewise live one-per-file (use a directory like
-    [cmd_verse/] with one file per leaf, or use [cmd_verse_<name>.ml] siblings).
-*)
-
 type payload = { count : int }
 
 (* Match the resolved [Cmdliner.Cmd.v] path. Requires typedtree so a local

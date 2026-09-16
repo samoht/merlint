@@ -1,8 +1,3 @@
-(** E520: Package library directory should be named lib/, not src/.
-
-    The monorepo convention is that a package's primary library lives under
-    [lib/]. Older packages that still use [src/] must be renamed. *)
-
 type payload = { package : string }
 
 let check (ctx : Context.project) =

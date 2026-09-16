@@ -1,16 +1,3 @@
-(** E949: One state machine per module.
-
-    A protocol's state machine is one reviewable, learnable unit. An asymmetric
-    protocol has one machine per role, and each role is its own top-level module
-    from the closed vocabulary ([Client]/[Server], [Sender]/[Receiver], ...) --
-    not two machines nested as [module Sender] / [module Receiver] inside a
-    single [state.ml].
-
-    This rule flags a state-machine module file (see {!Protocol_modules}) that
-    defines more than one state-machine [type t] -- a record or variant [t] at
-    the top level, or inside a nested module. The fix is to split each role into
-    its own top-level module, both names from the role vocabulary. *)
-
 module FV = File_view
 
 type payload = { module_ : string; roles : string list }

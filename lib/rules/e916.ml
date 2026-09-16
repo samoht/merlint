@@ -1,13 +1,3 @@
-(** E916: a [dune.lock] that does not honour a [dune-project] pin.
-
-    Runs only on a project that has both a [dune-project] declaring [(pin ...)]
-    stanzas and a [dune.lock] directory beside it. A project that pins nothing,
-    or that has no lock to check the pins against, is skipped silently.
-
-    The comparison itself is {!Dune.Lock.unhonoured}: for each package a pin
-    provides, the URL the pin declares against the source the lock entry
-    records. *)
-
 let log_src = Logs.Src.create "merlint.rules.e916" ~doc:"E916 rule diagnostics"
 
 module Log = (val Logs.src_log log_src : Logs.LOG)

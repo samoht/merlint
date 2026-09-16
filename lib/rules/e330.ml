@@ -1,5 +1,3 @@
-(** E330: Redundant Module Name *)
-
 type payload = { item_name : string; module_name : string; item_type : string }
 (** Payload for redundant module name issues *)
 

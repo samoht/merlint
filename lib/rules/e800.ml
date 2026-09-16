@@ -1,5 +1,3 @@
-(** E800: Missing generate.sh in interop test *)
-
 type payload = { dir : string }
 
 let check (ctx : Context.project) =

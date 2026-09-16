@@ -1,18 +1,3 @@
-(** E952: Result-returning transitions.
-
-    A protocol transition returns its outcome as a value: a new state, the bytes
-    to send, the events to surface, and -- on bad input -- an [Error]. A
-    transition typed to return [unit] has nowhere to put any of that, so it must
-    be mutating state in place and signalling failure by raising. That is the
-    shape nqsb-tls (USENIX 2015) rejects: the transition is a pure
-    [state -> input -> (state * out, error) result], never
-    [state -> input -> unit].
-
-    This rule flags, in a state-machine module (see {!Protocol_modules}), a
-    transition verb ([handle], [incoming], [outgoing], [close], [timer], [tick])
-    whose return type is [unit]. (Mutation-in-place is also caught by E947, and
-    raising by E950; this rule pins the return shape itself.) *)
-
 module FV = File_view
 
 type payload = { module_ : string; fn : string }

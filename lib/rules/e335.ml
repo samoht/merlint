@@ -1,5 +1,3 @@
-(** E335: Used Underscore-Prefixed Binding *)
-
 type payload = {
   binding_name : string;
   usage_locations : Merlin.Location.t list;

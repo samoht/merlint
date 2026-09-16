@@ -1,5 +1,3 @@
-(** E616: Use failf instead of fail (Fmt.str ...) *)
-
 type payload = { is_alcotest : bool }
 
 module T = Ocaml_typing.Typedtree

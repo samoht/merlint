@@ -1,20 +1,3 @@
-(** E915: Opam tag metadata enforcement.
-
-    Runs only when the project root carries one of two opt-in signals: a
-    [sources.toml] (the monopam monorepo marker) or a [categories.toml] (the tag
-    vocabulary file). Single-package and non-monorepo projects without either
-    are skipped silently.
-
-    When the rule does run, every [*.opam] must declare a [tags:] field
-    containing one [org:<name>] marker plus one or more topics from the
-    project's canonical vocabulary (from [categories.toml] or [topics = [...]]
-    in [merlint.toml]).
-
-    Findings:
-    - No [tags:] field in the opam file.
-    - [tags:] present but no [org:*] marker.
-    - A tag that is not [org:*] and not in the vocabulary. *)
-
 type finding = Missing_tags | Missing_org | Unknown_topic of string
 type payload = { package : string; opam : string; findings : finding list }
 

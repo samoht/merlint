@@ -1,27 +1,3 @@
-(** E526: Package dune-project must disable implicit transitive deps.
-
-    With [(implicit_transitive_deps true)] (the dune default), all transitive
-    library dependencies are visible at compile time. That makes
-    [(re_export foo)] meaningless for visibility and quietly propagates deps
-    into downstream META [requires], which leaks into consumers' opam depends.
-
-    Each package [dune-project] must declare
-
-    {v (implicit_transitive_deps false) v}
-
-    or the graceful-fallback variant on older OCaml:
-
-    {v (implicit_transitive_deps false-if-hidden-includes-supported) v}
-
-    so only libraries listed in [(libraries ...)] are in scope, and [re_export]
-    regains its intended role as the explicit opt-in for forwarding a dep to
-    consumers.
-
-    {b How to fix:}
-    - add [(implicit_transitive_deps false)] to [<package>/dune-project], and
-    - audit each [(libraries ...)] clause to list any previously transitive deps
-      the package actually uses. *)
-
 type kind = Missing | Set_to_true
 type payload = { package : string; kind : kind }
 

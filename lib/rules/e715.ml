@@ -1,5 +1,3 @@
-(** E715: Fuzz Module Not Included *)
-
 module Issue_location = Location
 
 type payload = { module_ : string; runner_file : string }

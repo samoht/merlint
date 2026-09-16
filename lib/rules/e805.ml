@@ -1,5 +1,3 @@
-(** E805: Python oracle missing requirements.txt *)
-
 type payload = { dir : string }
 
 let check (ctx : Context.project) =

@@ -1,6 +1,5 @@
 (** Central registry of all linting rules *)
 
-(* The complete list of all rules *)
 let all_rules =
   [
     E001.rule;

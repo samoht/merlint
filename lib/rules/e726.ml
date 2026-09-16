@@ -1,5 +1,3 @@
-(** E726: Empty Fuzz Suite *)
-
 type payload = { suite_name : string }
 
 let check =

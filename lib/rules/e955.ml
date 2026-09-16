@@ -1,5 +1,3 @@
-(** E955: No ['] suffix on values -- raising variants use [_exn]. *)
-
 module FV = File_view
 module P = Project_index.Package
 

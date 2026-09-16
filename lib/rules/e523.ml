@@ -1,20 +1,3 @@
-(** E523: [(modules ...)] fields must be meaningful and complete.
-
-    Dune picks up every [.ml] / [.mli] in a directory automatically. A
-    [(modules ...)] field is only justified when multiple stanzas share a
-    directory (and so need to split files between them) or when a
-    [:standard \ foo] exclusion keeps a scratch module out of the build.
-
-    This rule flags two cases:
-
-    - {b Redundant:} a dune file has a single module-accepting stanza ([library]
-      / [executable(s)] / [test(s)]) with an explicit [(modules foo bar baz)]
-      list. Drop the field and let dune auto-discover.
-    - {b Uncovered:} a dune file has multiple module-accepting stanzas whose
-      [(modules ...)] fields together do not mention every [.ml] file in the
-      directory. Some file is falling through and dune is silently dropping it
-      from the build. *)
-
 type kind = Redundant | Uncovered of string list
 type payload = { dune : string; kind : kind }
 
@@ -27,7 +10,7 @@ let content ctx path =
   with Sys_error _ | File_view.Analysis_error _ -> None
 
 (** [.ml] files dune auto-discovers as modules. Files with extra dots in the
-    stem (e.g. [c_tier.everparse.ml]) are NOT modules — OCaml module names can't
+    stem (e.g. [c_tier.everparse.ml]) are NOT modules -- OCaml module names can't
     contain dots, so dune treats them as plain text inputs consumed by
     [(select target from (cond -> branch.ml) ...)]. Skip them here so they don't
     trip the uncovered check. *)

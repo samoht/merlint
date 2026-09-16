@@ -27,7 +27,6 @@ let pp ppf report =
   Fmt.pf ppf "  %a %s (%d issues)@." (pp_color report.passed) status
     report.rule_name
     (List.length report.issues);
-  (* Show detailed issues sorted by priority *)
   let sorted_issues = List.sort Rule.Run.compare report.issues in
   List.iter (fun issue -> Fmt.pf ppf "    %a@." Rule.Run.pp issue) sorted_issues
 

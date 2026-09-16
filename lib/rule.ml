@@ -69,7 +69,6 @@ let pass ?(select = fun _ -> true) ?attribute ?expr ?value_binding
          finish;
        })
 
-(* Accessors *)
 let code (T r) = r.code
 let title (T r) = r.title
 let category (T r) = r.category
@@ -110,7 +109,6 @@ let is_project_scoped (T desc) =
 let equal (T desc1) (T desc2) = desc1.code = desc2.code
 let pp ppf (T desc) = Fmt.pf ppf "[%s] %s" desc.code desc.title
 
-(* Module for handling rule execution results *)
 module Run = struct
   type result = Result : string * string * 'a Fmt.t * 'a Issue.t -> result
 

@@ -1,5 +1,3 @@
-(** E830: Inlined algorithm in interop generator *)
-
 type payload = { dir : string; file : string; reason : string }
 
 (* Heuristic: a generator that defines functions with algorithmic names
@@ -24,7 +22,6 @@ let suspicious_defs =
           Astring.String.is_prefix ~affix:prefix (String.lowercase_ascii name))
         [ "encode"; "decode"; "compute"; "calculate"; "process"; "transform" ]
       &&
-      (* Exclude test/verification helpers *)
       not
         (Astring.String.is_prefix ~affix:"test" (String.lowercase_ascii name)
         || Astring.String.is_prefix ~affix:"verify"

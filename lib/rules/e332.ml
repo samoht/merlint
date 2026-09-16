@@ -1,5 +1,3 @@
-(** E332: Prefer 'v' Constructor *)
-
 type payload = {
   function_name : string;
   module_context : string option;

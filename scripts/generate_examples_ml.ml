@@ -13,7 +13,6 @@ let extract_error_code dir_name =
     Some (String.uppercase_ascii code)
   else None
 
-(* Convert filename to valid OCaml identifier *)
 let identifier_of_filename filename =
   (* Replace dots and non-alphanumeric chars with underscore *)
   let buf = Buffer.create (String.length filename) in
@@ -119,7 +118,6 @@ let print_module_open kind indent module_name =
 
 let process_directory kind (dir, dir_files) =
   if dir = "." then
-    (* Top-level files *)
     List.iter
       (fun (filename, full_path) ->
         print_file_content kind "" filename full_path)

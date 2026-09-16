@@ -1,7 +1,3 @@
-(** E615: Test Suite Not Included
-
-    This rule ensures that test suites are properly included in test runners.
-    All test modules should be included in the main test runner. *)
-
+(** E615: Test Suite Not Included. *)
 val rule : Rule.t
 (** [rule] is the E615 rule definition. *)

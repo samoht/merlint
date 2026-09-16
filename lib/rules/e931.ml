@@ -1,17 +1,3 @@
-(** E931: Ambient clock in I/O-free library code.
-
-    Companion to {!E930}. E930 bans clock-source opam dependencies in I/O-free
-    packages; E931 bans the {b call sites} themselves ([Mtime_clock.now],
-    [Ptime_clock.now], [Unix.gettimeofday], [Unix.time], [Sys.time]) inside
-    library code that the package's tags advertise as I/O-free.
-
-    A package is I/O-free iff its opam [tags:] include any [codec.*] topic or
-    the top-level [protocol] tag. Eligibility is read from [Project_index.tags].
-    Library-to-package attribution and per-library source directories come from
-    [Project_index.library_source_dir] — sibling adapter packages (e.g.
-    [nox-tls-eio] alongside [nox-tls]) are therefore scanned against their own
-    tags, not their I/O-free sister's. *)
-
 module Issue_location = Location
 
 type finding = {

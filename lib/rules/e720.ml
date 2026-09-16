@@ -1,5 +1,3 @@
-(** E720: Multiple Fuzz Stanzas in Directory *)
-
 type payload = {
   directory : string;
   package : string;

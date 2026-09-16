@@ -1,5 +1,3 @@
-(** Tests for Context module *)
-
 let dummy_index = lazy (failwith "Project_index not built in tests")
 
 let test_create_project () =

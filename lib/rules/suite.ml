@@ -104,9 +104,8 @@ let check_empty ~prefix ~mk_payload (ctx : Context.file) =
         [ Issue.v ~loc (mk_payload suite_name) ]
 
 (* Names that immediately precede a [.suite] reference in [view]'s resolved
-   identifiers. [references] / [references_with_prefix] used to rebuild this
-   set per query while walking the full identifier list; precomputing it
-   once per view makes the per-module check a pair of cheap lookups. *)
+   identifiers, precomputed once per view so the per-module check is a pair of
+   cheap lookups. *)
 type callers = {
   exact : (string, unit) Hashtbl.t;
       (** Caller names that match a candidate module exactly. *)

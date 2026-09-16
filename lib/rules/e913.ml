@@ -1,17 +1,3 @@
-(** E913: Missing package metadata.
-
-    Every opam package ships a small set of human-facing metadata files at its
-    source root: a [README.md] describing what the package is and how to use it,
-    and a license file ([LICENSE.md] or [LICENSE]) stating the terms it is
-    distributed under. These travel with the package when it is split out to its
-    own repository, so a package missing them publishes without documentation or
-    a license.
-
-    A finding is a source package whose root is missing one or more of the
-    required metadata files. A package that builds no library and no executable
-    -- a pure dependency-pinning aggregator like a monorepo root package -- has
-    no code to document or license and is exempt. *)
-
 type kind = Readme | License
 type payload = { package : string; missing : kind list }
 

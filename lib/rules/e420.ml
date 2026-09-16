@@ -1,5 +1,3 @@
-(** E420: Missing Odoc Cross-Reference Links *)
-
 module String_map = Map.Make (String)
 module String_set = Set.Make (String)
 

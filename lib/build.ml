@@ -16,16 +16,9 @@ let message = function
   | Broken msg -> Fmt.str "the project does not build: %s" msg
   | Unscoped msg -> msg
 
-(* Dune answers a root another instance holds and code that does not compile
-   with the same exit code, and says which on stderr. These are the shapes it
-   prints when the build never started: a client that reached a server and got
-   no build out of it, one whose connection to it died, and the plain lock
-   refusal. Anything else is read as the project not building.
-
-   The direction of a misreading is the reason this is a list of markers rather
-   than a parse. Contention read as breakage refuses immediately instead of
-   waiting; breakage read as contention waits and then refuses. Both end in a
-   refusal, so neither costs a verdict -- only wall time. *)
+(* Dune answers a busy root and code that does not compile with the same exit
+   code, and says which on stderr. These are the shapes it prints when the build
+   never started; anything else is read as the project not building. *)
 let contention_markers =
   [
     "error kind: Code_error";
@@ -61,11 +54,8 @@ let alias_of_rel rel =
   Fmt.str "@@_build/default/%a/check" Fpath.pp (Fpath.rem_empty_seg rel)
 
 (* The [check] alias to ask [dune build] for on behalf of [scope]: the bare one
-   at [root] itself, the directory's own below it. Dune resolves a scoped alias
-   against the whole workspace, so cross-package dependencies still build and
-   only the targets narrow. A scope [root] does not contain has no alias here,
-   and warming the whole tree in its place would build something other than
-   what was asked for without saying so. *)
+   at [root] itself, the directory's own below it. A scope [root] does not
+   contain has no alias here. *)
 let check_alias ~root scope =
   let scope = Fpath.(to_dir_path (normalize scope)) in
   if not (Fpath.is_prefix root scope) then err_outside_root ~root scope
@@ -157,12 +147,9 @@ type source_status =
   | Skipped
   | Missing
 
-(* A source the compiler refused is its own answer, not a variety of
-   [Not_compiled]. The artefact left for it looks current -- it carries the
-   digest of the whole file -- while describing only the part typed before the
-   error, so reading it as the record of the unit reports on code the compiler
-   never accepted. And no build clears it: [dune build] will fail on the same
-   error, which is what [Not_compiled] would have the caller recommend. *)
+(* A source the compiler refused is not a variety of [Not_compiled]. The
+   artefact left for it looks current while describing only the part typed before
+   the error, and no build clears it. *)
 let source_status ~root ~index file =
   match Project_index.source_presence index file with
   | Project_index.Absent -> Missing

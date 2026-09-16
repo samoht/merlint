@@ -54,14 +54,11 @@ type project = {
   test_modules : string list memo;
   index : Project_index.t memo;
   whole_project_index : Project_index.t memo;
-      (** The index over every package the source tree declares, whatever this
-          run was asked about. A rule whose question is about the project rather
-          than about the files -- E610 asks whether any package provides the
-          library module a test names -- reads this one, because a package the
-          run never asked about still answers it and an index scanned for the
-          asked-about files alone would call a module it provides a module
-          nobody provides. It is the same index as {!index} when the caller
-          narrowed nothing, and is forced only by a rule that reads it. *)
+      (** The index over every package the source tree declares, whatever this run
+          was asked about. A rule whose question is about the project rather than
+          about the files reads this one. It is the same index as {!index} when
+          the caller narrowed nothing, and is forced only by a rule that reads
+          it. *)
   file_view_cache : path -> File_view.t;
   file_content_cache : path -> string;
   unevaluated : unevaluated;
@@ -287,7 +284,6 @@ let unevaluated_questions ctx =
 
 let index ctx = force_memo ctx.index
 
-(* File context accessors *)
 let view ctx = ctx.view
 let content ctx = Lazy.force ctx.content
 let values ctx = File_view.values ctx.view
@@ -298,7 +294,6 @@ let project_root_string (ctx : file) = string_of_path ctx.project_root
 let project_relative_file (ctx : file) =
   relative_to ~root:ctx.project_root ctx.filename
 
-(* Project context accessors *)
 let analyze_set ctx = ctx.analyze_set
 let project_root ctx = ctx.project_root
 let project_root_path (ctx : project) = string_of_path ctx.project_root

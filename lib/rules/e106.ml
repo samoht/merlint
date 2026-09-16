@@ -1,5 +1,3 @@
-(** E106: Polymorphic comparison *)
-
 module T = Ocaml_typing.Typedtree
 module Types = Ocaml_typing.Types
 module Path = Ocaml_typing.Path

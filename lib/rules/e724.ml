@@ -1,5 +1,3 @@
-(** E724: Missing Fuzz Build Rules *)
-
 type payload = {
   directory : string;
   kind :

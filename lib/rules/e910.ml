@@ -1,15 +1,3 @@
-(** E910: Package quality policy enforcement.
-
-    Reads quality policy from [*.opam.template] files:
-    {[
-     x-quality: ["build" "test" "fuzz" "doc"]
-    ]}
-
-    Checks that declared quality features actually exist in the package.
-    Reports:
-    - Missing: declared in policy but not present (error)
-    - Undeclared: present but not in policy (suggestion) *)
-
 type finding = Missing of string | Undeclared of string
 type payload = { package : string; findings : finding list }
 

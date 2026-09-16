@@ -1,12 +1,6 @@
 (** The doc comments of one source file, keyed by the declaration each attaches
-    to.
-
-    A doc comment is a property of the source: the compiler's lexer turns
-    [(** ... *)] into a docstring and its parser hangs it on the declaration
-    beside it. Reading them off a parse of the file on disk is what makes them
-    available for a file nobody has compiled -- an artefact has them only
-    because the compiler wrote it, and merlin's own lexer does not emit them at
-    all. *)
+    to. Read off a parse of the file on disk, so they are available for a file
+    nobody has compiled. *)
 
 type comment = {
   text : string;  (** The comment's body, trimmed. *)

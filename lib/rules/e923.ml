@@ -1,5 +1,3 @@
-(** E923: MDX skips must not disable OCaml documentation examples. *)
-
 type payload = { file : string; line : int }
 
 let mdx_skip_re = Re.compile Re.(seq [ str "$MDX"; rep1 space; str "skip" ])

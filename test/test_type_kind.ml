@@ -59,13 +59,11 @@ let check_library_of ?enclosing path expected () =
 
 let tests =
   [
-    (* mangle_lib *)
     ("plain module lowercased", `Quick, check_mangle "X509" "x509");
     ("multi-cap lowercased", `Quick, check_mangle "Merlin" "merlin");
     ("mangled suffix kept", `Quick, check_mangle "Eio__File" "eio__File");
     ("trailing namespace stripped", `Quick, check_mangle "Eio__" "eio");
     ("opam namespace stripped", `Quick, check_mangle "Opam__" "opam");
-    (* collapse_underscores *)
     ("triple folds to double", `Quick, check_collapse "eio____File" "eio__File");
     ("double left alone", `Quick, check_collapse "wire__Private" "wire__Private");
     ("trailing double left alone", `Quick, check_collapse "eio__" "eio__");

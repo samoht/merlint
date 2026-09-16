@@ -1,5 +1,3 @@
-(** E218: extract [Fmt.kstr (fun _ -> Error/raise ...) ...] into helpers *)
-
 type wrap_kind = Err | Fail
 type variant = Inline | Rename
 type payload = { variant : variant; suggested : string }

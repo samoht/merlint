@@ -1,5 +1,3 @@
-(** E605: Missing Test File *)
-
 module Issue_location = Location
 module String_set = Set.Make (String)
 

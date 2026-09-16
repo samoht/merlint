@@ -1,17 +1,3 @@
-(** E941: Missing runtime dependency.
-
-    A library in this package's [(libraries ...)] resolves to an opam package
-    that isn't declared in the package's runtime [depends:]. [opam install] from
-    a fresh switch can't build the package -- the missing dependency happens to
-    be in the active switch for the local build to succeed, but downstream users
-    don't get it for free.
-
-    Built off the {!Project_index}: every package's library set, every library's
-    [(libraries ...)] field, and every package's runtime [depends:] (already
-    filtered to drop [{with-test}] / [{with-doc}]) are read from the index.
-    Builtin libraries, implicit packages, [conf-*] packages, and the package's
-    own libraries are excluded. *)
-
 type payload = {
   package : string;
   missing_dep : string;

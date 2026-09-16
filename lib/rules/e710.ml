@@ -1,5 +1,3 @@
-(** E710: Fuzz Without Library *)
-
 type payload = { fuzz_file : string; expected_module : string }
 
 (** Extract the expected library module name from a fuzz file. fuzz_foo.ml ->

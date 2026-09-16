@@ -1,5 +1,3 @@
-(** E727: Package-less fuzz runner in multi-package project. *)
-
 type payload = {
   dune_file : string;
   packages : string list;

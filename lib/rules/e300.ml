@@ -1,5 +1,3 @@
-(** E300: Variant Naming Convention *)
-
 type payload = { variant : string; expected : string }
 
 let check (ctx : Context.file) =

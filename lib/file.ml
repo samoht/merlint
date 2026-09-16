@@ -4,12 +4,9 @@ let is_in_examples path =
   Astring.String.is_infix ~affix:"/examples/" path
   || Astring.String.is_infix ~affix:"/example/" path
 
-(* Under a directory named [fuzz], at any depth below it -- not only as its
-   immediate child. A package that fuzzes an Eio adapter separately from its
-   pure core puts the adapter's driver in [fuzz/eio/], and the fuzz-layout rules
-   govern that directory exactly as they govern [fuzz/] itself. Keyed on the
-   immediate parent alone, every such directory was exempt from all of them by
-   accident. *)
+(* Under a directory named [fuzz], at any depth below it. A package that fuzzes
+   an Eio adapter separately from its pure core puts the adapter's driver in
+   [fuzz/eio/], which the fuzz-layout rules govern as much as [fuzz/] itself. *)
 let is_fuzz_dir dir = Fpath.segs dir |> List.exists (String.equal "fuzz")
 let is_in_fuzz_dir file = is_fuzz_dir (Fpath.parent file)
 

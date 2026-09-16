@@ -1,22 +1,3 @@
-(** E947: Immutable protocol state.
-
-    A protocol's state machine is a pure value: [handle s msg] returns a new
-    state and never mutates [s] under another caller's feet. That property is
-    what makes the machine deterministic, replayable, and L*-learnable. A
-    [mutable] field, or a [bytes] / [ref] / [array] anywhere in the state type,
-    is a mutable buffer hiding in the state and breaks it.
-
-    This rule flags, in a state-machine module (the closed role vocabulary --
-    see {!Protocol_modules}), any type declaration with a [mutable] field or a
-    field/alias whose reachable type is [bytes] / [Bytes.t] / [ref] / [array] /
-    [Bigarray]. Genuine mutable scratch (a decrypt ring, a reused buffer) is
-    passed into the transition as a borrowed [~rx] argument or lives in the I/O
-    adapter -- never in the state module. Payloads stay immutable [string].
-
-    Constructor arguments carrying a forbidden type directly (e.g.
-    [Sending of bytes]) are not inspected here; in practice a phase constructor
-    carries a named record whose fields this rule does check. *)
-
 module FV = File_view
 
 type reason = Mutable | Forbidden_type of string

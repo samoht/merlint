@@ -1,5 +1,3 @@
-(** E607: Test Stanza Mixes Multiple Libraries *)
-
 type payload = { test_module : string; library_name : string }
 
 let ml_module file =

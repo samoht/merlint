@@ -1,17 +1,3 @@
-(** E944: Optional sub-library used, no gating depopt declared.
-
-    Some opam packages expose conditionally-installed sub-libraries — for
-    example, [bytesrw.zlib] only exists when [conf-zlib] was present at
-    [bytesrw]'s build time. The conditionality is encoded in META ([exists_if])
-    and the actual gate is one of the parent's opam [depopts:], but META doesn't
-    tell us {b which} depopt gates which sub-library. We carry that knowledge in
-    {!gating_table} — a small, explicit OCaml value that's easy to extend as new
-    cases are found.
-
-    The rule only fires for entries in the table: when a consumer uses
-    [parent.sublib] and the table demands a [depopt], that depopt must be in the
-    consumer's [depends:]. *)
-
 type payload = {
   package : string;
   sublib : string;
@@ -30,7 +16,7 @@ type payload = {
    location. *)
 let gating_table : (string * string * string * string) list =
   [
-    (* bytesrw — conditional codec / hash sub-libraries map 1:1 to a
+    (* bytesrw -- conditional codec / hash sub-libraries map 1:1 to a
        [conf-*] depopt. *)
     ("bytesrw", "zlib", "conf-zlib", __LOC__);
     ("bytesrw", "zstd", "conf-zstd", __LOC__);
@@ -39,18 +25,18 @@ let gating_table : (string * string * string * string) list =
     ("bytesrw", "crypto", "conf-mbedtls", __LOC__);
     ("bytesrw", "tls", "conf-mbedtls", __LOC__);
     ("bytesrw", "xxhash", "conf-xxhash", __LOC__);
-    (* fmt — tty needs [base-unix] for terminal width probing; cli needs
+    (* fmt -- tty needs [base-unix] for terminal width probing; cli needs
        [cmdliner]. *)
     ("fmt", "tty", "base-unix", __LOC__);
     ("fmt", "cli", "cmdliner", __LOC__);
-    (* logs — adapter sub-libraries per output / concurrency backend. *)
+    (* logs -- adapter sub-libraries per output / concurrency backend. *)
     ("logs", "fmt", "fmt", __LOC__);
     ("logs", "top", "fmt", __LOC__);
     ("logs", "cli", "cmdliner", __LOC__);
     ("logs", "lwt", "lwt", __LOC__);
     ("logs", "threaded", "base-threads", __LOC__);
     ("logs", "browser", "js_of_ocaml-compiler", __LOC__);
-    (* lwt — unix bindings live in a separate sub-library gated on
+    (* lwt -- unix bindings live in a separate sub-library gated on
        [base-unix]. Other lwt depopts ([conf-libev], [base-threads]) gate
        runtime backends that are selected through [Lwt_engine]; they
        don't show up as [(libraries ...)] entries. *)

@@ -1,5 +1,3 @@
-(** E400: Missing MLI Documentation *)
-
 type payload = { module_name : string; file : string }
 (** Payload for missing documentation issues *)
 

@@ -2,7 +2,6 @@ open Alcotest
 open Merlint
 
 let test_parse_range () =
-  (* Test simple range *)
   match Filter.parse "all-100..199" with
   | Ok filter ->
       check bool "E001 enabled" true (Filter.is_enabled_by_code filter "E001");
@@ -12,7 +11,6 @@ let test_parse_range () =
   | Error msg -> fail msg
 
 let test_parse_exclusions () =
-  (* Test exclusion syntax *)
   match Filter.parse "all-E110-E205" with
   | Ok filter ->
       check bool "E001 enabled" true (Filter.is_enabled_by_code filter "E001");
@@ -22,7 +20,6 @@ let test_parse_exclusions () =
   | Error msg -> fail msg
 
 let test_parse_selective () =
-  (* Test selective enabling *)
   match Filter.parse "E300+E305" with
   | Ok filter ->
       check bool "E300 enabled" true (Filter.is_enabled_by_code filter "E300");
@@ -32,7 +29,6 @@ let test_parse_selective () =
   | Error msg -> fail msg
 
 let test_parse_single () =
-  (* Test single rule *)
   match Filter.parse "E300" with
   | Ok filter ->
       check bool "E300 enabled" true (Filter.is_enabled_by_code filter "E300");

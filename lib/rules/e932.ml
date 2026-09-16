@@ -1,10 +1,3 @@
-(** E932: Protocol package probe dependency.
-
-    Protocol packages expose their event vocabulary through [probe]. The opam
-    [protocol] tag is the package-level contract; this rule makes the contract
-    mechanically visible by requiring [probe] in [depends:] and in the public
-    protocol library's [(libraries ...)] stanza. *)
-
 type payload =
   | Package_dep of { package : string }
   | Library_dep of { package : string; library : string }

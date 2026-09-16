@@ -1,5 +1,3 @@
-(** E802: Interop test missing committed traces *)
-
 type payload = { dir : string; reason : string }
 
 let dune_file ctx (dir : Interop.oracle_dir) =

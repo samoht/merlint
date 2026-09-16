@@ -1,5 +1,3 @@
-(** E217: f (Fmt.str ...) — prefer the matching Fmt helper *)
-
 module T = Ocaml_typing.Typedtree
 
 type payload = { suggested : string }
@@ -18,7 +16,7 @@ let handled_by_specialized_rule path =
     application and stays flagged.) *)
 let is_pipe_operator path = path = [ "|>" ]
 
-(** [true] when [name] is an OCaml operator identifier — same first-character
+(** [true] when [name] is an OCaml operator identifier -- same first-character
     classification the lexer / [Pprintast.is_infix] use, plus the named infix
     operators ([mod], [land], [lor], [lxor], [lsl], [lsr], [asr], [or]). *)
 let is_operator_name name =
@@ -36,7 +34,7 @@ let is_operator_name name =
     argument, not as a continuation. Rewriting [cmd % Fmt.str "..."] as
     [Fmt.kstr (%) "..."] does not typecheck because [(%)] expects its first
     argument before the string, while [Fmt.kstr] only feeds the string. Skip
-    operator applications — the user can still hoist [Fmt.str] into a [let] if
+    operator applications -- the user can still hoist [Fmt.str] into a [let] if
     they want to avoid the allocation.
 
     The OCaml AST has no explicit "infix" flag; operator-ness is inferred from

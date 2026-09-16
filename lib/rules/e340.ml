@@ -1,5 +1,3 @@
-(** E340: Error Pattern Detection *)
-
 module T = Ocaml_typing.Typedtree
 
 type payload = { error_message : string; suggested_function : string }

@@ -1,5 +1,3 @@
-(** E921: dune-promoted MDX error blocks must not appear in source files. *)
-
 type payload = { file : string; line : int }
 
 (* Markdown form: a fenced [```mdx-error] block in a README/.md file. *)

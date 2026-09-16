@@ -1,5 +1,3 @@
-(** E315: Type Naming Convention *)
-
 type payload = { type_name : string; expected : string }
 (** Payload for bad type naming *)
 

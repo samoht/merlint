@@ -1,20 +1,3 @@
-(** E522: Package-prefixed module names belong in sublibs, not the main lib.
-
-    If a package [foo] keeps modules named [foo_bar.ml], [foo_baz.ml] etc.
-    directly under [lib/] it is usually a leftover from a period where the
-    package wasn't wrapped. Dune's default [wrapped = true] makes the modules
-    accessible as [Foo.Bar] / [Foo.Baz] automatically, so the prefix adds
-    nothing and pollutes the source tree.
-
-    The legitimate use for a [<pkg>_xxx.ml] name is a {e sublibrary}: a sibling
-    directory ([lib_xxx/] or [lib/xxx/]) with its own [dune] and
-    [(public_name foo.xxx)]. In that case the prefix encodes the qualified
-    public name and is not flagged.
-
-    {b How to fix:} rename the prefixed modules to drop the package prefix and
-    rely on dune's wrapping; or move them into their own sublib directory if
-    they really need to be independently installable. *)
-
 type payload = { package : string; file : string }
 
 let try_readdir d = try Fs.readdir d |> Array.to_list with Sys_error _ -> []

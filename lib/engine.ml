@@ -29,10 +29,7 @@ type result = {
 
 (* What one unit of work produced: one analysed file, or one project-rule job.
    [applied] is the codes of the rules that actually ran over that unit, which
-   is what the run's rule count is summed from. A rule the filter enabled and
-   nothing ran -- no file to run it on, no unit to enumerate, no typedtree for
-   the pass it belongs to -- did not apply to this run, and counting it would
-   report a rule set that shrank as one that did not. *)
+   the run's rule count is summed from. *)
 type outcome = {
   found : Rule.Run.result list;
   dropped : exclusion_stats list;
@@ -42,12 +39,9 @@ type outcome = {
 
 let no_outcome = { found = []; dropped = []; applied = []; failed = [] }
 
-(* What a rule that raised leaves behind. The exception's own text is what the
-   report shows; the backtrace goes to the debug log, because which traversal
-   overflowed is the first question asked of a crash and reproducing it to find
-   out is the record this should have left. It is only recorded when the
-   program was started with backtraces on ([OCAMLRUNPARAM=b]), which costs
-   nothing to the runs that are not debugging one. *)
+(* What a rule that raised leaves behind. The exception's own text is shown;
+   the backtrace goes to the debug log and only when the program was started
+   with backtraces on. *)
 let failure_of_exn ?rule ?file exn =
   let error = Printexc.to_string exn in
   let backtrace = Printexc.get_backtrace () in
@@ -100,28 +94,10 @@ let path_mem paths =
 
 (* A file whose artefact no longer describes it is typechecked instead, so the
    only files a run cannot look at are the ones nothing could say what to type
-   against. Those split two ways:
-   - Missing: the build system knows no stanza that compiles the file, for a
-     stanza the host does build -- it has simply never been built, and one
-     [dune build] fixes it.
-   - Unavailable: no artefact is expected for the file at all -- it belongs to
-     a platform- or config-gated stanza the host does not build, or it is an
-     mdx prelude, which dune copies into the build tree and compiles no unit
-     for. The build system has nothing to say about it and never will here --
-     not the user's to fix.
-   Only Missing warrants the "run dune build" warning.
-
-   The question is asked of [analyzed] alone. A project rule reads sources well
-   outside the files a run was asked to analyse -- E610's reference scan reads
-   every library source in the project -- and one of those it cannot read
-   weakens that rule's evidence, which the rule reports in its own finding. It
-   cannot leave this run incomplete: no rule of this run was going to examine
-   the file.
-
-   [unclaimed] is subtracted, so the two sets stay disjoint and one file is one
-   unchecked file. It is also the right answer on its own terms: this warning
-   sends the reader to [dune build], and no build produces an artefact for a
-   file no stanza compiles. *)
+   against. Missing: no stanza compiles the file, which one [dune build] fixes,
+   and the only case that warrants the "run dune build" warning. Unavailable: no
+   artefact is expected -- a gated stanza the host does not build, or an mdx
+   prelude. The question is asked of [analyzed] alone. *)
 let warn_unresolved ~index ~analyzed ~unclaimed stats =
   let in_scope = path_mem analyzed in
   let is_unclaimed = path_mem unclaimed in
@@ -150,14 +126,9 @@ let warn_unresolved ~index ~analyzed ~unclaimed stats =
            pp_sample missing));
   missing
 
-(* The other way a run can be left without a typedtree for a file it was asked
-   to analyse: the typechecker refused the source. That is not the warning above
-   -- there, nothing said what to type the file against at all -- so it gets its
-   own, and names what clears it. The error is not always the source's own: a
-   module the build has not produced yet leaves a correct buffer unbound, and a
-   tree built from that refusal would report the file as mentioning nothing the
-   typechecker could not place. Asked of [analyzed] alone, for the same
-   reason. *)
+(* Another way a run can be left without a typedtree: the typechecker refused
+   the source. It gets its own warning, naming what clears it, and is asked of
+   [analyzed] alone. *)
 let warn_uncompilable ~analyzed ~unclaimed stats =
   let in_scope = path_mem analyzed in
   let is_unclaimed = path_mem unclaimed in
@@ -182,19 +153,10 @@ let warn_uncompilable ~analyzed ~unclaimed stats =
            pp_sample broken));
   broken
 
-(* The third way a run can be incomplete, and the only one that leaves no trace
-   in what it did: a source file no dune stanza claims is never analysed at all,
-   so no rule reports on it and no artefact is looked for. Left silent, the run
-   reports the verdict of the files it happened to reach as the verdict of the
-   directory it was pointed at. Naming them is what makes "Analyzing N files"
-   add up against the tree.
-
-   The first two explanations put the fault in the tree, and for three of the
-   four packages this blocked in one week the fault was here: a stanza did name
-   the file and the project index could not read the shape it was written in. A
-   message offering only the first two sends a reader hunting a defect in a dune
-   file that is correct, so it names the third and says how to tell them apart --
-   what the index sees for the package, against what the dune file says. *)
+(* A source file no dune stanza claims is never analysed, so left silent the run
+   reports the verdict of the files it reached as the verdict of the directory
+   it was pointed at. Naming them is what makes "Analyzing N files" add up
+   against the tree. *)
 let warn_unclaimed unclaimed =
   (if unclaimed <> [] then
      let n = List.length unclaimed in
@@ -218,16 +180,10 @@ let warn_unclaimed unclaimed =
            it it it it belongs it pp_sample unclaimed));
   unclaimed
 
-(* The fourth way a run can be incomplete, and the only one that is a defect in
-   merlint rather than in the tree it was reading: a rule's body raised. What a
-   rule that crashed returns is the empty list, which is what a rule that ran
-   and found nothing returns, so the run carried on and reported the findings of
-   the rules that survived as the findings of the whole set. Five rules raised
-   [Stack_overflow] on one 129-line file and the run still printed a pass.
-
-   One producer for this fact: the crashes are collected and named here, at the
-   end of the run, rather than logged where they are caught, so the set the
-   summary counts and the set the reader is shown cannot differ. *)
+(* A rule's body raised, a defect in merlint rather than in the tree: what it
+   returns is the empty list a rule that found nothing returns, so the run must
+   collect and name the crashes here, at the end, rather than log them where
+   they are caught. *)
 let failure_line failure =
   let what =
     match failure.rule with Some code -> code | None -> "whole-file analysis"
@@ -534,11 +490,7 @@ let run_project_rules ?pool ?profiling enabled_rules project_ctx =
 (* Every file-scoped rule this run enables, over one file: the shared typedtree
    pass first, then the rules that read the file on their own. The codes come
    back beside the findings, because a rule that ran and found nothing and a
-   rule that never ran are the same empty list. A rule that raised is the third
-   member of that set and reads the same as the other two, so it comes back
-   under its own name and out of the applied codes: it did not apply to this
-   file, and counting it would report a check that never finished as one that
-   passed. *)
+   rule that never ran are the same empty list. *)
 let run_file_scoped_rules ?profiling ~file_rules ~pass_rules file_ctx =
   let active_passes =
     List.filter_map
@@ -609,12 +561,9 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
   in
   { outcome with dropped = List.rev !excluded_acc }
 
-(** Walk [files] in parallel across [domain_mgr]'s executor pool. Each file is
-    its own work unit; the pool decides how to spread them across domains. The
-    earlier per-package grouping protected a process-global compiler-libs state
-    that [typedtree_from_cmt] hasn't touched since the [with_cmt_state] wrap was
-    removed -- cmt loading is now pure [Marshal.from_channel] and safe to call
-    concurrently from any domain. *)
+(** Walk [files] in parallel across [domain_mgr]'s executor pool; the pool
+    decides how to spread them. Cmt loading is pure [Marshal.from_channel] and
+    safe to call concurrently from any domain. *)
 let analyze_files ?pool ~project_ctx ~project_root ~file_rules ~pass_rules
     ?profiling files =
   match (file_rules, pass_rules) with
@@ -678,23 +627,13 @@ let drop_excluded_files ~project_root ~exclude files =
       in
       List.filter (fun f -> not (excluded f)) files
 
-(* The source files the run was pointed at that no dune stanza claims, so
-   [analysis_files] handed them to rules that had nothing to type them against
-   and no stanza to place them in. They arrive two ways, and both are the
-   caller's own question: a directory argument brings the sources under it that
-   nothing compiles, and a file argument brings itself.
-
-   The second used to answer nothing at all, on the grounds that an explicit
-   [analyze_set] is the caller's accounting of what it wants looked at. That
-   holds for a file the caller did not name -- which is why a directory's
-   orphans stay out of a file-scoped run -- and inverts for one it did: naming
-   a file no stanza compiles is exactly the case the caller is owed an answer
-   about, and answering nothing reported it as a clean pass over a file no rule
-   could examine. Membership is asked including vendored sources, because a
-   vendored file is claimed by a stanza whether or not this run analyses it.
-
-   The same exclusion globs apply, so a path the user asked to skip is not then
-   reported as skipped. *)
+(* The source files the run was pointed at that no dune stanza claims. They
+   arrive two ways, both the caller's own question: a directory argument brings
+   the sources under it that nothing compiles, and a file named in [analyze_set]
+   brings itself. Membership is asked including vendored sources, because a
+   vendored file is claimed by a stanza whether or not this run analyses it. The
+   exclusion globs apply, so a path the user asked to skip is not then reported
+   as skipped. *)
 let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
     ~analyze_roots index =
   let named =

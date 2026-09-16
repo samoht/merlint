@@ -1,10 +1,7 @@
-(** Shell out to [dune build] for the artefacts typedtree-backed rules need.
-
-    One operation: a warm-up before a run, scoped to the directories that run
-    analyses, so [@check] has produced the [.cmi] files a file is typed against
-    and the [.cmt] / [.cmti] that answer for it directly. An artefact left
-    describing source that has since changed needs no attention here -- the
-    source is typechecked in its place. *)
+(** Shell out to [dune build] for the artefacts typedtree-backed rules need: a
+    warm-up scoped to the directories that run analyses, so [@check] has
+    produced the [.cmi] files a file is typed against and the [.cmt] / [.cmti]
+    that answer for it directly. *)
 
 (** Why a build did not produce the artefacts that were asked for.
 
@@ -38,20 +35,12 @@ val ensure_project_built :
     [dune build --root <root>] over each exact [target] and the [check] alias of
     each directory in [scopes]. A directory below [root] becomes
     [@_build/default/<dir>/check]; [root] itself becomes
-    [@_build/default/check]. Empty [scopes] and [targets] build that same root
-    alias. Naming the context matches the [_build/default] typedtrees merlint
-    reads and avoids building unrelated workspace contexts. Exact targets are
-    what make executable and test repairs independent of whether a composed
-    workspace gives their directory alias any members. Scoped aliases retain
-    Dune's complete [.cmt] production, including implementation typedtrees for
-    executables whose link target alone does not request [-bin-annot]. Exact
-    targets are also named below [_build/default], so they do not request the
-    same target from every context in a composed workspace.
+    [@_build/default/check]. Naming the context matches the [_build/default]
+    typedtrees merlint reads and avoids building unrelated workspace contexts.
 
-    Dune's stderr is captured rather than discarded, because it is the only
-    place the difference between {!constructor-Contended} and
-    {!constructor-Broken} is written: both exit 1. It never reaches the terminal
-    from here either way -- the caller decides what to show. *)
+    Dune's stderr is captured, because it is the only place the difference
+    between {!constructor-Contended} and {!constructor-Broken} is written: both
+    exit 1. *)
 
 val cmt_artefact :
   root:string ->
@@ -82,12 +71,7 @@ type source_status =
 val source_status :
   root:string -> index:Project_index.t -> Fpath.t -> source_status
 (** [source_status ~root ~index file] classifies [file] for typedtree-backed
-    analysis. Presence comes from {!Project_index.source_presence}, which
-    distinguishes an indexed source, one merely {!constructor-Skipped} (on disk
-    but not indexed), and a genuinely {!constructor-Missing} one; what the
-    [.cmt] / [.cmti] under [root]'s [_build] can answer for comes from
-    {!Merlin.Cmt.status}. Rules use this to tell a genuinely absent interface
-    ({!constructor-Missing}) from one that merely lacks a fresh artefact
-    ({!constructor-Not_compiled}), one whose source the compiler refused
-    ({!constructor-Uncompilable}), or one that escaped indexing
-    ({!constructor-Skipped}). *)
+    analysis: presence from {!Project_index.source_presence}, artefact freshness
+    from {!Merlin.Cmt.status}. Rules use it to tell a genuinely absent interface
+    from one that merely lacks a fresh artefact, one the compiler refused, or
+    one that escaped indexing. *)

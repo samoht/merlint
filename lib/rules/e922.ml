@@ -1,5 +1,3 @@
-(** E922: Package-less MDX stanza in multi-package project. *)
-
 type payload = {
   dune_file : string;
   packages : string list;

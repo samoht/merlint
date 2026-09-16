@@ -1,5 +1,3 @@
-(** E905: Wire struct_/module_ exposed in public API *)
-
 type payload = { file : string; symbol : string }
 
 let wire_symbols = [ "struct_"; "module_"; "c_stubs"; "ml_stubs" ]

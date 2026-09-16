@@ -385,10 +385,6 @@ type walk_result = {
       (** [match] over the message type with a silent-accept catch-all arm. *)
 }
 
-(* Single Tast_iterator pass that populates the resolved-references
-   accumulator AND the application-site list. Replaces what used to be
-   two separate iterator passes ([collect_resolved] + [lazy_applications])
-   over the same typedtree. *)
 (* A [match] over the message type is flagged when a catch-all wildcard arm
    silently accepts the unexpected message (its body returns a normal value
    rather than rejecting it). A catch-all that rejects -- [| _ -> Error _],
@@ -620,24 +616,11 @@ let deriving_names attrs =
       | _ -> [])
     attrs
 
-(* A type expression is a graph, not a tree. [-rectypes] lets a node be its own
-   descendant -- [int -> 'a as 'a] is literally its own return type -- and an
-   object or variant row closes the same way. A walk that follows such a type
-   without recording where it has been does not terminate, and every walk here
-   used to be one: [typed_arg_labels] built an infinite list of argument
-   labels, so [typed_items] died of Stack_overflow inside its own lazy and
-   every typedtree-backed rule re-raised it.
-
-   Each walk below therefore carries the nodes it currently has open and stops
-   when it reaches one of them again. That is an occurs check over the
-   compiler's own set of type nodes ([Btype.TypeSet], keyed on the identity
-   [Types.get_id] answers), and it is a termination argument rather than a
-   bound: the nodes reachable from a type are finite and each step opens one
-   more, so the depth cannot exceed that count. Nothing finite is truncated --
-   a type with no cycle is walked node for node exactly as before -- and a
-   cycle is walked once round instead of forever. A depth cap would instead
-   cut a large honest type short and report the partial answer as the whole
-   one. *)
+(* A type expression is a graph, not a tree: [-rectypes] lets a node be its own
+   descendant, and an object or variant row closes the same way. Each walk below
+   carries the nodes it currently has open and stops when it reaches one again;
+   that is an occurs check over [Btype.TypeSet], keyed on [Types.get_id], so a
+   finite type is walked whole and only a cycle is cut. *)
 module Type_walk = struct
   type t = Typed_btype.TypeSet.t
 

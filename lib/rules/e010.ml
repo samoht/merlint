@@ -1,5 +1,3 @@
-(** E010: Deep Nesting *)
-
 type config = { max_nesting : int }
 type payload = { name : string; depth : int; threshold : int }
 

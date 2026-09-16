@@ -1,5 +1,3 @@
-(** E216: Use Fmt.invalid_arg instead of invalid_arg (Fmt.str ...) *)
-
 module T = Ocaml_typing.Typedtree
 
 let is_invalid_arg expr = Query.Expr.callee_ends_with expr [ "invalid_arg" ]

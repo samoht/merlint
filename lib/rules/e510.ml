@@ -1,5 +1,3 @@
-(** E510: Missing Log Source *)
-
 type payload = { module_name : string }
 
 let log_functions =

@@ -1,20 +1,3 @@
-(** E950: Total protocol transitions.
-
-    A protocol's state machine returns errors as values, never as exceptions:
-    [handle] yields a [result], so a malformed peer message is data the caller
-    dispatches on, not an exception that unwinds the stack. nqsb-tls (USENIX
-    2015) makes this total-transition discipline the core of its auditable state
-    machine -- the FREAK/SKIP-class bugs came from stacks that took an
-    exceptional path on unexpected input.
-
-    This rule flags, in a state-machine module (see {!Protocol_modules}), a call
-    to [raise], [raise_notrace], [failwith], or [invalid_arg], and any [assert]
-    (including [assert false]): each unwinds the stack on a value the transition
-    should fold into its result. Reject bad input by returning an [Error], and
-    make a genuinely unreachable case unreachable in the *type* (so no
-    [assert false] is needed -- the "Established is its own type" guidance)
-    rather than asserting at runtime. *)
-
 module FV = File_view
 
 type payload = { module_ : string; how : string }

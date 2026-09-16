@@ -1,12 +1,9 @@
-(** Tests for Guide module *)
-
 let test_content_structure () =
   (* Test that guide content has expected structure *)
   let content = Merlint.Guide.content in
   Alcotest.(check bool) "content not empty" true (List.length content > 0)
 
 let test_element_types () =
-  (* Test different element types *)
   let has_title = ref false in
   let has_section = ref false in
   let rec check_elements = function

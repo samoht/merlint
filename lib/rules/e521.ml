@@ -1,22 +1,3 @@
-(** E521: Cram tests belong under test/cram/, not scattered in test/.
-
-    The monorepo convention is that all cram tests for a package live under
-    [<package>/test/cram/]:
-
-    {v
-      test/cram/
-      ├── dune            # one (cram ...) stanza
-      ├── helpers.sh      # auto-sourced, exports PATH etc.
-      ├── helpers/        # driver exe sources
-      │   ├── dune
-      │   └── demo.ml
-      └── cli.t/
-          └── run.t
-    v}
-
-    This rule flags cram tests (.t files or .t directories containing run.t)
-    that sit directly in test/ rather than under test/cram/. *)
-
 type payload = { package : string; path : string }
 
 let check (ctx : Context.project) =

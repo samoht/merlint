@@ -1,21 +1,3 @@
-(** E912: Package directory layout.
-
-    OCaml code in an opam package lives in a fixed set of top-level component
-    directories under the package root: [lib/] for libraries, [bin/] for
-    executables, [test/] for tests and [fuzz/] for fuzzers, plus the auxiliary
-    [bench/], [c/] and [examples/] directories. A [scripts/] directory may hold
-    the private helpers a package builds with (codegen, dune-configurator
-    probes, repo tooling), executables and the libraries beside them alike;
-    anything with a [public_name] belongs in [bin/] or [lib/]. Sub-components
-    nest under those roots ([lib/git/], [lib/eio/] for IO adapters,
-    [test/interop/]); they never introduce new top-level directories
-    ([foo/lib/], [foo/test/]).
-
-    A finding is a dune file with a code stanza (library, executable or test)
-    whose top-level directory under the package source root is not in the
-    allowed set, sits at the package root itself, or is public code under
-    [scripts/]. *)
-
 type problem = Misplaced | Public_in_scripts
 type payload = { package : string; dir : string; problem : problem }
 

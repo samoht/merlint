@@ -1,5 +1,3 @@
-(** E722: Fuzz Uses Test Stanza *)
-
 type payload = { stanza_name : string; directory : string }
 
 (** Find test stanzas that contain files in fuzz/ directories. These should use

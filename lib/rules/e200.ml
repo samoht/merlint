@@ -1,5 +1,3 @@
-(** E200: Outdated Str Module *)
-
 (* Match the resolved [Str] library module. This is not under [Stdlib]; a local
    shadow module resolves to its defining module path instead. *)
 let from_str_library ident =

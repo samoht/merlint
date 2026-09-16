@@ -1,5 +1,3 @@
-(** E801: Interop test not under test/interop/<tool>/ *)
-
 type payload = { path : string; reason : string }
 
 let known_languages =

@@ -1,18 +1,8 @@
-(** Unified per-file view for rules.
-
-    File_view has two tiers, and which one a rule reads decides what it needs on
-    disk.
-
-    The parsetree tier is the source: {!items} and the doc comments hanging off
-    them come from a parse of the file, so a rule reading nothing else answers
-    for a file no build has ever touched.
-
-    The typedtree tier is the artefact. The engine supplies a lazy
-    [.cmt]/[.cmti] load, and everything derived from it is memoized from that
-    typedtree. Where no fresh typedtree is available, its accessors return
-    [None] or an empty collection -- {!typed_items} included -- so the
-    corresponding rule run is skipped for that file rather than falling back to
-    names the compiler never resolved. *)
+(** Unified per-file view for rules, with a parsetree tier read from the source
+    and a typedtree tier read from a lazy [.cmt]/[.cmti] load. A typedtree
+    accessor returns [None] or an empty collection when no fresh typedtree is
+    available, so a rule depending on one skips the file rather than reading
+    unresolved names. *)
 
 exception Analysis_error of string
 (** Raised by the lazy accessors when the underlying source cannot be read (file
@@ -21,8 +11,7 @@ exception Analysis_error of string
 type t
 
 val pp : t Fmt.t
-(** [pp] prints a {!t} as its filename — enough to identify the view in debug
-    output. *)
+(** [pp] prints a {!t} as its filename. *)
 
 val v :
   filename:string ->
@@ -40,22 +29,16 @@ val filename : t -> string
 
 val docs_recorded : t -> bool
 (** [docs_recorded t] is [true] iff the typedtree carries the source's doc
-    comments. It does not when the tree was typechecked from source rather than
-    read from an artefact: merlin's lexer does not emit doc comments, so every
-    declaration looks undocumented. A rule that reads a doc comment must skip
-    the file when this is [false] rather than report on what it cannot see. *)
+    comments. A rule reading a doc comment must skip the file when it is
+    [false], rather than report on comments it cannot see. *)
 
 val is_resolved : t -> bool
 (** [is_resolved t] is [true] iff a fresh typedtree was loaded from [.cmt] or
-    [.cmti]. Rules use this if they want to know whether typedtree-backed
-    accessors below will run or be skipped for this file. *)
+    [.cmti]. *)
 
-(** {2 Names — qualified identifiers}
+(** {2 Names -- qualified identifiers}
 
-    A {!Name.t} is a qualified path: a list of module prefixes plus a base.
-    [Stdlib.List.map] is [prefix = ["Stdlib"; "List"]; base = "map"] at
-    typedtree level; the same source written [List.map] would parse to
-    [prefix = ["List"]; base = "map"] at parsetree level. *)
+    A {!Name.t} is a qualified path: module prefixes plus a base. *)
 module Name : sig
   type t
 
@@ -75,11 +58,11 @@ module Name : sig
   (** [pp] prints a {!t} via {!to_string}. *)
 end
 
-(** {2 Types — structured shape queries on declared types}
+(** {2 Types -- structured shape queries on declared types}
 
     A type expression is a graph, not a tree: under [-rectypes] a node can be
-    its own descendant, and object and variant rows close the same way. Every
-    walk over one carries a {!Type_walk.t} so that it terminates. *)
+    its own descendant. Every walk over one carries a {!Type_walk.t} so that it
+    terminates. *)
 
 module Type_walk : sig
   type t
@@ -91,15 +74,8 @@ module Type_walk : sig
 
   val enter : t -> Ocaml_typing.Types.type_expr -> cycle:'a -> (t -> 'a) -> 'a
   (** [enter visiting ty ~cycle f] is [f visiting'], with [ty] added to the open
-      path, when [ty] is not already open; it is [cycle] when [ty] is, which is
-      precisely when following it would not terminate.
-
-      This is an occurs check, not a depth bound. The nodes reachable from a
-      type are finite and each nested [enter] opens one more, so the recursion
-      depth cannot exceed that count. A type with no cycle is therefore walked
-      whole, node for node, and only a cycle is cut, once round. Answering a
-      cyclic type with a truncated walk would be a wrong answer wearing the face
-      of a complete one. *)
+      path, when [ty] is not already open; it is [cycle] when [ty] is. This is
+      an occurs check, not a depth bound: only a cycle is cut. *)
 end
 
 module Type_view : sig
@@ -157,7 +133,7 @@ module Type_view : sig
       in a function arrow whose domain satisfies [match_]. *)
 end
 
-(** {2 Items — declarations, from the source or from the artefact} *)
+(** {2 Items -- declarations, from the source or from the artefact} *)
 module Doc : sig
   type t
 
@@ -214,21 +190,19 @@ module Item : sig
       module, fields of a record, ...). *)
 
   val type_sig : t -> Type_view.t option
-  (** [type_sig i] is the type the compiler gave [i]. Only an item from
-      {!typed_items} has one: an implementation writes no type for most of its
-      bindings, and what it does write is in {!arg_labels}. *)
+  (** [type_sig i] is the type the compiler gave [i], when {!typed_items}
+      supplied one. *)
 
   val arg_labels : t -> Ocaml_parsing.Asttypes.arg_label list
   (** [arg_labels i] is the labels of the arguments [i]'s type takes, outermost
-      first, and [[]] when it takes none -- so a value that is not a function
-      has none. Written arrows are syntactic, so this answers on both tiers. *)
+      first, and [[]] when it takes none. *)
 
   val is_mutable_field : t -> bool
   (** [is_mutable_field i] is [true] when [i] is a record field declared
       [mutable]. *)
 end
 
-(** {2 References — use-sites of identifiers} *)
+(** {2 References -- use-sites of identifiers} *)
 module Reference : sig
   type t
 
@@ -248,7 +222,7 @@ module Reference : sig
   (** [matches_path r path] is [Name.equals_path (name r) path]. *)
 end
 
-(** {2 Value signatures — [val name : type] in an interface} *)
+(** {2 Value signatures -- [val name : type] in an interface} *)
 module Value_sig : sig
   type t
 
@@ -265,7 +239,7 @@ module Value_sig : sig
       tuples, variables, etc. *)
 end
 
-(** {2 Function-application sites — typedtree walk} *)
+(** {2 Function-application sites -- typedtree walk} *)
 module Call : sig
   type t
   type arg
@@ -289,11 +263,11 @@ module Call : sig
   end
 end
 
-(** {2 Message matches — [match] over the protocol message type}
+(** {2 Message matches -- [match] over the protocol message type}
 
     A {!Message_match.t} records a [match] whose scrutinee is the protocol
-    message type and whose wildcard arm silently accepts an unexpected message
-    (the nqsb-tls "Messy State of the Union" shape). E951 flags these. *)
+    message type and whose wildcard arm silently accepts an unexpected message.
+    E951 flags these. *)
 module Message_match : sig
   type t
 
@@ -318,9 +292,8 @@ val value_items : t -> Item.t list
 
 val typed_items : t -> Item.t list
 (** [typed_items t] is the file's top-level declarations as the compiler typed
-    them, so {!Item.type_sig} answers on each. Empty when no fresh typedtree is
-    available, which is how a rule that needs a type skips a file rather than
-    reporting on one it could not type. *)
+    them, so {!Item.type_sig} answers on each; empty when no fresh typedtree is
+    available. *)
 
 val typed_all_items : t -> Item.t list
 (** [typed_all_items t] is {!typed_items} together with everything nested inside
@@ -328,9 +301,8 @@ val typed_all_items : t -> Item.t list
 
 (** {3 Resolved typedtree accessors}
 
-    These return fully-qualified, resolution-correct names. A rule that matches
-    by path uses these; if it gets [None], it should skip the file rather than
-    fall back to unresolved names. *)
+    These return fully-qualified names; a rule that matches by path skips the
+    file on [None] rather than falling back to unresolved names. *)
 
 val resolved_identifiers : t -> Reference.t list option
 (** Every value identifier use-site, fully resolved. *)

@@ -51,7 +51,7 @@ let check (ctx : Context.file) =
       @ File_view.outline_variant_definitions view
     in
     (* Dedupe by name: a long identifier used N times in pattern matches or
-       applications doesn't deserve N findings — the user only renames it
+       applications doesn't deserve N findings -- the user only renames it
        once. Keep the first location seen. *)
     let seen = Hashtbl.create 32 in
     List.filter_map (dedupe_issue ~seen ~max_underscores ~allowed) refs

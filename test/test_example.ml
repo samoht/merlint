@@ -1,13 +1,9 @@
-(** Tests for Example module *)
-
 let test_good () =
-  (* Test creating good examples *)
   let example = Merlint.Example.good "let x = 42" in
   Alcotest.(check bool) "is_good is true" true example.is_good;
   Alcotest.(check string) "code matches" "let x = 42" example.code
 
 let test_bad () =
-  (* Test creating bad examples *)
   let example = Merlint.Example.bad "let x = 42" in
   Alcotest.(check bool) "is_good is false" false example.is_good;
   Alcotest.(check string) "code matches" "let x = 42" example.code

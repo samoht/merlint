@@ -1,5 +1,3 @@
-(** E600: Test Module Convention *)
-
 module T = Ocaml_typing.Typedtree
 
 type reason =

@@ -1,10 +1,7 @@
-(** Configuration file parser for [merlint.toml] (TOML 1.1).
-
-    Parses with {!Toml.Value.codec} to a TOML AST and projects to
-    {!parsed_config}: settings as a [(key, string)] list plus a list of
-    file/exclude rule patterns. {!Config.apply_config} re-parses the string
-    values through {!Config.parse_bool} / {!Config.parse_int} /
-    {!Config.parse_list}. *)
+(** Configuration file parser for [merlint.toml] (TOML 1.1): parses with
+    {!Toml.Value.codec} and projects to {!parsed_config}. {!Config.apply_config}
+    re-parses the string values through {!Config.parse_bool} /
+    {!Config.parse_int} / {!Config.parse_list}. *)
 
 type parsed_config = {
   settings : (string * string) list;

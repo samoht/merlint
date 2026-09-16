@@ -1,22 +1,3 @@
-(** E948: Protocol verb vocabulary.
-
-    Every protocol's state machine exposes the same small set of verbs, so a
-    reviewer (and a state-machine learner) sees one uniform surface across the
-    tree. The canonical verbs are [v], [client], [server], [incoming],
-    [outgoing], [close], plus [timer] / [next_timeout] for time-driven
-    transitions.
-
-    This rule flags, in a state-machine module (the closed role vocabulary --
-    see {!Protocol_modules}), a value whose name is an anti-pattern synonym of a
-    canonical verb: the [parse_*] / [process_*] / [eat_*] prefixes, and bare
-    [send] / [recv] / [receive] / [read] / [write] / [emit] / [step] / [make] /
-    [create] / [init] / [shutdown] / [disconnect] (and friends). Each maps to a
-    canonical verb.
-
-    A distinct concept keeps its own descriptive name: [send_window] (a
-    flow-control credit, not byte output) and [feed ~rx] (the borrowed-ring
-    verb) are prefixed/specific, not bare synonyms, so they are left alone. *)
-
 module FV = File_view
 
 type payload = { module_ : string; verb : string; canonical : string }

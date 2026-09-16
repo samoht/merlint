@@ -1,5 +1,3 @@
-(** E305: Module Naming Convention *)
-
 type payload = { module_name : string; expected : string }
 
 (** Check if module name follows Snake_case convention *)

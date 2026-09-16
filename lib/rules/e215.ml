@@ -1,5 +1,3 @@
-(** E215: Use Fmt.failwith instead of failwith (Fmt.str ...) *)
-
 module T = Ocaml_typing.Typedtree
 
 let is_failwith expr = Query.Expr.callee_ends_with expr [ "failwith" ]

@@ -1,5 +1,3 @@
-(** E806: Go oracle missing go.mod *)
-
 type payload = { dir : string }
 
 let check (ctx : Context.project) =
