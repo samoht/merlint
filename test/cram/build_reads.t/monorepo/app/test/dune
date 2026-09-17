@@ -1,0 +1,4 @@
+(test
+ (name test_runner)
+ (modules test_runner test_gauge test_screen test_nowhere)
+ (libraries app e610-widgets))

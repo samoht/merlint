@@ -1,0 +1,4 @@
+(library
+ (name gadgets)
+ (public_name e610-gadgets)
+ (flags :standard -w -32))

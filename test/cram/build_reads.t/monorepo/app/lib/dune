@@ -1,0 +1,3 @@
+(library
+ (name app)
+ (flags :standard -w -32))
