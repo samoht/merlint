@@ -11,6 +11,6 @@ val pp : t Fmt.t
 
 val v : filename:string -> content:string -> t
 (** [v ~filename ~content] parses [content] as [filename]'s kind: an interface
-    when [filename] ends in [.mli], an implementation otherwise. Source that does
-    not parse yields an empty tree rather than an error. The parser is a
+    when [filename] ends in [.mli], an implementation otherwise. Source that
+    does not parse yields an empty tree rather than an error. The parser is a
     compiler-libs entry point and runs under {!Merlin.Cl_lock}. *)

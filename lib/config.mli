@@ -15,8 +15,8 @@ type t = {
       (** State-machine module basenames replacing the default role vocabulary
           for the protocol rules (E946-E949) when set. *)
   allowed_names : string list;
-      (** Value names exempt from the naming rules, e.g. E955's ban on the ['] verb
-          suffix. *)
+      (** Value names exempt from the naming rules, e.g. E955's ban on the [']
+          verb suffix. *)
   disallowed_modules : string list;
       (** Module paths whose use E221 flags; empty by default. *)
   disallowed_libraries : string list;

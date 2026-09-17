@@ -55,5 +55,5 @@ val with_pool :
     scoped [Eio.Switch] and runs [k] with it; the pool is torn down when [k]
     returns. Use this once at the top of a pipeline so every downstream
     {!val-parallel_map} shares the same pool. [domain_count] defaults to the
-    runtime's recommended count, minus the calling domain, with a floor of
-    one. *)
+    runtime's recommended count, minus the calling domain, with a floor of one.
+*)

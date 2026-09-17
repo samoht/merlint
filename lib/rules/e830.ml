@@ -21,11 +21,10 @@ let suspicious_defs =
         (fun prefix ->
           Astring.String.is_prefix ~affix:prefix (String.lowercase_ascii name))
         [ "encode"; "decode"; "compute"; "calculate"; "process"; "transform" ]
-      &&
-      not
-        (Astring.String.is_prefix ~affix:"test" (String.lowercase_ascii name)
-        || Astring.String.is_prefix ~affix:"verify"
-             (String.lowercase_ascii name)));
+      && not
+           (Astring.String.is_prefix ~affix:"test" (String.lowercase_ascii name)
+           || Astring.String.is_prefix ~affix:"verify"
+                (String.lowercase_ascii name)));
     (* Rust: fn <name>( or pub fn <name>( *)
     (fun line ->
       let l = String.trim line in

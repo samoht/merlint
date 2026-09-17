@@ -10,8 +10,8 @@ let content ctx path =
   with Sys_error _ | File_view.Analysis_error _ -> None
 
 (** [.ml] files dune auto-discovers as modules. Files with extra dots in the
-    stem (e.g. [c_tier.everparse.ml]) are NOT modules -- OCaml module names can't
-    contain dots, so dune treats them as plain text inputs consumed by
+    stem (e.g. [c_tier.everparse.ml]) are NOT modules -- OCaml module names
+    can't contain dots, so dune treats them as plain text inputs consumed by
     [(select target from (cond -> branch.ml) ...)]. Skip them here so they don't
     trip the uncovered check. *)
 let ml_modules_in_dir dir =

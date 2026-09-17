@@ -37,12 +37,9 @@ let regex_of_glob pattern =
     | '?' :: rest ->
         (* ? matches any single character except / *)
         convert (']' :: '/' :: '^' :: '[' :: acc) rest
-    | '.' :: rest ->
-        convert ('.' :: '\\' :: acc) rest
-    | '[' :: rest ->
-        convert ('[' :: '\\' :: acc) rest
-    | ']' :: rest ->
-        convert (']' :: '\\' :: acc) rest
+    | '.' :: rest -> convert ('.' :: '\\' :: acc) rest
+    | '[' :: rest -> convert ('[' :: '\\' :: acc) rest
+    | ']' :: rest -> convert (']' :: '\\' :: acc) rest
     | c :: rest -> convert (c :: acc) rest
   in
   let chars = List.init (String.length pattern) (String.get pattern) in

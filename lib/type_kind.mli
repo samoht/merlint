@@ -53,10 +53,10 @@ val collapse_underscores : string -> string
 
 val library_of : ?enclosing:string -> string -> string
 (** [library_of ?enclosing path] names the library [path]'s head belongs to. A
-    wrapped sub-unit head names its library before the ["__"] (["Cascade__Css.t"]
-    -> ["cascade"]); a bare head is a short sibling alias when [enclosing] is set
-    (taking that library) or a library of its own otherwise (["Re.t"] ->
-    ["re"]). *)
+    wrapped sub-unit head names its library before the ["__"]
+    (["Cascade__Css.t"] -> ["cascade"]); a bare head is a short sibling alias
+    when [enclosing] is set (taking that library) or a library of its own
+    otherwise (["Re.t"] -> ["re"]). *)
 
 val classify :
   root:string -> ?locals:locals -> ?lib:string -> path:string -> unit -> t

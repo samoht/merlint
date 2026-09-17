@@ -162,7 +162,6 @@ val unevaluated_questions : project -> (string * string) list
     same undecidable question of forty packages is one thing the run could not
     do, not forty. *)
 
-
 val view : file -> File_view.t
 (** [view file] returns the underlying {!File_view.t}. *)
 
@@ -194,7 +193,6 @@ val resolve_file : file -> Fpath.t -> path
 
 val resolve_file_path : file -> Fpath.t -> string
 (** [resolve_file_path f file] is [resolve_file f file] as a string. *)
-
 
 val analyze_set : project -> path list
 (** [analyze_set p] is the user's analyze-set: the source files matched by the

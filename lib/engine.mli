@@ -62,9 +62,9 @@ val run :
   ?include_vendored:bool ->
   string ->
   result
-(** [run ~load_file ~filter ?analyze_set ?analyze_roots ~index project_root] runs
-    every rule that matches [filter] and returns the issues found. [bail] keeps
-    only the first issue in report order.
+(** [run ~load_file ~filter ?analyze_set ?analyze_roots ~index project_root]
+    runs every rule that matches [filter] and returns the issues found. [bail]
+    keeps only the first issue in report order.
 
     [exclude] drops any analyzed file matching one of its globs, relative to
     [project_root] or raw. [analyze_set] narrows file-scoped iteration to

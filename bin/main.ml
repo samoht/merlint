@@ -45,11 +45,11 @@ let relativize_rendered_issue text =
   Buffer.contents buf
 
 let print_issue_group (error_code, issues) =
-    let sorted_issues = List.sort Merlint.Rule.Run.compare issues in
+  let sorted_issues = List.sort Merlint.Rule.Run.compare issues in
   match sorted_issues with
   | [] -> ()
   | first_issue :: _ ->
-            let title = Merlint.Rule.Run.title first_issue in
+      let title = Merlint.Rule.Run.title first_issue in
       let issue_count = List.length sorted_issues in
       let issue_word = if issue_count = 1 then "issue" else "issues" in
       Fmt.pr "  %a %a (%d %s)@."
@@ -60,7 +60,7 @@ let print_issue_group (error_code, issues) =
         (Console.Style.styled Console.Style.bold Fmt.string)
         title issue_count issue_word;
 
-            let rule_opt =
+      let rule_opt =
         List.find_opt
           (fun rule -> Merlint.Rule.code rule = error_code)
           Merlint.Data.all_rules
@@ -69,14 +69,14 @@ let print_issue_group (error_code, issues) =
       | Some rule ->
           let hint = Merlint.Rule.hint rule in
           let wrapped_hint = wrap_text ~indent:2 hint in
-                    String.split_on_char '\n' wrapped_hint
+          String.split_on_char '\n' wrapped_hint
           |> List.iter (fun line ->
               Fmt.pr "%a@."
                 (Console.Style.styled Console.Style.faint Fmt.string)
                 line)
       | None -> ());
 
-            if List.length sorted_issues > 0 then
+      if List.length sorted_issues > 0 then
         List.iter
           (fun issue ->
             let text =
@@ -374,7 +374,7 @@ let group_issues_by_category all_issues =
         List.filter
           (fun issue ->
             let code = Merlint.Rule.Run.code issue in
-                        match
+            match
               List.find_opt
                 (fun r -> Merlint.Rule.code r = code)
                 Merlint.Data.all_rules
@@ -399,7 +399,7 @@ let print_categorized_issues issues_by_category =
            (Merlint.Report.print_status category_passed))
         category_name total_issues;
 
-            if total_issues > 0 then
+      if total_issues > 0 then
         let grouped_issues = group_issues_by_code issues in
         let sorted_groups =
           List.sort (fun (a, _) (b, _) -> String.compare a b) grouped_issues
