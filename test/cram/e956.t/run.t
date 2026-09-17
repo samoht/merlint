@@ -38,3 +38,15 @@ Build good fixture project:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+A narrowed run must reach the same verdict as the whole-project one. Here the
+dead entry's provider is the [pkg] package in [narrow/provider/], a project of
+the workspace outside the [narrow/bad/] directory the run was given: the run's
+own index knows [pkg.spy] from the provider census but never read its units,
+and an entry whose provider was never read is not an entry whose provider has
+no unit. The rule resolves entries against the project's own index, so the
+stanza it was given is judged the same either way.
+
+  $ merlint --build --json -r E956 narrow/bad/
+  {"project_root":"$TESTCASE_ROOT/narrow","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E956","title":"Dead library dependency","category":"Project Structure","message":"pkg.spy is linked by stanza consumer but never imported: no compilation unit of pkg.spy appears in the stanza's .cmt imports. Remove it from (libraries ...).","location":{"file":"narrow/bad/dune","start":{"line":1,"column":0},"end":{"line":1,"column":0}}}],"excluded":[]}
+  [1]

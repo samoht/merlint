@@ -106,28 +106,50 @@ let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
             None
           else Some name
 
-let check_stanza ~note ~root ~pkg s =
+let check_stanza ~note ~root ~resolve_pkg s =
   if s.links_all || s.files = [] then []
   else
     match stanza_imports ~root s.files with
     | None -> []
     | Some imports ->
         s.libs
-        |> List.filter_map (dead_dep ~note ~pkg ~imports ~stubs_stanza:s.stubs)
+        |> List.filter_map
+             (dead_dep ~note ~pkg:resolve_pkg ~imports ~stubs_stanza:s.stubs)
         |> List.map (fun library ->
             let loc = Loc.in_file (Loc.current_dir_relative s.dune) in
             Issue.v ~loc { stanza = s.name; library })
 
-let check_package ~note ~root pkg =
+let check_package ~note ~root ~resolve_pkg pkg =
   library_stanzas pkg @ source_stanzas pkg
-  |> List.concat_map (check_stanza ~note ~root ~pkg)
+  |> List.concat_map (check_stanza ~note ~root ~resolve_pkg)
 
+(* THE STANZAS ARE THE RUN'S, THE LIBRARY NAMES ARE THE TREE'S.
+
+   "Is this linked entry dead" is a question about the provider: the units the
+   linker names for that library, which the compiler records in no consumer
+   artefact. Asked of an index scoped to the files the run was given, a provider
+   outside that scope resolves from the provider census by name alone and
+   carries no units, so [unit_names] answers [] -- the same answer an unknown
+   library gives -- and the entry reads as not dead. The two scopes then
+   disagree about one stanza. Resolving the entries against the project's own
+   index makes the narrower scope answer for the stanzas it was given; which
+   stanzas are reported on is still the run's own package list. *)
 let check ctx =
   let index = Context.index ctx in
+  let resolution_index = Context.whole_project_index ctx in
   let root = Context.project_root_path ctx in
   let note = Dep_deps.resolution_note ctx ~rule:code in
   Project_index.source_package_list index
-  |> List.concat_map (check_package ~note ~root)
+  |> List.concat_map (fun pkg ->
+      let resolve_pkg =
+        match
+          Project_index.package resolution_index
+            (Project_index.Package.name pkg)
+        with
+        | Some p -> p
+        | None -> pkg
+      in
+      check_package ~note ~root ~resolve_pkg pkg)
 
 let rule =
   Rule.v ~code ~title:"Dead library dependency"
