@@ -207,6 +207,19 @@ let scan_libraries ctx library_source_files =
   in
   { scan with unread = List.sort_uniq String.compare scan.unread }
 
+(* Whether the index alone answers for the test at [rel_file]: its library
+   module is a file of some library, or one its stanza's own libraries
+   provide. Only a test the index does not settle sends the rule to the
+   reference scan, so this is also what decides whether the scan is made. *)
+let settled_by_index ~library_module_paths ~provided_basenames rel_file =
+  match expected_lib_path rel_file with
+  | None -> true
+  | Some expected_path ->
+      List.exists (module_path_matches ~expected_path) library_module_paths
+      || String_set.mem
+           (String.lowercase_ascii (Filename.basename expected_path))
+           provided_basenames
+
 let check_test_file ~library_module_paths ~referenced_modules ~unscanned
     ~provided_basenames ~file ~rel_file =
   let test_module = Fpath.(rel_file |> rem_ext |> basename) in
@@ -221,26 +234,19 @@ let check_test_file ~library_module_paths ~referenced_modules ~unscanned
     | Some expected_path ->
         Log.debug (fun m ->
             m "E610: test %a expects lib %s" Path.pp file expected_path);
-        let found =
-          List.exists (module_path_matches ~expected_path) library_module_paths
+        let settled =
+          settled_by_index ~library_module_paths ~provided_basenames rel_file
         in
         let module_name =
           Filename.remove_extension (Filename.basename expected_path)
         in
         let cap_name = String.capitalize_ascii module_name in
         let referenced =
-          (not found) && String_set.mem cap_name referenced_modules
-        in
-        let provided =
-          (not found) && (not referenced)
-          && String_set.mem
-               (String.lowercase_ascii (Filename.basename expected_path))
-               provided_basenames
+          (not settled) && String_set.mem cap_name referenced_modules
         in
         Log.debug (fun m ->
-            m "E610: found=%b referenced=%b provided=%b" found referenced
-              provided);
-        if found || referenced || provided then None
+            m "E610: settled=%b referenced=%b" settled referenced);
+        if settled || referenced then None
         else Some (missing_library_issue ~unscanned file expected_path)
 
 (* Lower-cased [<module>.ml] basenames provided by [stanza]'s own declared
@@ -266,41 +272,100 @@ let stanza_provided_basenames ctx (stanza : Project_index.source_stanza) =
       else None)
   |> String_set.of_list
 
-let enumerate ctx =
-  let libraries = Project.Query.source_libraries (index ctx) in
-  let library_module_paths = library_module_paths ctx libraries in
-  let library_source_files = library_source_files ctx libraries in
-  let scan = scan_libraries ctx library_source_files in
-  Log.debug (fun m ->
-      m "E610: library_module_paths = %a"
-        Fmt.(list ~sep:comma string)
-        library_module_paths);
-  Log.debug (fun m ->
-      m "E610: unscanned = %a" Fmt.(list ~sep:comma string) scan.unread);
+(* The test files of [stanza] this run is about. *)
+let stanza_units ctx (stanza : Project_index.source_stanza) =
+  stanza.files
+  |> List.filter_map (fun file ->
+      let file = Context.resolve ctx file in
+      let rel_file = Fpath.v (Context.project_relative_path ctx file) in
+      let path = Fpath.to_string rel_file in
+      if
+        ctx.Context.in_analyze_set file
+        && File_kind.is_ml path
+        && String.starts_with ~prefix:"test_"
+             Fpath.(rel_file |> rem_ext |> basename)
+        && not (File.is_in_examples path)
+      then Some (file, rel_file)
+      else None)
+
+(* The test stanzas with a unit in them, listed from the run's own index: a run
+   with none has nothing to check, so it never asks for the project's index
+   and reads no library source. *)
+let units ctx =
   Context.test_stanzas ctx
-  |> List.concat_map (fun (stanza : Project_index.source_stanza) ->
-      let provided_basenames = stanza_provided_basenames ctx stanza in
-      let env =
-        {
-          library_module_paths;
-          referenced_modules = scan.names;
-          unscanned = scan.unread;
-          provided_basenames;
-        }
+  |> List.filter_map (fun stanza ->
+      match stanza_units ctx stanza with
+      | [] -> None
+      | files -> Some (stanza, files))
+
+type plan = {
+  libraries : Project_index.Library.t list;
+  library_module_paths : string list;
+  stanzas : (String_set.t * (Context.path * Fpath.t) list) list;
+      (** Each stanza's provided basenames, with its units. *)
+  unsettled : bool;
+      (** Some unit is one the index does not settle, so the reference scan over
+          every library source is what answers for it. *)
+}
+
+(* What this run will do for E610, from the project's index and nothing
+   read: [None] when it holds no unit, so the index is never asked. *)
+let plan ctx =
+  match units ctx with
+  | [] -> None
+  | units ->
+      let libraries = Project.Query.source_libraries (index ctx) in
+      let library_module_paths = library_module_paths ctx libraries in
+      Log.debug (fun m ->
+          m "E610: library_module_paths = %a"
+            Fmt.(list ~sep:comma string)
+            library_module_paths);
+      let stanzas =
+        List.map
+          (fun (stanza, files) -> (stanza_provided_basenames ctx stanza, files))
+          units
       in
-      stanza.files
-      |> List.filter_map (fun file ->
-          let file = Context.resolve ctx file in
-          let rel_file = Fpath.v (Context.project_relative_path ctx file) in
-          let path = Fpath.to_string rel_file in
-          if
-            ctx.Context.in_analyze_set file
-            && File_kind.is_ml path
-            && String.starts_with ~prefix:"test_"
-                 Fpath.(rel_file |> rem_ext |> basename)
-            && not (File.is_in_examples path)
-          then Some { env; file; rel_file }
-          else None))
+      let unsettled =
+        List.exists
+          (fun (provided_basenames, files) ->
+            List.exists
+              (fun (_, rel_file) ->
+                not
+                  (settled_by_index ~library_module_paths ~provided_basenames
+                     rel_file))
+              files)
+          stanzas
+      in
+      Some { libraries; library_module_paths; stanzas; unsettled }
+
+let reads ctx =
+  match plan ctx with
+  | Some { unsettled = true; libraries; _ } ->
+      library_source_files ctx libraries |> List.map Context.fpath_of_path
+  | Some { unsettled = false; _ } | None -> []
+
+let enumerate ctx =
+  match plan ctx with
+  | None -> []
+  | Some { libraries; library_module_paths; stanzas; unsettled } ->
+      let scan =
+        if unsettled then
+          scan_libraries ctx (library_source_files ctx libraries)
+        else { names = String_set.empty; unread = [] }
+      in
+      Log.debug (fun m ->
+          m "E610: unscanned = %a" Fmt.(list ~sep:comma string) scan.unread);
+      stanzas
+      |> List.concat_map (fun (provided_basenames, files) ->
+          let env =
+            {
+              library_module_paths;
+              referenced_modules = scan.names;
+              unscanned = scan.unread;
+              provided_basenames;
+            }
+          in
+          List.map (fun (file, rel_file) -> { env; file; rel_file }) files)
 
 let check_unit { env; file; rel_file } =
   match
@@ -337,5 +402,5 @@ let rule =
       "Every test module should have a corresponding library module. This \
        ensures that tests are testing actual library functionality rather than \
        testing code that doesn't exist in the library."
-    ~examples:[] ~pp
+    ~examples:[] ~reads ~pp
     (Project_units { enumerate; check = Fun.const check_unit })

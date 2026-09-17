@@ -58,6 +58,7 @@ val run :
   ?index_is_partial:bool ->
   ?profiling:Profiling.t ->
   ?bail:bool ->
+  ?build:(Fpath.t list -> unit) ->
   ?exclude:string list ->
   ?include_vendored:bool ->
   string ->
@@ -77,6 +78,12 @@ val run :
 
     [index_is_partial] says [index] scans part of the tree only, so a lookup
     that resolves to nothing may be a fact never gathered.
+
+    [build] is called once, after the set of files to analyse is fixed and
+    before any rule reads a typed tree, with every source outside that set an
+    enabled project rule says it will read ({!Rule.reads}). A caller that builds
+    the artefacts the rules read does it there, so the build covers those
+    sources too and a source added while it runs was never part of the set.
 
     [include_vendored] keeps files under Dune [(vendored_dirs ...)] subtrees.
     [domain_mgr] shares one [Eio.Executor_pool] across the index build and every

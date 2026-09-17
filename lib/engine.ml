@@ -707,7 +707,7 @@ let build_result ?(bail = false) ?(unresolved_files = [])
    nothing else. [requested_set] is the caller's [?analyze_set] as given, which
    the derived file set below shadows and the unclaimed accounting still needs.
 *)
-let analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set
+let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
     ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
     ~include_vendored ~backend project_root =
   let idx = lazy (index ?pool ()) in
@@ -725,6 +725,16 @@ let analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set
     setup_analysis ~filter ~analyze_set ~index:idx
       ~whole_project_index:whole_idx ~index_is_partial ~file_view project_root
   in
+  (* The set is fixed above and nothing has read a typed tree yet, so what the
+     caller builds here is what the rules will read: the set's own files, and
+     what each enabled project rule says it reads beyond them. *)
+  (match build with
+  | None -> ()
+  | Some build ->
+      enabled_rules
+      |> List.filter Rule.is_project_scoped
+      |> List.concat_map (fun rule -> Rule.reads rule project_ctx)
+      |> build);
   Fs.reset_stats ();
   let files_analyzed = List.length analyze_set in
   let project_results, file_results =
@@ -753,14 +763,14 @@ let analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set
     project_results file_results files_analyzed
 
 let run ?domain_mgr ~load_file ~filter ?analyze_set ?analyze_roots ~index
-    ?whole_index ?(index_is_partial = false) ?profiling ?bail ?(exclude = [])
-    ?(include_vendored = false) project_root =
+    ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build
+    ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ~root_dir:project_root () in
   let analyse ?pool () =
-    analyse ?pool ?profiling ?bail ~load_file ~filter ~requested_set:analyze_set
-      ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
-      ~include_vendored ~backend project_root
+    analyse ?pool ?profiling ?bail ?build ~load_file ~filter
+      ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
+      ~index_is_partial ~exclude ~include_vendored ~backend project_root
   in
   Fun.protect
     ~finally:(fun () ->

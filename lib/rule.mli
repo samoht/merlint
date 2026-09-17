@@ -57,10 +57,13 @@ val v :
   category:category ->
   hint:string ->
   ?examples:example list ->
+  ?reads:(Context.project -> Fpath.t list) ->
   pp:'a Fmt.t ->
   'a scope ->
   t
-(** [v ~code ~title ~category ~hint ?examples ~pp scope] creates a new rule. *)
+(** [v ~code ~title ~category ~hint ?examples ?reads ~pp scope] creates a new
+    rule. [reads] is {!reads}; it defaults to reading nothing beyond the run's
+    own files. *)
 
 val pass :
   ?select:(Context.file -> bool) ->
@@ -91,6 +94,12 @@ val hint : t -> string
 
 val examples : t -> example list
 (** [examples rule] returns rule examples. *)
+
+val reads : t -> Context.project -> Fpath.t list
+(** [reads rule ctx] is every source outside the run's own set whose typed tree
+    [rule] will read when it runs over [ctx], so that a caller building
+    artefacts before the rules run can ask for these too. Asked once, before any
+    rule runs; [[]] for a rule that reads only the files the run is about. *)
 
 val category_name : category -> string
 (** [category_name category] returns display name. *)

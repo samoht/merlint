@@ -47,12 +47,16 @@ type 'a desc = {
   examples : example list;
   check : 'a scope;
   pp : 'a Fmt.t;
+  reads : Context.project -> Fpath.t list;
 }
 
 type t = T : _ desc -> t
 
-let v ~code ~title ~category ~hint ?(examples = []) ~pp check =
-  T { code; title; category; hint; examples; check; pp }
+let reads_nothing _ = []
+
+let v ~code ~title ~category ~hint ?(examples = []) ?(reads = reads_nothing) ~pp
+    check =
+  T { code; title; category; hint; examples; check; pp; reads }
 
 let pass ?(select = fun _ -> true) ?attribute ?expr ?value_binding
     ?structure_item ?signature_item ~init ~finish () =
@@ -74,6 +78,7 @@ let title (T r) = r.title
 let category (T r) = r.category
 let hint (T r) = r.hint
 let examples (T r) = r.examples
+let reads (T r) ctx = r.reads ctx
 
 let category_name = function
   | Complexity -> "Code Quality"

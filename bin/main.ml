@@ -585,20 +585,20 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
       sample
   end
 
-let run_engine ?domain_mgr ~load_file ?profiling ~json_output ~bail ~exclude
-    ~include_vendored ~index_is_partial rule_filter analyze_set analyze_roots
-    build_index whole_index project_root =
+let run_engine ?domain_mgr ~load_file ?profiling ~json_output ~bail ?build
+    ~exclude ~include_vendored ~index_is_partial rule_filter analyze_set
+    analyze_roots build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
       Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
-        ?profiling ~bail ~exclude ~include_vendored project_root
+        ?profiling ~bail ?build ~exclude ~include_vendored project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
           Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
-            ?profiling ~bail ~exclude ~include_vendored project_root
+            ?profiling ~bail ?build ~exclude ~include_vendored project_root
       | Error msg ->
           (* An empty result would report a run that examined nothing as a clean
              one; a parse failure here is a defect in merlint, not a pass. *)
@@ -645,7 +645,7 @@ let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
       Merlint.Profiling.print_file_summary state
   | None -> ()
 
-let run_analysis ?domain_mgr ~load_file ~json_output ~repair ~skipped
+let run_analysis ?domain_mgr ~load_file ~json_output ?build ~repair ~skipped
     ~index_is_partial project_root analyze_set analyze_roots
     (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
@@ -659,8 +659,8 @@ let run_analysis ?domain_mgr ~load_file ~json_output ~repair ~skipped
         (match files_count with None -> "all" | Some n -> string_of_int n));
   let analyse () =
     run_engine ?domain_mgr ~load_file ?profiling:profiling_state ~json_output
-      rule_filter ~bail ~exclude ~include_vendored ~index_is_partial analyze_set
-      analyze_roots build_index whole_index project_root
+      rule_filter ~bail ?build ~exclude ~include_vendored ~index_is_partial
+      analyze_set analyze_roots build_index whole_index project_root
   in
   let result = analyse () in
   let repaired, result =
@@ -937,20 +937,32 @@ let redirect_analysis files =
       in
       Some (files, Fpath.to_string workspace)
 
-let maybe_build_project mgr ~json_output ~clock ~project_root ~analyze_roots
-    ~build_scopes ~index ~build =
-  if build then (
-    Log.info (fun m -> m "Building project...");
-    (* Freeze the analysis set before starting Dune: a source added while the
-       build runs cannot have been part of it. Walking the sources is what
-       freezes them; the index scans on demand. *)
-    let frozen_index = Lazy.force index in
-    ignore
-      (Project_index.source_files ?roots:analyze_roots frozen_index
-        : Fpath.t list);
-    ensure_project_built ~json_output ~clock ~root:(Fpath.v project_root)
-      ~scopes:build_scopes ~targets:[] mgr;
-    Log.info (fun m -> m "Build done."))
+(* A scope's [check] alias is recursive, so a directory under one is built
+   with it. *)
+let covered_by scopes dir =
+  let dir = Fpath.to_dir_path dir in
+  List.exists
+    (fun scope -> Fpath.is_prefix (Fpath.to_dir_path scope) dir)
+    scopes
+
+(* The [--build] the engine runs once the analysis set is fixed: the check
+   alias of each scope the command line named, and of each directory holding a
+   source a project rule will read beyond that set. Nothing named at all is
+   the whole project, which covers every read. *)
+let build_project mgr ~json_output ~clock ~project_root ~build_scopes reads =
+  Log.info (fun m -> m "Building project...");
+  let scopes =
+    match build_scopes with
+    | [] -> []
+    | scopes ->
+        List.map Fpath.parent reads
+        |> List.sort_uniq Fpath.compare
+        |> List.filter (fun dir -> not (covered_by scopes dir))
+        |> List.append scopes
+  in
+  ensure_project_built ~json_output ~clock ~root:(Fpath.v project_root) ~scopes
+    ~targets:[] mgr;
+  Log.info (fun m -> m "Build done.")
 
 let monorepo_for_index project_root =
   Fpath.(v project_root |> normalize |> rem_empty_seg)
@@ -1064,19 +1076,18 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   let build_index, whole_index =
     project_indexes ~fs ~monorepo ~installed ~index_roots
   in
-  let lazy_index = lazy (build_index ()) in
-  maybe_build_project mgr ~json_output ~clock ~project_root ~analyze_roots
-    ~build_scopes ~index:lazy_index ~build;
-  let analysis_index ?pool () =
-    if build then Lazy.force lazy_index else build_index ?pool ()
+  let build =
+    if build then
+      Some (build_project mgr ~json_output ~clock ~project_root ~build_scopes)
+    else None
   in
-  run_analysis ~domain_mgr ~load_file ~json_output
+  run_analysis ~domain_mgr ~load_file ~json_output ?build
     ~repair:
-      (repair_unresolved ~built:build ~json_output ~clock
+      (repair_unresolved ~built:(Option.is_some build) ~json_output ~clock
          ~index:(fun () -> build_index ())
          mgr)
     ~skipped ~index_is_partial project_root analyze_set analyze_roots
-    analysis_index whole_index rule_filter show_profile ~bail
+    build_index whole_index rule_filter show_profile ~bail
     ~exclude:exclude_patterns ~include_vendored
 
 let files =
