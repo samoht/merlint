@@ -228,9 +228,8 @@ behind them, the **[Style Guide](docs/STYLE_GUIDE.md)**.
 ## AI Transparency
 
 **This project was developed with significant AI assistance** ([Claude
-  Code](https://www.anthropic.com/claude-code) by Anthropic). While
-  the tool has been tested extensively and works well in practice,
-  users should be aware that:
+  Code](https://www.anthropic.com/claude-code) by Anthropic). Users should be
+  aware that:
 
 1.  **Technical implications**: AI-generated code may have unique
     patterns or subtle bugs. We've used `merlint` on itself and other
