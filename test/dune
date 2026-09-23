@@ -41,6 +41,11 @@
 ; so an edit to any merlint source left it linting the previous version and
 ; saying nothing, which is the failure it exists to catch.
 ;
+; (source_tree ../test) is a dep for the same reason: E605 answers whether a
+; module is tested from the test files and stanzas under test/, and without it
+; that tree holds only what an earlier build happened to leave, so a fresh
+; _build reports every library module untested.
+;
 ; E941 is off because this root cannot answer it. The rule resolves each
 ; library in (libraries ...) to the package providing it, and resolution reads
 ; the packages the scan covered plus _opam/lib and _build/install/default/lib.
@@ -67,6 +72,7 @@
   (alias_rec ../bin/check)
   (source_tree ../lib)
   (source_tree ../bin)
+  (source_tree ../test)
   ../.ocamlformat
   ../dune
   ../dune-project
