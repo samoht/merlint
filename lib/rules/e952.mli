@@ -1,3 +1,3 @@
 (** E952: Result-returning transitions. *)
 val rule : Rule.t
-(** The E952 rule definition. *)
+(** [rule] is the E952 rule definition. *)

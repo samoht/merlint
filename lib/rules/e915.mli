@@ -1,3 +1,3 @@
-(** E915: Opam tag metadata enforcement. *)
+(** E915: Opam tag metadata. *)
 val rule : Rule.t
-(** The E915 rule definition. *)
+(** [rule] is the E915 rule definition. *)

@@ -1,3 +1,3 @@
-(** E922: Package-less MDX stanza in multi-package project. *)
+(** E922: Package-less MDX stanza. *)
 val rule : Rule.t
-(** The E922 rule definition. *)
+(** [rule] is the E922 rule definition. *)

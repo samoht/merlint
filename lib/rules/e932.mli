@@ -1,3 +1,3 @@
-(** E932: Protocol package probe dependency. *)
+(** E932: Protocol probe dependency. *)
 val rule : Rule.t
-(** The E932 rule definition. *)
+(** [rule] is the E932 rule definition. *)

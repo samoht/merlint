@@ -1,3 +1,3 @@
-(** E951: Exhaustive message match. *)
+(** E951: Reject unexpected messages. *)
 val rule : Rule.t
-(** The E951 rule definition. *)
+(** [rule] is the E951 rule definition. *)

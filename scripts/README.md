@@ -1,11 +1,14 @@
 # Scripts
 
-Build- and maintenance-time scripts for the merlint project.
+This directory holds two build-time programs. `generate_examples_ml.ml`
+generates the rule examples from the cram test fixtures, and
+`check_test_integrity.ml` checks during `dune test` that each rule's cram
+test runs merlint on both its good and its bad fixtures.
 
 ## Git hooks
 
-Install the pre-commit (auto-format + merlint) and commit-msg hooks with the
-`precommit` tool rather than a bespoke script:
+The pre-commit hook (formatting and merlint) and the commit-msg hook are
+installed by the `precommit` tool:
 
 <!-- $MDX skip -->
 ```sh
@@ -13,7 +16,8 @@ $ opam install precommit
 $ precommit init
 ```
 
-The pre-commit hook runs `dune fmt` (auto-fixing the whole tree) and
-`merlint --build .`, and works for both `git commit` and `git-x commit`. Pass
-`--hooks fmt,ai` to install without the merlint check. Bypass in emergencies
-with `git commit --no-verify` (or `git-x commit create --no-verify`).
+The pre-commit hook runs `dune fmt`, which fixes formatting across the
+whole tree, then `merlint --build .`. It works with both `git commit` and
+`git-x commit`. `--hooks fmt,ai` installs the hooks without the merlint
+check, and `git commit --no-verify` (or `git-x commit create
+--no-verify`) skips them in an emergency.

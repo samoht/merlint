@@ -1,100 +1,102 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file guides Claude Code (claude.ai/code) when it works on this
+repository.
 
-## Project Overview
+## Project overview
 
-Merlint is an opinionated OCaml linter that integrates with Merlin to analyze OCaml source code. It checks for code quality issues including cyclomatic complexity, naming conventions, style issues, and documentation problems.
+Merlint is an opinionated OCaml linter. It reads the typed trees that dune
+writes (`.cmt` and `.cmti` files) and checks conventions of code quality,
+style, naming, documentation, project structure and testing. Each rule has
+a code such as `E100` and lives in its own module under `lib/rules/`.
 
-## Development Commands
+## Development commands
 
-### Build and Test
+### Building and testing
+
 ```bash
-# Build the project
-dune build
-
-# Run tests
-dune test
-
-# Format code (required before commits)
-dune fmt
-
-# Build and install locally
-dune install
-
-# Clean build artifacts
-dune clean
+dune build          # build
+dune test           # run the tests
+dune fmt            # format; required before every commit
+dune install        # install locally
+dune clean          # remove build output
 ```
 
-### Running the Tool
+### Running the tool
+
+Run the binary this workspace built. `dune exec` sets `INSIDE_DUNE=1`,
+which stops merlint from asking dune for the merlin configuration, so
+modules of executables and `(select ...)` arms go unchecked and the run
+exits 2.
+
 ```bash
-# Analyze files with visual output (default)
-dune exec merlint -- lib/
-
-# Quiet mode for CI/CD
-dune exec merlint -- --quiet src/
-
-# Exclude directories
-dune exec merlint -- --exclude test/ --exclude _build/
-
-# After installation
-merlint lib/ src/
+dune build bin/main.exe
+_build/default/bin/main.exe lib/          # analyse lib/
+_build/default/bin/main.exe --build .     # build first, then analyse
+_build/default/bin/main.exe --exclude 'vendor/**' .
 ```
 
-### Running Individual Cram Tests
+### Running one cram test
+
 ```bash
-# Run a specific cram test (omit the .t extension!)
+# name the test directory without its .t extension
 dune build @test/cram/e200
 dune build @test/cram/e001
 ```
 
-### Development Setup
-```bash
-# Install dependencies
-opam install . --deps-only
+### Setting up a clone
 
-# Set up git hooks (auto-format + merlint on commit)
-precommit init
+```bash
+opam install . --deps-only
+precommit init      # pre-commit hook: dune fmt, then merlint
 ```
 
-## Architecture
+## Layout
 
-The codebase follows a clean separation between library and executable:
+- `lib/` is the library: the engine, the file and project views that
+  rules query, configuration, and the report.
+- `lib/rules/` holds one module per rule (`e100.ml` defines `E100`), each
+  exporting a `rule : Rule.t`.
+- `bin/` is the command-line interface: `main.ml` for analysis,
+  `cmd_help.ml` for `merlint help`, and `doc/` for the exit status and
+  configuration references.
+- `scripts/` holds the two build-time programs: one generates
+  `lib/examples.ml` from the cram fixtures, the other checks the cram
+  tests.
 
-1. **`lib/` - Core Library**
+## Testing
 
-2. **`lib/rules` - Rules**
-
-3. **`bin/` - CLI Application**
-   - `main.ml`: Command-line interface using Cmdliner, handles file arguments and configuration
-
-## Testing Approach
-
-- Uses Dune's cram test framework in `test/cram/`
-- Each rule has its own test directory (e.g., `e001.t/`) with good.ml and bad.ml examples
-- Test examples are the source of truth - `lib/examples.ml` is auto-generated from test files
-- Tests verify both detection accuracy and proper exit codes
-- Test integrity is automatically checked during `dune test`
+- Each rule has a cram test directory under `test/cram/` (`e100.t/`, for
+  example) with a `good.ml` and a `bad.ml`, or `good/` and `bad/`
+  directories, and a `run.t` transcript.
+- The fixtures are the source of truth for the examples: `lib/examples.ml`
+  is generated from them at build time.
+- `scripts/check_test_integrity.exe` runs during `dune test` and checks
+  that each rule's cram test runs merlint on both its good and its bad
+  fixtures.
+- `test/rules/` holds an Alcotest suite per rule.
 
 ## Documentation
 
-- **Style Guide**: `docs/STYLE_GUIDE.md` - Generated style guide based on the rules implemented in Merlint
-- **Error Codes Reference**: docs/index.html - Comprehensive list of all error codes with examples
-- Documentation is auto-generated from the rule definitions using `dune build docs/`
+- `docs/STYLE_GUIDE.md` and `docs/index.html` are generated from the rule
+  definitions by `merlint help --all --format=md` and `--format=html`,
+  and `dune build` promotes them. Edit `lib/guide.ml` and the
+  rules; the generated files are overwritten.
+- The exit status is a bit set: 1 for findings, 2 for incomplete coverage,
+  4 for a refusal in which nothing was analysed. `bin/doc/exit_status.ml`
+  defines it and the "Exit status" section of `README.md` explains it;
+  do not restate the values anywhere else.
 
-## Important Notes
+## Things to avoid
 
-- Never run `dune`, `ocamlmerlin`, or `prune` commands in `*.t` (cram) directories
-- The exit status is a bit set, not one number: 1 findings, 2 incomplete
-  coverage, 4 refused (nothing was analysed). `bin/doc/exit_status.ml` owns it
-  and README.md "Exit status" explains it; do not restate the values elsewhere
-- Git hooks enforce formatting and passing tests (use `test!:` or `wip:` prefixes to bypass)
+- Never run `dune`, `ocamlmerlin` or `prune` inside a `*.t` cram
+  directory.
 
-## Debugging Tips
+## Debugging
 
-To debug cram test failures with verbose output:
+`MERLINT_LOG` sets the log level, in the `RUST_LOG` syntax, such as `debug`. To see why a rule fires on a
+fixture, run the binary on it by hand:
+
 ```bash
-MERLINT_VERBOSE=debug dune build @test/cram/e100
+MERLINT_LOG=debug _build/default/bin/main.exe -r E100 test/cram/e100.t/bad.ml
 ```
-
-This will show detailed AST parsing and processing information in the test output.

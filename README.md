@@ -2,13 +2,14 @@
 
 An opinionated linter for modern OCaml development.
 
-Merlint is a static analysis tool that helps you write clean,
-consistent, and robust OCaml code. It reads the typed-tree
-(`.cmt`/`.cmti`) artefacts dune emits, so most rules see exactly what
-the compiler saw, and it enforces current best practices across code
-quality, style, naming, documentation, project structure, and testing.
-It works out of the box: no configuration is required to get started,
-and issues are sorted by severity so the most serious appear first.
+The OCaml compiler rejects ill-typed programs, but it says nothing about
+an `Obj.magic` in a parser, a catch-all exception handler, a module with
+no interface, or a test directory that dune never runs. Merlint checks
+for these and about 120 other conventions, covering code quality, style,
+naming, documentation, project structure and testing. It reads the typed
+trees that dune writes (the `.cmt` and `.cmti` files), so most rules see
+exactly what the compiler saw. It needs no configuration to start, and it
+sorts issues by severity so the most serious come first.
 
 For a complete reference of all rules, visit the official documentation:
 **[https://samoht.github.io/merlint/](https://samoht.github.io/merlint/)**
@@ -71,11 +72,12 @@ $ opam install merlint
 
 ## Requirements
 
-- OCaml >= 4.14
-- Dune. Merlint reads the typed-tree (`.cmt`/`.cmti`) artefacts dune
-  emits, so run it from inside a dune project, with `dune build @check`
-  run first (or pass `--build`). Any file whose artefact is missing or
-  stale has its typed-tree rules skipped, and merlint reports which.
+- OCaml 5.2 or later, which Eio requires.
+- Dune. Merlint reads the `.cmt` and `.cmti` files that dune writes, so
+  run it inside a dune project after `dune build @check`, or pass
+  `--build` to have it build them. A file whose typed tree is missing or
+  stale has its typed-tree rules skipped, and merlint names each such
+  file.
 
 ## Usage
 
@@ -103,37 +105,44 @@ or generated code (dune `(vendored_dirs ...)` subtrees are skipped
 automatically), and `--bail` reports only the first issue in normal
 report order, for a quick pass/fail signal.
 
-`--json` prints a single JSON object with the file and rule counts, a
-`passed` boolean, the `issues` (each with its location) and `excluded`
-arrays, and the four sets a run reports when it answered for less than
-it was given: `unclaimed_files` (no dune stanza compiles them, so no
-rule ran on them), `unchecked_files` (a rule asked for a typedtree and
-no artefact described the source), `skipped_paths` (named on the command
-line and neither `.ml` nor `.mli`, so merlint has no rule that reads
-one), and `failed_checks` (a rule raised, so what it would have found is
-missing -- a defect in merlint, not in the code it read). The first two
-are disjoint: a file no stanza compiles is reported once, under the set
-whose remedy is the real one. `passed` is false while any of the four
-has a member. All are complete, whatever the verbosity, so a repo-wide
-run can enumerate its own blind spot in one pass; the human-readable
-warnings sample ten of each and `-v` names them all, while every skipped
-path is named under the summary. `build_failure` is `null` on these
-reports. On a refused run the same field instead holds a
-machine-readable `kind` and the `error` behind it: `contended`, `broken`
-or `unscoped` when the build merlint asked for did not happen, carrying
-what Dune said, and `internal` when the fault is merlint's own. Every
-count is zero and `passed` is false, because no lint verdict was
-computed. The exit status is `4` for all four, since a caller stops and
-reads the text either way; `kind` is the field it branches on.
-`--json` suppresses the human `Dune root:` banner and the summary tables,
-leaving the exit status unchanged, so it stays usable as a gate. This is
-the format to consume from editors, CI, and git hooks.
+`--json` prints one JSON object, the format for editors, CI and git
+hooks. It suppresses the `Dune root:` banner and the summary tables and
+leaves the exit status unchanged, so it still works as a gate. The object
+holds the file and rule counts, a `passed` boolean, the `issues` array
+(each issue with its location) and the `excluded` array.
+
+Four more arrays list what a run did not cover:
+
+- `unclaimed_files`: no dune stanza compiles these files, so no rule ran
+  on them.
+- `unchecked_files`: a rule needed a typed tree and no `.cmt` or `.cmti`
+  described the source.
+- `skipped_paths`: paths named on the command line that are neither
+  `.ml` nor `.mli`, which no rule reads.
+- `failed_checks`: rules that raised, so their findings are missing. This
+  is a defect in merlint rather than in the code it read.
+
+A file that no stanza compiles appears only in `unclaimed_files`, since
+that set carries the right remedy. `passed` is false while any of the
+four arrays is non-empty. The arrays are complete at every verbosity, so
+one run over a repository lists everything it could not check. The
+human-readable output shows ten entries of each and `-v` shows them all,
+and every skipped path is listed under the summary.
+
+`build_failure` is `null` on a normal report. When merlint refuses to
+analyse, it holds a `kind` and the `error` behind it: `contended`,
+`broken` or `unscoped` when the build merlint asked for did not happen,
+with what dune said, and `internal` when the fault is merlint's own. A
+refused run has every count at zero and `passed` false, because no
+verdict was computed. All four kinds exit with status `4`, and `kind` is
+the field a caller branches on.
 
 ## Exit status
 
-Merlint answers three independent questions -- does the code have
-findings, did merlint read all of what it was pointed at, and did it read
-anything at all -- so the status is a bit set rather than one number:
+Merlint answers three separate questions: whether the code has findings,
+whether merlint read everything it was pointed at, and whether it read
+anything at all. The status is therefore a bit set rather than one
+number:
 
 | Status | Meaning                                                       |
 |--------|---------------------------------------------------------------|
@@ -145,34 +154,31 @@ anything at all -- so the status is a bit set rather than one number:
 | `124`  | cmdliner's: a command line merlint could not parse            |
 | `125`  | cmdliner's: an unexpected internal error                      |
 
-`2` is not a warning. A run that exits `0` having read half of what it
-was given is read as "this code is clean", and a source no stanza claims
-is a source no rule ever examined. A path merlint has no rule for sets
-the same bit: the run never opened it, and the verdict over the other
-arguments does not answer for it. So does a rule that raised, and there
-the fault is merlint's. `3` is the worst of those two: the findings are
-real and the list they came from is also short. A gate that only wants
-pass or fail reads any non-zero and needs no change.
+Status `2` is an error, and should not be read as a warning. A run that
+read half of what it was given and exited `0` would be taken to mean
+that the code is clean, although no rule examined the files that no
+stanza claims. A path merlint has no rule for sets the same bit, because
+the run never opened it, and so does a rule that raised, where the fault
+is merlint's. Status `3` combines the two: the findings are real, and the
+list they come from is incomplete. A gate that only wants pass or fail
+treats any non-zero status as failure and needs no change.
 
-`4` is not a verdict at all. Merlint refuses rather than analyses when a
-path it was given does not exist, when its `merlint.toml` or its `-r`
-filter does not parse, and when the project does not build: without the
-artefacts its rules read it cannot tell a clean tree from an
-untypechecked one, and printing either answer would be printing a guess.
-A build another dune session is holding the root against is waited on --
-bounded, and saying which root and for how long each time -- so a busy
-tree stays committable by costing wall time rather than by buying a
-pass; a project that does not compile is refused at once, carrying what
-dune said about it.
+Status `4` carries no verdict. Merlint refuses to analyse when a path it
+was given does not exist, when its `merlint.toml` or its `-r` filter
+does not parse, and when the project does not build: without the typed
+trees its rules read, it cannot tell a clean tree from one that does not
+typecheck. When another dune process holds the build root, merlint waits
+for a bounded time and says which root it is waiting on and for how
+long, so a busy tree costs time rather than getting a free pass. A
+project that does not compile is refused at once, with what dune said.
 
-`4` rather than `124`, which is what cmdliner spends on a command line it
-could not parse and what `timeout(1)` exits with when it kills the
-command it wrapped. CI wraps linters in `timeout` as a matter of course,
-so a refusal reported as `124` would be indistinguishable from a run that
-never finished -- and the two call for different work. No status merlint
-chooses is one the shell, a signal or `timeout` already spends; the
-`exit_status` test suite fails on a bit that would let the mask reach
-one.
+Merlint uses `4` rather than `124` because cmdliner exits `124` on a
+command line it cannot parse, and `timeout(1)` exits `124` when it kills
+the command it wrapped. CI usually runs linters under `timeout`, so a
+refusal reported as `124` would look like a run that never finished,
+which calls for different work. No status merlint uses clashes with one
+the shell, a signal or `timeout` already uses, and the `exit_status` test
+suite fails if a bit could make the mask reach one.
 
 To see what a rule means and how to fix it, and to render the rule
 reference, ask `merlint help`:
@@ -191,9 +197,8 @@ Merlint reads `merlint.toml` from your project root. Run
 `merlint help config` for the full reference: the settings keys, the
 `workspace` declaration a checkout built from a workspace elsewhere
 needs, the `[[rules]]` block format (single glob or list of globs), and
-the pattern syntax. The same examples it shows are round-tripped through
-the parser by the test suite, so the docs can't drift from the
-implementation.
+the pattern syntax. The test suite passes every example it shows through
+the parser, so the reference and the implementation cannot disagree.
 
 ```toml
 max-complexity = 15
@@ -225,33 +230,26 @@ For the complete list of rules and error codes, see the **[official
 documentation](https://samoht.github.io/merlint/)**; for the conventions
 behind them, the **[Style Guide](docs/STYLE_GUIDE.md)**.
 
-## AI Transparency
+## AI transparency
 
-**This project was developed with significant AI assistance** ([Claude
-  Code](https://www.anthropic.com/claude-code) by Anthropic). Users should be
-  aware that:
+**Merlint was developed with substantial help from an AI assistant**,
+[Claude Code](https://www.anthropic.com/claude-code) by Anthropic. This
+has two consequences for users.
 
-1.  **Technical implications**: AI-generated code may have unique
-    patterns or subtle bugs. We've used `merlint` on itself and other
-    projects successfully, but thorough testing is always recommended.
+AI-generated code can contain unusual patterns or subtle bugs. Merlint
+runs on its own source and on a monorepo of more than 150 OCaml packages,
+but test it on your own code before relying on it.
 
-2.  **Legal uncertainty**: The copyright status, license implications,
-    and liability for AI-generated code remain legally untested. We cannot
-    trace which training data influenced specific code patterns.
-
-3.  **Practical use**: Despite these unknowns, `merlint` has been tested
-    on real OCaml projects and provides useful results. The tool is actively
-    maintained and used in practice.
-
-For deeper context on these issues, see the [Software Freedom
+The copyright status, licence implications and liability of AI-generated
+code have not been tested in court, and nobody can trace which training
+data shaped a given piece of code. The [Software Freedom
 Conservancy](https://sfconservancy.org/blog/2022/feb/03/github-copilot-copyleft-gpl/)
-and [FSF
-positions](https://www.fsf.org/blogs/licensing/fsf-funded-call-for-white-papers-on-questions-around-copilot/)
-on AI-generated code.
+and the
+[FSF](https://www.fsf.org/blogs/licensing/fsf-funded-call-for-white-papers-on-questions-around-copilot/)
+have written about these questions.
 
-**By using this tool, you acknowledge these uncertainties.** As with
-any code modification tool: use version control, review all changes,
-and test thoroughly.
+As with any tool that reports on code, keep your code under version
+control and review each change you make in response.
 
 ## Licence
 

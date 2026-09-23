@@ -305,32 +305,37 @@ val typed_all_items : t -> Item.t list
     file on [None] rather than falling back to unresolved names. *)
 
 val resolved_identifiers : t -> Reference.t list option
-(** Every value identifier use-site, fully resolved. *)
+(** [resolved_identifiers t] is every value identifier use site, fully resolved.
+*)
 
 val resolved_patterns : t -> Reference.t list option
-(** Every constructor / field reference in pattern position, resolved. *)
+(** [resolved_patterns t] is every constructor or field reference in pattern
+    position, resolved. *)
 
 val resolved_variants : t -> Reference.t list option
-(** Every variant constructor occurrence (definition + use), resolved. *)
+(** [resolved_variants t] is every variant constructor occurrence (definition or
+    use), resolved. *)
 
 val resolved_modules : t -> Reference.t list option
-(** Every module name reference, resolved. *)
+(** [resolved_modules t] is every module name reference, resolved. *)
 
 val resolved_types : t -> Reference.t list option
-(** Every type declaration in the file, resolved. *)
+(** [resolved_types t] is every type declaration in the file, resolved. *)
 
 val resolved_exceptions : t -> Reference.t list option
-(** Every exception declaration, resolved. *)
+(** [resolved_exceptions t] is every exception declaration, resolved. *)
 
 val resolved_values : t -> Reference.t list option
-(** Every value definition (top-level let binding), resolved. *)
+(** [resolved_values t] is every value definition (top-level [let] binding),
+    resolved. *)
 
 val resolved_signatures : t -> Value_sig.t list option
-(** Value-signature declarations in an interface source, resolved. *)
+(** [resolved_signatures t] is the value signatures of an interface source,
+    resolved. *)
 
 val referenced_module_names : t -> string list
-(** Capitalized module path components seen in the shared typedtree reference
-    outline. *)
+(** [referenced_module_names t] is the capitalised module path components of the
+    shared typedtree reference outline. *)
 
 val iter_applications : t -> (Call.t -> unit) -> unit
 (** [iter_applications t f] applies [f] to every [Pexp_apply] site whose callee
@@ -358,35 +363,43 @@ val references_suffix : t -> string list -> bool
     whose resolved path ends in [suffix]. *)
 
 val outline_identifiers : t -> Reference.t list
-(** Value identifier use-sites from the typedtree outline. *)
+(** [outline_identifiers t] is the value identifier use sites of the typedtree
+    outline. *)
 
 val outline_patterns : t -> Reference.t list
-(** Value-binding pattern names from the typedtree outline. *)
+(** [outline_patterns t] is the value-binding pattern names of the typedtree
+    outline. *)
 
 val outline_variants : t -> Reference.t list
-(** Variant constructor declarations and use-sites from the typedtree outline.
-*)
+(** [outline_variants t] is the variant constructor declarations and use sites
+    of the typedtree outline. *)
 
 val outline_variant_definitions : t -> Reference.t list
-(** Variant constructor declarations only, from the typedtree outline. *)
+(** [outline_variant_definitions t] is the variant constructor declarations of
+    the typedtree outline. *)
 
 val outline_modules : t -> Reference.t list
-(** Module declarations and references from the typedtree outline. *)
+(** [outline_modules t] is the module declarations and references of the
+    typedtree outline. *)
 
 val outline_module_definitions : t -> Reference.t list
-(** Module declarations only, from the typedtree outline. *)
+(** [outline_module_definitions t] is the module declarations of the typedtree
+    outline. *)
 
 val outline_types : t -> Reference.t list
-(** Type declarations from the typedtree outline. *)
+(** [outline_types t] is the type declarations and references of the typedtree
+    outline. *)
 
 val outline_type_definitions : t -> Reference.t list
-(** Type declarations only, from the typedtree outline. *)
+(** [outline_type_definitions t] is the type declarations of the typedtree
+    outline. *)
 
 val outline_exceptions : t -> Reference.t list
-(** Exception declarations from the typedtree outline. *)
+(** [outline_exceptions t] is the exception declarations of the typedtree
+    outline. *)
 
 val outline_values : t -> Reference.t list
-(** Value definitions from the typedtree outline. *)
+(** [outline_values t] is the value definitions of the typedtree outline. *)
 
 val typedtree : t -> Merlin.typedtree option
 (** [typedtree t] is the typedtree for the file, when a fresh [.cmt] made it

@@ -144,26 +144,29 @@ module Run : sig
 
   val pass_attribute :
     active_pass -> (Ocaml_typing.Typedtree.attribute -> unit) option
-  (** Attribute callback registered by an active pass. *)
+  (** [pass_attribute p] is the attribute callback [p] registered, if any. *)
 
   val pass_expr :
     active_pass -> (Ocaml_typing.Typedtree.expression -> unit) option
-  (** Expression callback registered by an active pass. *)
+  (** [pass_expr p] is the expression callback [p] registered, if any. *)
 
   val pass_value_binding :
     active_pass -> (Ocaml_typing.Typedtree.value_binding -> unit) option
-  (** Value-binding callback registered by an active pass. *)
+  (** [pass_value_binding p] is the value-binding callback [p] registered, if
+      any. *)
 
   val pass_structure_item :
     active_pass -> (Ocaml_typing.Typedtree.structure_item -> unit) option
-  (** Structure-item callback registered by an active pass. *)
+  (** [pass_structure_item p] is the structure-item callback [p] registered, if
+      any. *)
 
   val pass_signature_item :
     active_pass -> (Ocaml_typing.Typedtree.signature_item -> unit) option
-  (** Signature-item callback registered by an active pass. *)
+  (** [pass_signature_item p] is the signature-item callback [p] registered, if
+      any. *)
 
   val pass_finish : active_pass -> result list
-  (** Finish an active pass and package its issues. *)
+  (** [pass_finish p] finishes [p] and is the issues it found. *)
 
   val project : t -> Context.project -> result list
   (** [project rule context] runs project rule. *)

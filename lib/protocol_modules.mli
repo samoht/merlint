@@ -4,12 +4,13 @@
     [merlint.toml]; that list replaces the default vocabulary. *)
 
 val role_pairs : (string * string) list
-(** The recognised complementary role pairs for asymmetric protocols:
-    [Client]/[Server], [Sender]/[Receiver], [Initiator]/[Responder],
+(** [role_pairs] is the complementary role pairs recognised for asymmetric
+    protocols: [Client]/[Server], [Sender]/[Receiver], [Initiator]/[Responder],
     [Requester]/[Responder]. *)
 
 val roles : string list
-(** The flattened, deduplicated role-module basenames (lowercased). *)
+(** [roles] is every role-module base name of {!role_pairs}, lowercased and
+    without duplicates. *)
 
 val is_state_machine_name : string -> bool
 (** [is_state_machine_name b] is [true] when module basename [b] (any case, with
@@ -32,7 +33,7 @@ type machine_module = {
   module_name : string;  (** The lowercased module basename (e.g. ["state"]). *)
   file : Context.path;  (** The resolved [.ml] source path. *)
 }
-(** A state-machine module's implementation file. *)
+(** The type for the implementation files of state-machine modules. *)
 
 val state_machine_modules :
   Context.project -> Project_index.Package.t -> machine_module list
