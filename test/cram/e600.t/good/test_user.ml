@@ -7,3 +7,5 @@ let suite =
     Alcotest.test_case "create" `Quick test_create_user;
     Alcotest.test_case "find" `Quick test_find_user;
   ])
+
+let genesis_recovery_suite = suite
