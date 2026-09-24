@@ -702,6 +702,15 @@ let build_result ?(bail = false) ?(unresolved_files = [])
         @ List.map unevaluated_of unevaluated);
   }
 
+let build_project_reads build enabled_rules project_ctx =
+  match build with
+  | None -> ()
+  | Some build ->
+      enabled_rules
+      |> List.filter Rule.is_project_scoped
+      |> List.concat_map (fun rule -> Rule.reads rule project_ctx)
+      |> build
+
 (* One whole analysis pass over [backend], optionally on [pool]. It returns the
    finished result, so the caller is left holding the backend's lifetime and
    nothing else. [requested_set] is the caller's [?analyze_set] as given, which
@@ -728,13 +737,7 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
   (* The set is fixed above and nothing has read a typed tree yet, so what the
      caller builds here is what the rules will read: the set's own files, and
      what each enabled project rule says it reads beyond them. *)
-  (match build with
-  | None -> ()
-  | Some build ->
-      enabled_rules
-      |> List.filter Rule.is_project_scoped
-      |> List.concat_map (fun rule -> Rule.reads rule project_ctx)
-      |> build);
+  build_project_reads build enabled_rules project_ctx;
   Fs.reset_stats ();
   let files_analyzed = List.length analyze_set in
   let project_results, file_results =

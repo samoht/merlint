@@ -1,4 +1,5 @@
 module T = Ocaml_typing.Typedtree
+module Tast_iterator = Ocaml_typing.Tast_iterator
 module Typed_ident = Ocaml_typing.Ident
 module Typed_path = Ocaml_typing.Path
 
@@ -469,7 +470,8 @@ let rec depth_expr ~in_closure current_depth expr =
           depth_expr ~in_closure current_depth last;
           depth_expr ~in_closure new_depth body;
         ]
-  | Texp_function _ -> current_depth
+  | Texp_function (params, body) ->
+      depth_function ~in_closure:true current_depth params body
   | Texp_let (_, bindings, body) ->
       depth_let ~in_closure current_depth bindings body
   | Texp_sequence (lhs, rhs) -> depth_pair ~in_closure current_depth lhs rhs
@@ -608,7 +610,7 @@ and depth_structure_item ~in_closure current_depth item =
            modules)
   | _ -> current_depth
 
-let depth_function ~in_closure current_depth params body =
+and depth_function ~in_closure current_depth params body =
   let default_depths =
     List.map
       (fun (param : T.function_param) ->
@@ -618,9 +620,7 @@ let depth_function ~in_closure current_depth params body =
         | Tparam_pat _ -> current_depth)
       params
   in
-  let new_depth =
-    if in_closure || current_depth > 0 then current_depth + 1 else current_depth
-  in
+  let new_depth = current_depth in
   let body_depth =
     match body with
     | T.Tfunction_body body -> depth_expr ~in_closure:true new_depth body
@@ -659,33 +659,45 @@ let of_binding (vb : T.value_binding) =
       })
     (name_of_pattern vb.vb_pat)
 
+let of_anonymous (expr : T.expression) =
+  {
+    name = "<anonymous>";
+    loc = expr.exp_loc;
+    is_function = true;
+    complexity = complexity expr;
+    complexity_breakdown = complexity_breakdown expr;
+    nesting = nesting expr;
+    match_cases = count_match_cases expr;
+    trailing_record_fields = trailing_record_fields expr;
+    pure_data = false;
+  }
+
 let of_structure (structure : T.structure) =
   let values = ref [] in
-  let push value = values := value :: !values in
-  (* Reach the structure under any module expression, not just a bare
-     [struct ... end]: a functor body, a signature-constrained body, and a
-     functor application all wrap one. Functions defined inside them are
-     ordinary functions and must be measured like any other. *)
-  let rec process_module_expr (module_expr : T.module_expr) =
-    match module_expr.T.mod_desc with
-    | Tmod_structure structure ->
-        List.iter process_structure_item structure.str_items
-    | Tmod_functor (_, body)
-    | Tmod_constraint (body, _, _, _)
-    | Tmod_apply (body, _, _)
-    | Tmod_apply_unit body ->
-        process_module_expr body
-    | Tmod_ident _ | Tmod_unpack _ | Tmod_typed_hole -> ()
-  and process_structure_item item =
-    match item.T.str_desc with
-    | Tstr_value (_, bindings) ->
-        List.filter_map of_binding bindings |> List.iter push
-    | Tstr_module mb -> process_module_expr mb.mb_expr
-    | Tstr_recmodule modules ->
-        List.iter
-          (fun (mb : T.module_binding) -> process_module_expr mb.mb_expr)
-          modules
-    | _ -> ()
+  let binding_root = ref None in
+  let iterator =
+    {
+      Tast_iterator.default_iterator with
+      value_binding =
+        (fun this binding ->
+          Option.iter
+            (fun value -> values := value :: !values)
+            (of_binding binding);
+          let previous = !binding_root in
+          binding_root := Some binding.vb_expr;
+          Tast_iterator.default_iterator.value_binding this binding;
+          binding_root := previous);
+      expr =
+        (fun this expr ->
+          if
+            is_function_expr expr
+            && not
+                 (Option.fold ~none:false
+                    ~some:(fun root -> root == expr)
+                    !binding_root)
+          then values := of_anonymous expr :: !values;
+          Tast_iterator.default_iterator.expr this expr);
+    }
   in
-  List.iter process_structure_item structure.str_items;
+  iterator.structure iterator structure;
   List.rev !values
