@@ -215,6 +215,17 @@ let is_value_suite expected item =
   | Some typ -> expected_type expected typ
   | None -> false
 
+let is_suite_export_name name =
+  name = "suite" || String.ends_with ~suffix:"_suite" name
+
+let is_suite_export expected item =
+  File_view.Item.kind item = File_view.Item.Value
+  && is_suite_export_name (File_view.Item.name item)
+  &&
+  match File_view.Item.type_sig item with
+  | Some typ -> expected_type expected typ
+  | None -> false
+
 (* [expected] is parsed before the typedtree is consulted: an expectation this
    module cannot express is the caller's error, answerable without forcing the
    artefact. *)
@@ -228,3 +239,18 @@ let is_compliant_view ~expected view =
         | [ item ] when File_view.Item.kind item = File_view.Item.Value ->
             Resolved (is_value_suite expected item)
         | _ -> Resolved false)
+
+let is_compliant_exports_view ~expected view =
+  match expected_of_string expected with
+  | None -> Resolved false
+  | Some expected -> (
+      if not (File_view.is_resolved view) then Unresolved
+      else
+        match File_view.typed_items view with
+        | [] -> Resolved false
+        | items ->
+            Resolved
+              (List.exists
+                 (fun item -> File_view.Item.name item = "suite")
+                 items
+              && List.for_all (is_suite_export expected) items))

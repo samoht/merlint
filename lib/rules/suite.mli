@@ -75,3 +75,9 @@ val is_compliant_view : expected:string -> File_view.t -> bool resolved
     {!constructor-Unresolved} when the typedtree is not built. The expected type
     cannot be recognised without one, so a caller treating the absent answer as
     a mismatch reports every compliant interface in an unbuilt tree. *)
+
+val is_compliant_exports_view : expected:string -> File_view.t -> bool resolved
+(** [is_compliant_exports_view ~expected view] is whether an interface exports
+    [suite] and only values named [suite] or ending in [_suite], each with the
+    expected test-suite type, or {!constructor-Unresolved} when the typedtree is
+    not built. *)

@@ -51,8 +51,8 @@ let item_defines_tests (item : T.structure_item) =
 
 let test_mli_needs_issue view =
   match
-    Suite.is_compliant_view ~expected:"string * unit Alcotest.test_case list"
-      view
+    Suite.is_compliant_exports_view
+      ~expected:"string * unit Alcotest.test_case list" view
   with
   | Suite.Unresolved | Suite.Resolved true -> false
   | Suite.Resolved false -> true
@@ -74,8 +74,8 @@ let runner_in_wrong_file_target ctx index filename =
   && (not (is_library_file ctx index filename))
   && not (File.is_in_examples filename)
 
-(** Check if a test_*.mli file exports only suite with correct type. Skips files
-    that belong to private libraries. *)
+(** Check that a test_*.mli file exports only correctly typed suites. Skips
+    files that belong to private libraries. *)
 let check_test_mli_file ctx index filename view =
   if test_mli_target ctx index filename then
     if test_mli_needs_issue view then
@@ -234,8 +234,8 @@ let pp ppf { filename; reason } =
   match reason with
   | Bad_interface ->
       Fmt.pf ppf
-        "Test module interface should only export 'suite' with type string * \
-         unit Alcotest.test_case list"
+        "Test module interface should only export correctly typed 'suite' or \
+         '<name>_suite' values (string * unit Alcotest.test_case list)"
   | Runner_in_module ->
       let basename = Filename.basename filename in
       Fmt.pf ppf
@@ -256,9 +256,10 @@ let rule =
       "Enforces proper test organization: (1) Test executables (test.ml) \
        should use test suites from test modules (e.g., Test_user.suite) rather \
        than defining their own test lists directly. (2) Test module interfaces \
-       (test_*.mli) should only export a 'suite' value with type 'string * \
-       unit Alcotest.test_case list' and no other values. (3) Alcotest.run \
-       should only appear in test.ml, not in individual test_*.ml modules."
+       (test_*.mli) should export 'suite' and may export additional \
+       '<name>_suite' values, all with type 'string * unit Alcotest.test_case \
+       list'. Other exports are rejected. (3) Alcotest.run should only appear \
+       in test.ml, not in individual test_*.ml modules."
     ~examples:[] ~pp
     (Rule.pass ~select ~init ~expr:visit_expr
        ~structure_item:visit_structure_item ~finish ())
