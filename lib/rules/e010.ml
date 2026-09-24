@@ -5,6 +5,12 @@ let check (ctx : Context.file) =
   let config = { max_nesting = ctx.config.max_nesting } in
   if File.is_test (Context.project_relative_file ctx) then []
   else
+    let values =
+      match File_view.typedtree (Context.view ctx) with
+      | Some (`Implementation structure) ->
+          Function_metrics.of_nesting_structure structure
+      | Some (`Interface _) | None -> []
+    in
     List.filter_map
       (fun ({ name; loc; nesting = depth; is_function; _ } :
              Function_metrics.value) ->
@@ -12,7 +18,7 @@ let check (ctx : Context.file) =
           let loc = Loc.of_typed ~filename:(Context.filename ctx) loc in
           Some (Issue.v ~loc { name; depth; threshold = config.max_nesting })
         else None)
-      (Context.values ctx)
+      values
     |> List.sort Issue.compare
 
 let pp ppf { name; depth; threshold } =

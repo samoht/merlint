@@ -31,3 +31,7 @@ val nesting : Ocaml_typing.Typedtree.expression -> int
 
 val of_structure : Ocaml_typing.Typedtree.structure -> value list
 (** [of_structure structure] extracts metrics for top-level value bindings. *)
+
+val of_nesting_structure : Ocaml_typing.Typedtree.structure -> value list
+(** [of_nesting_structure structure] includes local bindings and anonymous
+    callbacks for nesting analysis. *)
