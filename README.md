@@ -7,8 +7,13 @@ an `Obj.magic` in a parser, a catch-all exception handler, a module with
 no interface, or a test directory that dune never runs. Merlint checks
 for these and about 120 other conventions, covering code quality, style,
 naming, documentation, project structure and testing. It reads the typed
-trees that dune writes (the `.cmt` and `.cmti` files), so most rules see
-exactly what the compiler saw. It needs no configuration to start, and it
+trees that dune writes (the `.cmt` and `.cmti` files). A typed tree is the
+compiler's abstract syntax tree after type checking, with every identifier
+resolved to its definition and every expression annotated with its type;
+`ocamlc -bin-annot` saves it as a `.cmt` for an implementation and a
+`.cmti` for an interface. A rule that reads it knows that `magic` is
+`Obj.magic` even behind an `open` or a module alias, which a search of the
+source text cannot know, so most rules see exactly what the compiler saw. It needs no configuration to start, and it
 sorts issues by severity so the most serious come first.
 
 For a complete reference of all rules, visit the official documentation:
@@ -130,9 +135,12 @@ human-readable output shows ten entries of each and `-v` shows them all,
 and every skipped path is listed under the summary.
 
 `build_failure` is `null` on a normal report. When merlint refuses to
-analyse, it holds a `kind` and the `error` behind it: `contended`,
-`broken` or `unscoped` when the build merlint asked for did not happen,
-with what dune said, and `internal` when the fault is merlint's own. A
+analyse, it holds a `kind` and the `error` behind it, with what dune
+said. `contended` means another dune process holds the build root, so the
+build never started; `broken` means the build ran and the project does
+not compile; `unscoped` means a directory merlint was asked to analyse
+lies outside the dune root, so there is no `@check` alias to build for
+it; and `internal` means the fault is merlint's own. A
 refused run has every count at zero and `passed` false, because no
 verdict was computed. All four kinds exit with status `4`, and `kind` is
 the field a caller branches on.
@@ -142,7 +150,11 @@ the field a caller branches on.
 Merlint answers three separate questions: whether the code has findings,
 whether merlint read everything it was pointed at, and whether it read
 anything at all. The status is therefore a bit set rather than one
-number:
+number. Bit `1` means findings and bit `2` means incomplete coverage, so
+`0` to `3` are their four combinations. Status `4` is never combined with
+them, because a refused run computes neither answer. Statuses `124` and
+`125` are set by cmdliner before merlint's own code runs, and lie outside
+the mask:
 
 | Status | Meaning                                                       |
 |--------|---------------------------------------------------------------|
@@ -167,9 +179,11 @@ Status `4` carries no verdict. Merlint refuses to analyse when a path it
 was given does not exist, when its `merlint.toml` or its `-r` filter
 does not parse, and when the project does not build: without the typed
 trees its rules read, it cannot tell a clean tree from one that does not
-typecheck. When another dune process holds the build root, merlint waits
-for a bounded time and says which root it is waiting on and for how
-long, so a busy tree costs time rather than getting a free pass. A
+typecheck. When another dune process holds the build root, merlint tries
+the build six times, 10 seconds apart, and each time says which root it
+is waiting on and for how long; after the sixth attempt, about 50 seconds
+in, it refuses with status `4`. A busy tree costs time rather than
+getting a free pass. A
 project that does not compile is refused at once, with what dune said.
 
 Merlint uses `4` rather than `124` because cmdliner exits `124` on a
@@ -177,8 +191,13 @@ command line it cannot parse, and `timeout(1)` exits `124` when it kills
 the command it wrapped. CI usually runs linters under `timeout`, so a
 refusal reported as `124` would look like a run that never finished,
 which calls for different work. No status merlint uses clashes with one
-the shell, a signal or `timeout` already uses, and the `exit_status` test
-suite fails if a bit could make the mask reach one.
+the shell, a signal or `timeout` already uses. The `exit_status` test
+suite checks this: it computes every status a run can return (each
+combination of the bits, and `4`) and fails if one of them is reserved,
+that is `123` to `127` (`124` for `timeout`, `126` and `127` for a
+command that is not executable or not found), `128` to `255` (a process
+killed by signal `n` exits `128 + n`), or a value outside `0` to `255`,
+which the shell reads modulo 256.
 
 To see what a rule means and how to fix it, and to render the rule
 reference, ask `merlint help`:

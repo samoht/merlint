@@ -18,6 +18,8 @@ $ precommit init
 
 The pre-commit hook runs `dune fmt`, which fixes formatting across the
 whole tree, then `merlint --build .`. It works with both `git commit` and
-`git-x commit`. `--hooks fmt,ai` installs the hooks without the merlint
-check, and `git commit --no-verify` (or `git-x commit create
+`git-x commit`. The commit-msg hook is precommit's `ai` hook: it rejects
+a message containing emojis and removes lines that attribute the commit
+to an AI assistant. `--hooks fmt,ai` installs the formatting and
+commit-msg hooks without the merlint check, and `git commit --no-verify` (or `git-x commit create
 --no-verify`) skips them in an emergency.
