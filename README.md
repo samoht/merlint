@@ -2,27 +2,28 @@
 
 An opinionated linter for modern OCaml development.
 
-The OCaml compiler rejects ill-typed programs, but it says nothing about
-an `Obj.magic` in a parser, a catch-all exception handler, a module with
-no interface, or a test directory that dune never runs. Merlint checks
-for these and about 120 other conventions, covering code quality, style,
-naming, documentation, project structure and testing. It reads the typed
-trees that dune writes (the `.cmt` and `.cmti` files). A typed tree is the
-compiler's abstract syntax tree after type checking, with every identifier
-resolved to its definition and every expression annotated with its type;
-`ocamlc -bin-annot` saves it as a `.cmt` for an implementation and a
-`.cmti` for an interface. A rule that reads it knows that `magic` is
-`Obj.magic` even behind an `open` or a module alias, which a search of the
-source text cannot know, so most rules see exactly what the compiler saw. It needs no configuration to start, and it
-sorts issues by severity so the most serious come first.
+The OCaml compiler rejects a program that does not type-check, and it
+accepts an `Obj.magic` in a parser, a handler that catches every exception, a
+module with no interface or a test directory that dune never runs. Merlint
+looks for these and about 120 other conventions, on code quality, style,
+naming, documentation, project structure and testing. It runs with no
+configuration and lists issues by severity, the most serious first.
 
-For a complete reference of all rules, visit the official documentation:
-**[https://samoht.github.io/merlint/](https://samoht.github.io/merlint/)**
+Most rules read the typed trees that dune writes. A typed tree is the
+compiler's abstract syntax tree after type checking: every identifier is
+resolved to its definition and every expression carries its type.
+`ocamlc -bin-annot` saves it as a `.cmt` file for an implementation and a
+`.cmti` file for an interface. A rule that reads it knows that `magic` is
+`Obj.magic` even behind an `open` or a module alias, where a search of the
+source text would miss it, so it sees the program as the compiler saw it.
+
+The reference for every rule is at
+**[https://samoht.github.io/merlint/](https://samoht.github.io/merlint/)**.
 
 ## Output
 
-Merlint groups issues by category, tags each with an error code, and
-explains how to fix them.
+Issues are grouped by category, and each one carries an error code and a
+short note on how to fix it:
 
 ```
 Analysing 15 files
@@ -86,9 +87,8 @@ $ opam install merlint
 
 ## Usage
 
-The file count and rule totals vary by project, so the analysis output
-below is not pinned; the commands themselves are exercised by the test
-suite.
+The test suite runs the commands below but does not compare their output,
+since the file count and the totals differ from one project to the next.
 
 <!-- $MDX non-deterministic=output -->
 ```sh
@@ -105,34 +105,35 @@ $ # Emit a machine-readable JSON report instead of the formatted tables
 $ merlint --json
 ```
 
-`merlint --help` lists the rest. `--exclude 'vendor/**'` skips vendored
-or generated code (dune `(vendored_dirs ...)` subtrees are skipped
-automatically), and `--bail` reports only the first issue in normal
-report order, for a quick pass/fail signal.
+`merlint --help` lists every option. Two are useful early on:
+`--exclude 'vendor/**'` skips vendored or generated code (subtrees under
+dune's `(vendored_dirs ...)` are skipped already), and `--bail` stops at the
+first issue in report order, which is enough to tell whether a tree passes.
 
-`--json` prints one JSON object, the format for editors, CI and git
-hooks. It suppresses the `Dune root:` banner and the summary tables and
-leaves the exit status unchanged, so it still works as a gate. The object
-holds the file and rule counts, a `passed` boolean, the `issues` array
-(each issue with its location) and the `excluded` array.
+`--json` prints a single JSON object for editors, CI jobs and git hooks to
+read. It drops the `Dune root:` banner and the summary tables and keeps the
+same exit status, so a JSON run still works as a gate. The object carries the
+file and rule counts, a `passed` boolean, the `issues` array with a location
+for each issue, and the `excluded` array.
 
-Four more arrays list what a run did not cover:
+Four more arrays say what the run did not check:
 
-- `unclaimed_files`: no dune stanza compiles these files, so no rule ran
-  on them.
-- `unchecked_files`: a rule needed a typed tree and no `.cmt` or `.cmti`
-  described the source.
-- `skipped_paths`: paths named on the command line that are neither
-  `.ml` nor `.mli`, which no rule reads.
-- `failed_checks`: rules that raised, so their findings are missing. This
-  is a defect in merlint rather than in the code it read.
+- `unclaimed_files`: files that no dune stanza compiles, so no rule ran on
+  them.
+- `unchecked_files`: sources for which a rule needed a typed tree and found no
+  `.cmt` or `.cmti`.
+- `skipped_paths`: paths given on the command line that are neither `.ml` nor
+  `.mli`; no rule reads them.
+- `failed_checks`: rules that raised an exception, so their findings are
+  missing. Each entry is a bug in merlint, and says nothing about the code it
+  read.
 
-A file that no stanza compiles appears only in `unclaimed_files`, since
-that set carries the right remedy. `passed` is false while any of the
-four arrays is non-empty. The arrays are complete at every verbosity, so
-one run over a repository lists everything it could not check. The
-human-readable output shows ten entries of each and `-v` shows them all,
-and every skipped path is listed under the summary.
+A file that no stanza compiles is listed in `unclaimed_files` only: what it
+lacks is a stanza, and a build would not help. `passed` is false as long as any of the
+four arrays has an entry. The arrays are complete at every verbosity, so one
+run over a repository lists all it could not check. The human-readable output
+shows ten entries of each (all of them with `-v`) and lists every skipped path
+under the summary.
 
 `build_failure` is `null` on a normal report. When merlint refuses to
 analyse, it holds a `kind` and the `error` behind it, with what dune
