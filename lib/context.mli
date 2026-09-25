@@ -59,7 +59,7 @@ type project = {
   analyze_set : path list;
       (** The user's request: the source files matched by the [merlint <args>]
           command. Project-scoped rules use this to limit their scan to what was
-          actually asked about, rather than walking the whole monorepo. *)
+          actually asked about, rather than walking the whole project. *)
   in_analyze_set : path -> bool;
       (** Fast membership query for {!analyze_set}. *)
   executable_modules : string list memo;
@@ -69,7 +69,7 @@ type project = {
   test_modules : string list memo;  (** List of test module names (memoized). *)
   index : Project_index.t memo;
       (** Monopam package/library index: opam pkg -> dune library -> modules,
-          tags, depends, source directories. Walks the monorepo source tree and
+          tags, depends, source directories. Walks the project source tree and
           the [_opam/lib/] install tree. Built on first access. *)
   whole_project_index : Project_index.t memo;
       (** Every package the source tree declares, whatever this run was asked
