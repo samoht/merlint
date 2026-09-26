@@ -41,9 +41,8 @@ let test_path_under_relative_root () =
 
 let test_analysis_error () =
   let result =
-    try raise (Merlint.Context.Analysis_error "test error") with
-    | Merlint.Context.Analysis_error msg -> msg
-    | exn -> Printexc.to_string exn
+    try raise (Merlint.Context.Analysis_error "test error")
+    with Merlint.Context.Analysis_error msg -> msg
   in
   Alcotest.(check string) "error message" "test error" result
 

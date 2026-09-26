@@ -539,6 +539,7 @@ let lazy_loaded ~filename typedtree =
        rather than at the call that started the load. One file the frontend
        cannot read is a file this run did not examine, which is a thing merlint
        reports; it is not a reason to abandon the other ten thousand. *)
+    | exception (Eio.Cancel.Cancelled _ as exn) -> raise exn
     | exception exn ->
         Log.warn (fun m ->
             m
@@ -976,10 +977,9 @@ let v ~filename ~content ~typedtree () =
       (let ast =
          match Lazy.force content with
          | content -> Ast.v ~filename ~content
-         | exception exn ->
+         | exception Analysis_error msg ->
              Log.warn (fun m ->
-                 m "Failed to read %s for its declarations: %s" filename
-                   (Printexc.to_string exn));
+                 m "Failed to read %s for its declarations: %s" filename msg);
              Ast.v ~filename ~content:""
        in
        (Doc_comments.v ~filename ast, List.map source_item (Outline.v ast)))

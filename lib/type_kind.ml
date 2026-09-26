@@ -260,7 +260,10 @@ and resolve_in_index ~fuel ~locals index first rest mods name =
 
 and read_cmti ~fuel ~locals index cmti mods name =
   match Cmt.read_cmt cmti with
-  | exception _ -> Unknown
+  | exception
+      ( Sys_error _ | End_of_file | Failure _
+      | Ocaml_typing.Magic_numbers.Cmi.Error _ | Cmt.Error _ ) ->
+      Unknown
   | cmt -> (
       match cmt.Cmt.cmt_annots with
       | Cmt.Interface sg -> resolve_in_sig ~fuel ~locals index sg mods name

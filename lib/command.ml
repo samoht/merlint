@@ -59,4 +59,4 @@ let run mgr cmd =
         Error "Command not found"
     | `Exited code -> err_exit_code ~diagnosis:(Buffer.contents errbuf) code
     | `Signaled n -> err_signal n
-  with exn -> err_exception exn
+  with Eio.Io _ as exn -> err_exception exn

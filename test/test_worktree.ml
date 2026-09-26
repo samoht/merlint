@@ -7,7 +7,7 @@
 
 let rec rm_rf path =
   match Unix.lstat path with
-  | exception _ -> ()
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
   | { Unix.st_kind = Unix.S_DIR; _ } ->
       Sys.readdir path |> Array.iter (fun n -> rm_rf (Filename.concat path n));
       Unix.rmdir path

@@ -97,9 +97,8 @@ let file_with_view ~analyze_set ~selected_file ~project_index ~filename ~config
 
 let default_load_content filename () =
   try In_channel.with_open_text filename In_channel.input_all
-  with exn ->
-    fail_analysis_error "Failed to read file %s: %s" filename
-      (Printexc.to_string exn)
+  with Sys_error msg ->
+    fail_analysis_error "Failed to read file %s: %s" filename msg
 
 let default_file_view filename =
   File_view.v ~filename ~content:(lazy "") ~typedtree:(fun () -> Ok None) ()

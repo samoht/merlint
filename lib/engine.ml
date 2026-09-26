@@ -267,7 +267,9 @@ let run_file_rule ?profiling ctx rule =
       Ok
         (Probe_events.file_rule ~rule:code ~file:filename (fun () ->
              Rule.Run.file rule ctx))
-    with exn -> Error (failure_of_exn ~rule:code ~file:filename exn)
+    with
+    | Eio.Cancel.Cancelled _ as exn -> raise exn
+    | exn -> Error (failure_of_exn ~rule:code ~file:filename exn)
   in
   let duration = Unix.gettimeofday () -. start_time in
   (match profiling with
@@ -289,7 +291,9 @@ let run_project_job ?profiling job =
       Ok
         (Probe_events.project_rule ~rule:code (fun () ->
              Rule.Run.project_job job))
-    with exn -> Error (failure_of_exn ~rule:code exn)
+    with
+    | Eio.Cancel.Cancelled _ as exn -> raise exn
+    | exn -> Error (failure_of_exn ~rule:code exn)
   in
   let duration = Unix.gettimeofday () -. start_time in
   (match profiling with
@@ -556,8 +560,10 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
           all_results
       in
       { found; dropped = []; applied; failed }
-    with exn ->
-      { no_outcome with failed = [ failure_of_exn ~file:filename_s exn ] }
+    with
+    | Eio.Cancel.Cancelled _ as exn -> raise exn
+    | exn ->
+        { no_outcome with failed = [ failure_of_exn ~file:filename_s exn ] }
   in
   { outcome with dropped = List.rev !excluded_acc }
 

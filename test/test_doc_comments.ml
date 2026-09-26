@@ -120,7 +120,6 @@ let test_concurrent_parses_agree () =
         when c.text = "[v n] is the value carrying [n]." ->
           ()
       | Some _ | None -> Atomic.incr wrong
-      | exception _ -> Atomic.incr wrong
     done
   in
   let d1 = Domain.spawn run in

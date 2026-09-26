@@ -1,0 +1,20 @@
+# E105 is off for two files, each of which holds one handler that isolates
+# a failure on purpose and re-raises Eio.Cancel.Cancelled. A new catch-all
+# in either file is not reported, so keep them to that one handler.
+#
+# lib/engine.ml runs every rule under a handler that turns what the rule
+# raises into a failed check. The failure is reported with the rule and the
+# file, and it fails the run; a defect in one rule does not stop the other
+# rules over the other files.
+#
+# lib/file_view.ml loads a typedtree through the OCaml frontend, which
+# reports through exceptions of its own (Not_found from Persistent_env, from
+# inside a lazy). A file the frontend cannot read is reported as unread,
+# and the run goes on over the others.
+[[rules]]
+files = "lib/engine.ml"
+exclude = ["E105"]
+
+[[rules]]
+files = "lib/file_view.ml"
+exclude = ["E105"]

@@ -74,7 +74,6 @@ let test_concurrent_parses_agree () =
       | Merlint.Ast.Interface items when List.length items = 2 -> ()
       | Merlint.Ast.Interface _ | Merlint.Ast.Implementation _ ->
           Atomic.incr wrong
-      | exception _ -> Atomic.incr wrong
     done
   in
   let d1 = Domain.spawn run in
