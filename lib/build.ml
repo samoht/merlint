@@ -135,7 +135,7 @@ let cmt_artefact ~root file =
 let materialized_artefacts ~root ~index file =
   Project_index.materialized_source_files index (Fpath.v file)
   |> List.concat_map (fun materialized ->
-      Merlin.Project.materialized_cmts ~root_dir:root
+      Merlin.Project.materialized_cmts ~source:file ~root_dir:root
         (Fpath.to_string materialized))
   |> List.map (fun (m : Merlin.Project.materialized_cmt) ->
       (m.cmt, Merlin.Cmt.status ~root_dir:m.root_dir m.source_file))
