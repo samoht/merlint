@@ -16,9 +16,9 @@ Build bad fixture project:
   ✓ Test Quality (0 total issues)
   ✗ Interop Testing (1 total issues)
     [E810] Missing regen alias (1 issue)
-    traces/dune must define the trace-regeneration rule as `(rule (alias regen)
-    (mode promote) (enabled_if (= %{env:REGEN=0} 1)) ...)`, the single trigger for
-    refreshing traces: `REGEN=1 dune build @regen`.
+    traces/dune must define the trace-regeneration rule as
+    `(rule (alias regen) (mode promote) (enabled_if (= %{env:REGEN=0} 1)) ...)`,
+    the single trigger for refreshing traces: `REGEN=1 dune build @regen`.
     - bad/foo/test/interop/oracle/traces/dune:1:0: Interop test bad/foo/test/interop/oracle/traces/dune missing regen alias
   ✓ Code Generation (0 total issues)
   
