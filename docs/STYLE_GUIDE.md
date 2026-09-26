@@ -568,7 +568,7 @@ let find_user_id json =
 
 ### [E105] Catch-all Exception Handler
 
-Catch-all exception handlers (with _ ->) can hide unexpected errors and make debugging difficult. Always handle specific exceptions explicitly. If you must catch all exceptions, log them or re-raise after cleanup.
+A handler that matches every exception (with _, with e, | exception _, | exception e) and does not re-raise it also catches Eio.Cancel.Cancelled and program defects such as Not_found or Invalid_argument: a cancelled fiber carries on with a made-up answer and a bug reads as an ordinary failure. Match the exceptions the call can raise, such as Eio.Io (Eio.Fs.E (Not_found _), _) or Unix.Unix_error (ENOENT, _, _), and let the rest propagate. Clean up with Fun.protect ~finally or Switch.on_release, or re-raise the bound exception with Printexc.raise_with_backtrace.
 
 **Examples:**
 
@@ -584,6 +584,18 @@ let read_config () =
     close_in ic;
     data
   with _ -> "default"
+```
+
+**Bad:**
+```ocaml
+let find tbl key = match Hashtbl.find tbl key with v -> Some v | exception _ -> None
+
+```
+
+**Bad:**
+```ocaml
+let read path = try Some (open_in path) with e -> prerr_endline (Printexc.to_string e); None
+
 ```
 
 **Good:**
@@ -605,6 +617,30 @@ let read_config () =
   | End_of_file -> 
       Fmt.epr "Config file is empty@.";
       "default"
+```
+
+**Good:**
+```ocaml
+let stat path =
+  match Unix.stat path with
+  | st -> Some st
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
+
+```
+
+**Good:**
+```ocaml
+let with_lock lock f =
+  Mutex.lock lock;
+  match f () with
+  | v ->
+      Mutex.unlock lock;
+      v
+  | exception exn ->
+      let bt = Printexc.get_raw_backtrace () in
+      Mutex.unlock lock;
+      Printexc.raise_with_backtrace exn bt
+
 ```
 
 **Good:**

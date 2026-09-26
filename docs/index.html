@@ -548,7 +548,7 @@ pre code {
         <span class="error-code">E105</span>
         <span class="error-title">Catch-all Exception Handler</span>
     </div>
-    <div class="error-hint"><p>Catch-all exception handlers (with _ -&gt;) can hide unexpected errors and make debugging difficult. Always handle specific exceptions explicitly. If you must catch all exceptions, log them or re-raise after cleanup.</p><div class="examples-grid">
+    <div class="error-hint"><p>A handler that matches every exception (with _, with e, | exception _, | exception e) and does not re-raise it also catches Eio.Cancel.Cancelled and program defects such as Not_found or Invalid_argument: a cancelled fiber carries on with a made-up answer and a bug reads as an ordinary failure. Match the exceptions the call can raise, such as Eio.Io (Eio.Fs.E (Not_found _), _) or Unix.Unix_error (ENOENT, _, _), and let the rest propagate. Clean up with Fun.protect ~finally or Switch.on_release, or re-raise the bound exception with Printexc.raise_with_backtrace.</p><div class="examples-grid">
 <div class="example bad">
   <h4>BAD</h4>
   <pre><code><span class="kw">let</span> parse_int s =
@@ -561,6 +561,16 @@ pre code {
     close_in ic;
     data
   <span class="kw">with</span> _ -&gt; &quot;default&quot;</code></pre>
+</div>
+<div class="example bad">
+  <h4>BAD</h4>
+  <pre><code><span class="kw">let</span> find tbl key = <span class="kw">match</span> <span class="cn">Hashtbl</span>.find tbl key <span class="kw">with</span> v -&gt; <span class="cn">Some</span> v | <span class="kw">exception</span> _ -&gt; <span class="cn">None</span>
+</code></pre>
+</div>
+<div class="example bad">
+  <h4>BAD</h4>
+  <pre><code><span class="kw">let</span> read path = <span class="kw">try</span> <span class="cn">Some</span> (open_in path) <span class="kw">with</span> e -&gt; prerr_endline (<span class="cn">Printexc</span>.to_string e); <span class="cn">None</span>
+</code></pre>
 </div>
 <div class="example good">
   <h4>GOOD</h4>
@@ -581,6 +591,28 @@ pre code {
   | <span class="cn">End_of_file</span> -&gt; 
       <span class="cn">Fmt</span>.epr &quot;<span class="cn">Config</span> file is empty@.&quot;;
       &quot;default&quot;</code></pre>
+</div>
+<div class="example good">
+  <h4>GOOD</h4>
+  <pre><code><span class="kw">let</span> stat path =
+  <span class="kw">match</span> <span class="cn">Unix</span>.stat path <span class="kw">with</span>
+  | st -&gt; <span class="cn">Some</span> st
+  | <span class="kw">exception</span> <span class="cn">Unix</span>.<span class="cn">Unix_error</span> (<span class="cn">Unix</span>.<span class="cn">ENOENT</span>, _, _) -&gt; <span class="cn">None</span>
+</code></pre>
+</div>
+<div class="example good">
+  <h4>GOOD</h4>
+  <pre><code><span class="kw">let</span> with_lock lock f =
+  <span class="cn">Mutex</span>.lock lock;
+  <span class="kw">match</span> f () <span class="kw">with</span>
+  | v -&gt;
+      <span class="cn">Mutex</span>.unlock lock;
+      v
+  | <span class="kw">exception</span> exn -&gt;
+      <span class="kw">let</span> bt = <span class="cn">Printexc</span>.get_raw_backtrace () <span class="kw">in</span>
+      <span class="cn">Mutex</span>.unlock lock;
+      <span class="cn">Printexc</span>.raise_with_backtrace exn bt
+</code></pre>
 </div>
 <div class="example good">
   <h4>GOOD</h4>
