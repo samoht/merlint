@@ -27,8 +27,19 @@ let rec catch_all_exception : T.computation T.general_pattern -> _ =
       | None -> catch_all_exception b)
   | _ -> None
 
+(* Each function that raises one of its arguments, with the position of that
+   argument among the positional ones. [discontinue k e] raises [e] where the
+   effect [k] continues was performed. *)
 let raisers =
-  [ "raise"; "raise_notrace"; "raise_with_backtrace"; "reraise_with_context" ]
+  [
+    ("raise", 0);
+    ("raise_notrace", 0);
+    ("raise_with_backtrace", 0);
+    ("reraise_with_context", 0);
+    ("discontinue", 1);
+    ("discontinue_with", 1);
+    ("discontinue_with_backtrace", 1);
+  ]
 
 let is_one_of ids (e : T.expression) =
   match e.exp_desc with
@@ -65,11 +76,13 @@ let reraises id (body : T.expression) =
                 (fun (c : T.computation T.case) ->
                   ids := value_binders c.c_lhs @ !ids)
                 cases
-          | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, args)
-            when List.mem (Ocaml_typing.Path.last path) raisers -> (
-              match Query.Expr.positional_args args with
-              | first :: _ when is_one_of !ids first -> found := true
-              | _ -> ())
+          | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, args) -> (
+              match List.assoc_opt (Ocaml_typing.Path.last path) raisers with
+              | None -> ()
+              | Some n -> (
+                  match List.nth_opt (Query.Expr.positional_args args) n with
+                  | Some raised when is_one_of !ids raised -> found := true
+                  | _ -> ()))
           | _ -> ());
           Tast_iterator.default_iterator.expr this e);
     }
