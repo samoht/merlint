@@ -1,6 +1,6 @@
 A run that could not look at part of the tree has to be able to say which part.
 The warning names a sample of ten, which keeps the message readable on a
-whole-repo run and told a lane nothing it could act on: recovering the rest of
+whole-repo run and told a worker nothing it could act on: recovering the rest of
 the set meant sweeping the packages by hand. The cap is a default, not a ceiling
 -- [-v] names every one, and [--json] carries both sets in full.
 

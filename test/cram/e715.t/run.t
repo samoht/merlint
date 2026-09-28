@@ -55,7 +55,7 @@ Build good fixture project:
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
 
-A landing that touches another directory of the project. A lane's _build is the
+A landing that touches another directory of the project. A worker's _build is the
 tree as it was before the rebase that brought the landing's base in, so an
 artefact under a package the landing never opened describes source that has
 moved on; and the lint a landing runs names its own files, which builds those

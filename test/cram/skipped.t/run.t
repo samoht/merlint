@@ -2,7 +2,7 @@ merlint has rules for .ml and .mli and for no other kind of file. Given a path
 of any other kind it reads nothing of it, and it used to say so by leaving a
 line out: no file count, a rule count drawn from the project rules alone, and
 "All checks passed" over a file nobody opened. Every brief in this repository
-carries "merlint on each file you touch, zero findings", and a lane that ran
+carries "merlint on each file you touch, zero findings", and a worker that ran
 merlint over a shell script and a .gitignore got that sentence and reported the
 gate as met. The gate was empty, and the only thing that said so was a line
 that was not there.
@@ -66,7 +66,7 @@ the run read nothing:
   [2]
 
 Beside a source it can read, the source is analysed and the path is still
-named. This is the case a refusal would have blocked: a lane linting the files
+named. This is the case a refusal would have blocked: a worker linting the files
 one change touched names the dune stanza next to them.
 
   $ merlint -r E425 t/lib/mylib.mli t/lib/dune
