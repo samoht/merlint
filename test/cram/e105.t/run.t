@@ -135,3 +135,8 @@ Test good arm that handles one exception by name and re-raises the rest:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+Test good effect handler that hands the exception it bound to the continuation:
+discontinue raises it where the effect was performed, so it propagates there:
+  $ merlint --build --json -r E105 forward_good.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[]}
