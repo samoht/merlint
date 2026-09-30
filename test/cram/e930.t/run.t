@@ -1,4 +1,4 @@
-Test bad example - pure I/O-free package depends on Unix:
+Test bad example - pure I/O-free package depends on Unix and on the ambient clocks:
 Build bad fixture project:
   $ (cd bad && dune build @check)
 
@@ -18,7 +18,7 @@ Build bad fixture project:
     org standardises on Eio: no package may depend on lwt, miou, or mirage
     runtimes. Pure I/O-free packages (codec.* / protocol without an eio tag) must
     additionally not depend on eio*, unix, or ambient clocks.
-    - bad/pkg/pkg.opam:1:0: bad/pkg/pkg.opam: I/O-free policy violated by depends: unix; bad/pkg/lib/dune libraries: unix
+    - bad/pkg/pkg.opam:1:0: bad/pkg/pkg.opam: I/O-free policy violated by depends: unix; bad/pkg/lib/dune libraries: unix; bad/pkg/lib/dune libraries: ptime.clock.os; bad/pkg/lib/dune libraries: mtime.clock
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)

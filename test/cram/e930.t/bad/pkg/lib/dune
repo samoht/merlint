@@ -1,4 +1,4 @@
 (library
  (name pkg)
  (public_name pkg)
- (libraries unix))
+ (libraries unix ptime.clock.os mtime.clock))
