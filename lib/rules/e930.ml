@@ -11,20 +11,22 @@ let lwt_miou_mirage = [ "lwt"; "miou"; "mirage"; "mirage-clock"; "mirage-time" ]
 let eio_family =
   [ "eio"; "eio_main"; "eio_posix"; "eio_linux"; "eio_windows"; "bytesrw.eio" ]
 
-let unix_family = [ "unix"; "threads.posix"; "bytesrw.unix"; "ptime-clock.os" ]
+let unix_family = [ "unix"; "threads.posix"; "bytesrw.unix" ]
+
+(* The ambient clocks: [Ptime_clock] and [Mtime_clock], with their [.os]
+   sublibraries. *)
+let clock_family = [ "ptime.clock"; "mtime.clock" ]
 
 let banned_for = function
   | Non_codec -> lwt_miou_mirage
   | Eio_codec -> lwt_miou_mirage
-  | Pure_codec -> lwt_miou_mirage @ eio_family @ unix_family
+  | Pure_codec -> lwt_miou_mirage @ eio_family @ unix_family @ clock_family
 
+(* [name] is banned when it is a banned library or one of its sublibraries. *)
 let lib_matches ~banned name =
-  let top =
-    match String.index_opt name '.' with
-    | Some i -> String.sub name 0 i
-    | None -> name
-  in
-  List.exists (fun b -> b = name || b = top) banned
+  List.exists
+    (fun b -> b = name || String.starts_with ~prefix:(b ^ ".") name)
+    banned
 
 let kind_of_tags tags =
   if not (Opam_tags.has_io_free tags) then Non_codec
