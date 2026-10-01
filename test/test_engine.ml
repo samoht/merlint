@@ -204,9 +204,73 @@ let test_names_an_unclaimed_file_given_explicitly () =
         "a named file a stanza does claim leaves the set empty" []
         (relative (run_on ~analyze_set:[ claimed ] root)))
 
+(* A disabled nested driver shares its basename with the compiled parent.
+   Visiting it first must not make the parent's valid artefact unusable in
+   the same run, including when another package has its own test.ml. *)
+let multi_root_project root =
+  write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
+  write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+  List.iter
+    (fun package ->
+      write
+        (Filename.concat root (package ^ "/dune-project"))
+        (Fmt.str "(lang dune 3.21)\n(name %s)\n" package);
+      write
+        (Filename.concat root (package ^ "/test/dune"))
+        "(test (name test))\n";
+      write (Filename.concat root (package ^ "/test/test.ml")) "let () = ()\n")
+    [ "alpha"; "beta" ];
+  write
+    (Filename.concat root "beta/test/disabled/dune")
+    "(test (name test) (enabled_if false))\n";
+  write (Filename.concat root "beta/test/disabled/test.ml") "let () = ()\n";
+  Eio_main.run @@ fun env ->
+  List.iter
+    (fun package ->
+      let artefact =
+        "_build/default/" ^ package
+        ^ "/test/.test.eobjs/byte/dune__exe__Test.cmo"
+      in
+      mkdir_p (Filename.dirname (Filename.concat root artefact));
+      Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. @@ fun () ->
+      Eio.Process.run
+        (Eio.Stdenv.process_mgr env)
+        ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+        [
+          "ocamlc";
+          "-bin-annot";
+          "-c";
+          "-o";
+          artefact;
+          package ^ "/test/test.ml";
+        ])
+    [ "alpha"; "beta" ]
+
+let test_multi_root_same_named_drivers () =
+  with_temp_dir (fun root ->
+      multi_root_project root;
+      let files =
+        [
+          "beta/test/disabled/test.ml";
+          "alpha/test/test.ml";
+          "beta/test/test.ml";
+        ]
+        |> List.map (fun file -> Fpath.v (Filename.concat root file))
+      in
+      let result = run_on ~spec:"E100" ~analyze_set:files root in
+      Alcotest.(check int)
+        "all three sources visited" 3 result.Engine.files_analyzed;
+      Alcotest.(check (list string))
+        "both compiled drivers checked" [] result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "no check failed" 0
+        (List.length result.Engine.failed))
+
 let suite =
   ( "engine",
     [
+      Alcotest.test_case "multi-root same-named drivers" `Quick
+        test_multi_root_same_named_drivers;
       Alcotest.test_case "run with empty filter" `Quick test_run_empty_filter;
       Alcotest.test_case "analyses a package-less private executable" `Quick
         test_analyses_package_less_private_executable;
