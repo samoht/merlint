@@ -1,0 +1,4 @@
+(library
+ (name private_consumer)
+ (public_name pkg.private)
+ (libraries spy))

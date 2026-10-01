@@ -17,7 +17,9 @@ Build bad fixture project:
 
 Test good example - both libraries are imported by the consumer, and the
 umbrella library (re_export ...)s them to its dependents without importing
-them itself:
+them itself. A separate consumer imports [Spy__.Wire] through its internal
+alias without using the public [Spy] entry unit; the dependency is needed
+for that compiling import as well:
 Build good fixture project:
   $ (cd good && dune build @check)
 
@@ -25,7 +27,7 @@ Build good fixture project:
   Dune root: $TESTCASE_ROOT/good/
   Running merlint analysis...
   
-  Analyzing 5 files
+  Analyzing 6 files
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
