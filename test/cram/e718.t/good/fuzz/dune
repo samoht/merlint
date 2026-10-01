@@ -6,4 +6,4 @@
 (rule
  (alias fuzz)
  (action
-  (run %{exe:fuzz.exe} --gen-corpus corpus)))
+  (setenv FIXTURE value (run %{exe:fuzz.exe} --gen-corpus corpus))))

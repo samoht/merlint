@@ -17,6 +17,7 @@
   fuzz_parser.exe
   gen_corpus.exe)
  (action
-  (progn
+  (setenv FIXTURE value
+   (progn
    (run %{exe:fuzz_parser.exe} --gen-corpus corpus)
-   (run afl-fuzz -V 60 -i corpus -o _fuzz -- %{exe:fuzz_parser.exe} @@))))
+   (run afl-fuzz -V 60 -i corpus -o _fuzz -- %{exe:fuzz_parser.exe} @@)))))
