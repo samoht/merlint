@@ -596,8 +596,8 @@ let file_is_vendored index file =
 let drop_vendored_files index files =
   List.filter (fun f -> not (file_is_vendored index f)) files
 
-let analysis_files ?analyze_set ?analyze_roots ?(include_vendored = false) index
-    =
+let analysis_files ~project_root ?analyze_set ?analyze_roots
+    ?(include_vendored = false) index =
   let raw =
     match (analyze_set, analyze_roots) with
     | Some files, None -> files
@@ -607,6 +607,37 @@ let analysis_files ?analyze_set ?analyze_roots ?(include_vendored = false) index
         |> List.rev_append files
         |> List.sort_uniq Fpath.compare
   in
+  let catalogued =
+    match (analyze_set, analyze_roots) with
+    | Some _, None -> []
+    | (None | Some _), roots ->
+        let owners =
+          List.rev_append
+            (Project_index.generated_source_files ~include_vendored index)
+            (Project_index.source_files ~include_vendored index)
+          |> List.sort_uniq Fpath.compare
+        in
+        owners
+        |> List.filter (fun owner ->
+            match roots with
+            | None -> true
+            | Some roots ->
+                let dir = Fpath.parent owner in
+                List.exists
+                  (fun root ->
+                    Fpath.is_prefix root dir || Fpath.is_prefix dir root)
+                  roots)
+        |> List.concat_map (fun owner ->
+            Merlin.Cmt.catalogue_sources ~root_dir:project_root
+              (Fpath.to_string owner))
+        |> List.map Fpath.v
+        |> List.filter (fun file ->
+            match roots with
+            | None -> true
+            | Some roots ->
+                List.exists (fun root -> Fpath.is_prefix root file) roots)
+  in
+  let raw = List.rev_append catalogued raw |> List.sort_uniq Fpath.compare in
   if include_vendored then raw else drop_vendored_files index raw
 
 (* CLI [--exclude PATTERN] drops files matching any glob from the analysis,
@@ -649,7 +680,10 @@ let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
         List.filter
           (fun file ->
             not
-              (Project_index.mem_source_file ~include_vendored:true index file))
+              (Project_index.mem_source_file ~include_vendored:true index file
+              || Option.is_some
+                   (Merlin.Cmt.catalogue_config_file ~root_dir:project_root
+                      (Fpath.to_string file))))
           files
   in
   let walked =
@@ -660,6 +694,10 @@ let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
   in
   List.rev_append named walked
   |> List.sort_uniq Fpath.compare
+  |> List.filter (fun file ->
+      Option.is_none
+        (Merlin.Cmt.catalogue_config_file ~root_dir:project_root
+           (Fpath.to_string file)))
   |> drop_excluded_files ~project_root ~exclude
   |> List.map Fpath.to_string
 
@@ -731,8 +769,8 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
     match whole_index with None -> idx | Some f -> lazy (f ())
   in
   let analyze_set =
-    analysis_files ?analyze_set:requested_set ?analyze_roots ~include_vendored
-      idx_value
+    analysis_files ~project_root ?analyze_set:requested_set ?analyze_roots
+      ~include_vendored idx_value
     |> drop_excluded_files ~project_root ~exclude
   in
   let file_view = file_view ?profiling ~load_file ~index:idx_value ~backend in
