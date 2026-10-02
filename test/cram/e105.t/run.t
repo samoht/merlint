@@ -143,32 +143,32 @@ discontinue raises it where the effect was performed, so it propagates there:
 
 Every reachable broad path must propagate the caught exception; one branch
 or a delayed closure does not establish this.
-  $ merlint --build --json -r E105 bad_partial_reraise.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"bad_partial_reraise.ml","start":{"line":5,"column":4},"end":{"line":5,"column":7}}}],"excluded":[]}
+  $ merlint --build --json -r E105 partial_reraise_bad.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"partial_reraise_bad.ml","start":{"line":5,"column":4},"end":{"line":5,"column":7}}}],"excluded":[]}
   [1]
-  $ merlint --build --json -r E105 bad_delayed_reraise.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"bad_delayed_reraise.ml","start":{"line":3,"column":4},"end":{"line":3,"column":7}}}],"excluded":[]}
+  $ merlint --build --json -r E105 delayed_reraise_bad.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"delayed_reraise_bad.ml","start":{"line":3,"column":4},"end":{"line":3,"column":7}}}],"excluded":[]}
   [1]
-  $ merlint --build --json -r E105 bad_rebound_exception.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"bad_rebound_exception.ml","start":{"line":3,"column":4},"end":{"line":3,"column":8}}}],"excluded":[]}
+  $ merlint --build --json -r E105 rebound_exception_bad.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"rebound_exception_bad.ml","start":{"line":3,"column":4},"end":{"line":3,"column":8}}}],"excluded":[]}
   [1]
-  $ merlint --build --json -r E105 bad_shadowed_raiser.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"bad_shadowed_raiser.ml","start":{"line":3,"column":30},"end":{"line":3,"column":33}}}],"excluded":[]}
+  $ merlint --build --json -r E105 shadowed_raiser_bad.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"shadowed_raiser_bad.ml","start":{"line":3,"column":30},"end":{"line":3,"column":33}}}],"excluded":[]}
   [1]
-  $ merlint --build --json -r E105 good_complete_reraise.ml
+  $ merlint --build --json -r E105 complete_reraise_good.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[]}
-  $ merlint --build --json -r E105 good_alias_reraise.ml
+  $ merlint --build --json -r E105 alias_reraise_good.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[]}
-  $ merlint --build --json -r E105 good_cleanup_reraise.ml
+  $ merlint --build --json -r E105 cleanup_reraise_good.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[]}
-  $ merlint --build --json -r E105 good_context_reraise.ml
+  $ merlint --build --json -r E105 context_reraise_good.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[]}
 
 A partially applied helper creates a closure, and a local module may shadow
 the standard module. Neither executes the standard rethrow operation:
-  $ merlint --build --json -r E105 bad_partial_helper.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"bad_partial_helper.ml","start":{"line":3,"column":4},"end":{"line":3,"column":7}}}],"excluded":[]}
+  $ merlint --build --json -r E105 partial_helper_bad.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"partial_helper_bad.ml","start":{"line":3,"column":4},"end":{"line":3,"column":7}}}],"excluded":[]}
   [1]
-  $ merlint --build --json -r E105 bad_shadowed_module.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"bad_shadowed_module.ml","start":{"line":5,"column":30},"end":{"line":5,"column":33}}}],"excluded":[]}
+  $ merlint --build --json -r E105 shadowed_module_bad.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"shadowed_module_bad.ml","start":{"line":5,"column":30},"end":{"line":5,"column":33}}}],"excluded":[]}
   [1]

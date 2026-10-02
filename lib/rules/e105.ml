@@ -31,20 +31,26 @@ let rec catch_all_exception : T.computation T.general_pattern -> _ =
    effect [k] continues was performed. *)
 let raisers =
   [
-    ("Stdlib.raise", 0);
-    ("Stdlib.raise_notrace", 0);
-    ("Printexc.raise_with_backtrace", 0);
-    ("Stdlib.Printexc.raise_with_backtrace", 0);
-    ("Eio.Exn.reraise_with_context", 0);
-    ("Effect.Deep.discontinue", 1);
-    ("Stdlib.Effect.Deep.discontinue", 1);
-    ("Effect.Deep.discontinue_with_backtrace", 1);
-    ("Stdlib.Effect.Deep.discontinue_with_backtrace", 1);
-    ("Effect.Shallow.discontinue_with", 1);
-    ("Stdlib.Effect.Shallow.discontinue_with", 1);
-    ("Effect.Shallow.discontinue_with_backtrace", 1);
-    ("Stdlib.Effect.Shallow.discontinue_with_backtrace", 1);
+    ("raise", (0, 1));
+    ("raise_notrace", (0, 1));
+    ("Printexc.raise_with_backtrace", (0, 2));
+    ("Eio.Exn.reraise_with_context", (0, 3));
+    ("Effect.Deep.discontinue", (1, 2));
+    ("Effect.Deep.discontinue_with_backtrace", (1, 3));
+    ("Effect.Shallow.discontinue_with", (1, 3));
+    ("Effect.Shallow.discontinue_with_backtrace", (1, 4));
   ]
+
+let raiser path =
+  if not (Ident.persistent (Ocaml_typing.Path.head path)) then None
+  else
+    let name = Ocaml_typing.Path.name path in
+    let name =
+      match Astring.String.cut ~sep:"Stdlib." name with
+      | Some ("", rest) -> rest
+      | _ -> name
+    in
+    List.assoc_opt name raisers
 
 let is_one_of ids (e : T.expression) =
   match e.exp_desc with
@@ -75,10 +81,13 @@ let aliases ids bindings =
   @ ids
 
 let raised_argument ids path args =
-  match List.assoc_opt (Ocaml_typing.Path.name path) raisers with
+  match raiser path with
   | None -> false
-  | Some n -> (
-      match List.nth_opt (Query.Expr.positional_args args) n with
+  | Some (n, arity) -> (
+      let positional = Query.Expr.positional_args args in
+      List.length positional >= arity
+      &&
+      match List.nth_opt positional n with
       | Some raised -> is_one_of ids raised
       | None -> false)
 
