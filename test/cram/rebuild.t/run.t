@@ -34,7 +34,7 @@ reported:
 
   $ merlint -r E205 t/lib/mylib.ml
   Dune root: $TESTCASE_ROOT/t
-  ! 1 file has no typedtree: no build artefact describes it and the build system names no stanza that compiles it, so nothing says what to type it against and the rules that read a typedtree were skipped.
+  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/t/lib/mylib.ml
   Building the file above, then analysing it again.
   Running merlint analysis...
@@ -107,6 +107,16 @@ belong to the same repair:
   $ merlint -v -r E205 t/app/helper.ml 2>&1 | grep '^Running: '
   Running: dune build --root '$TESTCASE_ROOT/t/' '@_build/default/app/check' '_build/default/app/runner.exe'
 
+A build tree can lose an artefact its stanza still names. Built once, then
+stripped of the executable's typedtrees, the helper has a stanza and no
+artefact, and the warning says that rather than that no stanza compiles it:
+
+  $ dune build --root t ./app/runner.exe 2>/dev/null
+  $ rm -rf t/_build/default/app/.runner.eobjs/byte
+  $ merlint -r E205 t/app/helper.ml 2>&1 | sed -n '2,3p'
+  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! $TESTCASE_ROOT/t/app/helper.ml
+
 Merlint reads typedtrees from Dune's default context, so repairing one must not
 build every other context in the workspace. A release-only check action makes
 that otherwise invisible extra work observable:
@@ -155,7 +165,7 @@ neither reported nor called clean.
 
   $ merlint -r E105 u/lib/ulib.ml
   Dune root: $TESTCASE_ROOT/u
-  ! 1 file has no typedtree: no build artefact describes it and the build system names no stanza that compiles it, so nothing says what to type it against and the rules that read a typedtree were skipped.
+  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/u/lib/ulib.ml
   Building the file above, then analysing it again.
   merlint: the project does not build: Command failed with exit code 1: Entering directory 'u'
