@@ -183,3 +183,5 @@ argument also returns a delayed function instead of propagating:
   $ merlint --build --json -r E105 partial_context_bad.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"partial_context_bad.ml","start":{"line":3,"column":4},"end":{"line":3,"column":7}}}],"excluded":[]}
   [1]
+  $ merlint --build --json -r E105 context_format_good.ml
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[]}

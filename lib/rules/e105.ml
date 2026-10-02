@@ -31,17 +31,17 @@ let rec catch_all_exception : T.computation T.general_pattern -> _ =
    effect [k] continues was performed. *)
 let raisers =
   [
-    ("raise", (0, 1));
-    ("raise_notrace", (0, 1));
-    ("Printexc.raise_with_backtrace", (0, 2));
-    ("Eio.Exn.reraise_with_context", (0, 3));
-    ("Effect.Deep.discontinue", (1, 2));
-    ("Effect.Deep.discontinue_with_backtrace", (1, 3));
-    ("Effect.Shallow.discontinue_with", (1, 3));
-    ("Effect.Shallow.discontinue_with_backtrace", (1, 4));
+    ("raise", (0, 1, None));
+    ("raise_notrace", (0, 1, None));
+    ("Printexc.raise_with_backtrace", (0, 2, None));
+    ("Eio.Exn.reraise_with_context", (0, 3, Some 2));
+    ("Effect.Deep.discontinue", (1, 2, None));
+    ("Effect.Deep.discontinue_with_backtrace", (1, 3, None));
+    ("Effect.Shallow.discontinue_with", (1, 3, None));
+    ("Effect.Shallow.discontinue_with_backtrace", (1, 4, None));
   ]
 
-let raiser path =
+let resolved_name path =
   if not (Ident.persistent (Ocaml_typing.Path.head path)) then None
   else
     let name = Ocaml_typing.Path.name path in
@@ -50,7 +50,10 @@ let raiser path =
       | Some ("", rest) -> rest
       | _ -> name
     in
-    List.assoc_opt name raisers
+    Some name
+
+let raiser path =
+  Option.bind (resolved_name path) (fun name -> List.assoc_opt name raisers)
 
 let is_one_of ids (e : T.expression) =
   match e.exp_desc with
@@ -80,12 +83,40 @@ let aliases ids bindings =
     bindings
   @ ids
 
-let raised_argument ids path args =
+(* A format6's final parameter is the return type after all format arguments.
+   The application's result must be that type node, even when that result is
+   itself a function type. Merely checking the result's shape is insufficient. *)
+let format_result (format : T.expression) =
+  match Ocaml_typing.Types.get_desc format.exp_type with
+  | Tconstr (path, parameters, _) -> (
+      match (resolved_name path, parameters) with
+      | Some "format4", [ _; _; _; result ] -> Some result
+      | ( Some ("format6" | "CamlinternalFormatBasics.format6"),
+          [ _; _; _; _; _; result ] ) ->
+          Some result
+      | _ -> None)
+  | _ -> None
+
+let format_applied (body : T.expression) positional index =
+  match List.nth_opt positional index with
+  | None -> false
+  | Some format -> (
+      match format_result format with
+      | Some result ->
+          Int.equal
+            (Ocaml_typing.Types.get_id result)
+            (Ocaml_typing.Types.get_id body.exp_type)
+      | None -> false)
+
+let raised_argument ids path args body =
   match raiser path with
   | None -> false
-  | Some (n, arity) -> (
+  | Some (n, arity, format) -> (
       let positional = Query.Expr.positional_args args in
       List.length positional >= arity
+      && (match format with
+        | None -> true
+        | Some index -> format_applied body positional index)
       &&
       match List.nth_opt positional n with
       | Some raised -> is_one_of ids raised
@@ -96,7 +127,7 @@ let raised_argument ids path args =
 let rec reraises ids (body : T.expression) =
   match body.exp_desc with
   | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, args) ->
-      raised_argument ids path args
+      raised_argument ids path args body
   | Texp_sequence (first, last) -> reraises ids first || reraises ids last
   | Texp_let (Nonrecursive, bindings, last) ->
       List.exists (fun (b : T.value_binding) -> reraises ids b.vb_expr) bindings
