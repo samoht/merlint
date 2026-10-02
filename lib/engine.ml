@@ -94,10 +94,10 @@ let path_mem paths =
 
 (* A file whose artefact no longer describes it is typechecked instead, so the
    only files a run cannot look at are the ones nothing could say what to type
-   against. Missing: no stanza compiles the file, which one [dune build] fixes,
-   and the only case that warrants the "run dune build" warning. Unavailable: no
-   artefact is expected -- a gated stanza the host does not build, or an mdx
-   prelude. The question is asked of [analyzed] alone. *)
+   against. Missing: a stanza compiles the file and this build tree holds no
+   artefact for it, which a build of the stanza produces, and the only case that
+   warrants the warning. Unavailable: no artefact is expected -- a gated stanza
+   the host does not build, or an mdx prelude. The question is asked of [analyzed] alone. *)
 let warn_unresolved ~index ~analyzed ~unclaimed stats =
   let in_scope = path_mem analyzed in
   let is_unclaimed = path_mem unclaimed in
@@ -114,15 +114,15 @@ let warn_unresolved ~index ~analyzed ~unclaimed stats =
      let n = List.length missing in
      Log.warn (fun m ->
          m
-           "@[<v>%d file%s no typedtree: no build artefact describes %s and \
-            the build system names no stanza that compiles %s, so nothing says \
-            what to type %s against and the rules that read a typedtree were \
-            skipped.%a@]"
+           "@[<v>%d file%s no typedtree: a stanza compiles %s, but this build \
+            tree holds no artefact for %s, so the rules that read a typedtree \
+            were skipped. A build of the %s produces %s.%a@]"
            n
            (if n = 1 then " has" else "s have")
            (if n = 1 then "it" else "them")
            (if n = 1 then "it" else "them")
-           (if n = 1 then "it" else "them")
+           (if n = 1 then "stanza" else "stanzas")
+           (if n = 1 then "one" else "them")
            pp_sample missing));
   missing
 
