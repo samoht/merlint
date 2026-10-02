@@ -3,7 +3,6 @@ open Examples
 
 module T = Ocaml_typing.Typedtree
 module Ident = Ocaml_typing.Ident
-module Tast_iterator = Ocaml_typing.Tast_iterator
 
 (* [catch_all p] is [Some binder] when [p] matches every value: [_] binds
    nothing ([Some None]), a variable or an alias binds its identifier. *)
@@ -32,13 +31,19 @@ let rec catch_all_exception : T.computation T.general_pattern -> _ =
    effect [k] continues was performed. *)
 let raisers =
   [
-    ("raise", 0);
-    ("raise_notrace", 0);
-    ("raise_with_backtrace", 0);
-    ("reraise_with_context", 0);
-    ("discontinue", 1);
-    ("discontinue_with", 1);
-    ("discontinue_with_backtrace", 1);
+    ("Stdlib.raise", 0);
+    ("Stdlib.raise_notrace", 0);
+    ("Printexc.raise_with_backtrace", 0);
+    ("Stdlib.Printexc.raise_with_backtrace", 0);
+    ("Eio.Exn.reraise_with_context", 0);
+    ("Effect.Deep.discontinue", 1);
+    ("Stdlib.Effect.Deep.discontinue", 1);
+    ("Effect.Deep.discontinue_with_backtrace", 1);
+    ("Stdlib.Effect.Deep.discontinue_with_backtrace", 1);
+    ("Effect.Shallow.discontinue_with", 1);
+    ("Stdlib.Effect.Shallow.discontinue_with", 1);
+    ("Effect.Shallow.discontinue_with_backtrace", 1);
+    ("Stdlib.Effect.Shallow.discontinue_with_backtrace", 1);
   ]
 
 let is_one_of ids (e : T.expression) =
@@ -60,35 +65,57 @@ let rec value_binders : T.computation T.general_pattern -> _ =
   | Tpat_or (a, b, _) -> value_binders a @ value_binders b
   | _ -> []
 
-(* [reraises id body] holds when [body] raises the exception bound to [id],
-   directly or through a variable that a match on it binds. *)
-let reraises id (body : T.expression) =
-  let ids = ref [ id ] in
-  let found = ref false in
-  let iter =
-    {
-      Tast_iterator.default_iterator with
-      expr =
-        (fun this e ->
-          (match e.exp_desc with
-          | Texp_match (scrutinee, cases, _, _) when is_one_of !ids scrutinee ->
-              List.iter
-                (fun (c : T.computation T.case) ->
-                  ids := value_binders c.c_lhs @ !ids)
-                cases
-          | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, args) -> (
-              match List.assoc_opt (Ocaml_typing.Path.last path) raisers with
-              | None -> ()
-              | Some n -> (
-                  match List.nth_opt (Query.Expr.positional_args args) n with
-                  | Some raised when is_one_of !ids raised -> found := true
-                  | _ -> ()))
-          | _ -> ());
-          Tast_iterator.default_iterator.expr this e);
-    }
-  in
-  iter.expr iter body;
-  !found
+(* Aliases carry the exception only when their whole right-hand side names
+   it. Constructor payloads and rebound variables are different values. *)
+let aliases ids bindings =
+  List.concat_map
+    (fun (binding : T.value_binding) ->
+      if is_one_of ids binding.vb_expr then binders binding.vb_pat else [])
+    bindings
+  @ ids
+
+let raised_argument ids path args =
+  match List.assoc_opt (Ocaml_typing.Path.name path) raisers with
+  | None -> false
+  | Some n -> (
+      match List.nth_opt (Query.Expr.positional_args args) n with
+      | Some raised -> is_one_of ids raised
+      | None -> false)
+
+(* [reraises ids body] establishes propagation along every broad path that
+   can complete. Delayed function bodies are not paths through their creator. *)
+let rec reraises ids (body : T.expression) =
+  match body.exp_desc with
+  | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, args) ->
+      raised_argument ids path args
+  | Texp_sequence (first, last) -> reraises ids first || reraises ids last
+  | Texp_let (Nonrecursive, bindings, last) ->
+      List.exists (fun (b : T.value_binding) -> reraises ids b.vb_expr) bindings
+      || reraises (aliases ids bindings) last
+  | Texp_ifthenelse (condition, yes, Some no) ->
+      reraises ids condition || (reraises ids yes && reraises ids no)
+  | Texp_match (scrutinee, cases, [], Total) ->
+      reraises ids scrutinee
+      || reraising_cases ids ~same:(is_one_of ids scrutinee) cases
+  | Texp_open (_, last) -> reraises ids last
+  | _ -> false
+
+and reraising_cases ids ~same cases =
+  cases <> []
+  && List.for_all
+       (fun (case : T.computation T.case) ->
+         (* Matching the exception may handle explicitly named constructors;
+            every generic/default path must still propagate it. *)
+         let specific =
+           match case.c_lhs.pat_desc with
+           | Tpat_value p -> Option.is_none (catch_all (p :> T.pattern))
+           | _ -> false
+         in
+         (same && specific)
+         ||
+         let ids = if same then value_binders case.c_lhs @ ids else ids in
+         reraises ids case.c_rhs)
+       cases
 
 (* An unguarded arm that matches every exception and does not re-raise it. *)
 let swallows binder (case : _ T.case) =
@@ -97,7 +124,7 @@ let swallows binder (case : _ T.case) =
   match binder with
   | None -> false
   | Some None -> true
-  | Some (Some id) -> not (reraises id case.c_rhs)
+  | Some (Some id) -> not (reraises [ id ] case.c_rhs)
 
 type state = { filename : string; issues : unit Issue.t list ref }
 

@@ -1,5 +1,5 @@
 (library
  (name test_e105)
- (libraries fmt alcotest compiler-libs.common unix str re logs)
+ (libraries fmt alcotest compiler-libs.common unix str re logs eio)
 
  (flags :standard -warn-error -a))
