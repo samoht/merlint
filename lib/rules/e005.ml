@@ -12,9 +12,14 @@ let function_threshold config value =
   + (value.Function_metrics.match_cases * 2)
   + value.trailing_record_fields
 
-let metric_by_name ctx =
-  Context.values ctx
-  |> List.map (fun (value : Function_metrics.value) -> (value.name, value))
+(* The metrics of the binding of [name] on the line [loc] starts: a name alone
+   also matches a binding of a nested module. *)
+let metric_at metrics name (loc : Merlin.Location.t) =
+  List.find_opt
+    (fun (value : Function_metrics.value) ->
+      String.equal value.name name
+      && Int.equal value.loc.loc_start.pos_lnum loc.start.line)
+    metrics
 
 let issue_of_item ~config ~metrics item =
   let module Item = File_view.Item in
@@ -23,7 +28,7 @@ let issue_of_item ~config ~metrics item =
       let loc = File_view.Item.loc item in
       let name = File_view.Item.name item in
       let length = loc.end_.line - loc.start.line + 1 in
-      let value = List.assoc_opt name metrics in
+      let value = metric_at metrics name loc in
       if
         match value with
         | Some (v : Function_metrics.value) -> v.pure_data
@@ -55,7 +60,7 @@ let check (ctx : Context.file) =
   if File.is_test project_file then []
   else
     List.filter_map
-      (issue_of_item ~config ~metrics:(metric_by_name ctx))
+      (issue_of_item ~config ~metrics:(Context.values ctx))
       (File_view.typed_items (Context.view ctx))
 
 let pp ppf { name; length; threshold } =
