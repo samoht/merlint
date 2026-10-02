@@ -83,3 +83,10 @@
   (chdir
    ..
    (run %{bin:merlint} --rules all-E941 --exclude lib/examples.ml lib bin))))
+
+(rule
+ (alias generated_provenance)
+ (deps
+  (env_var MERLINT_NATIVE_RUN))
+ (action
+  (run %{exe:test.exe} test generated_provenance)))

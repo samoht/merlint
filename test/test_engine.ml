@@ -266,6 +266,67 @@ let test_multi_root_same_named_drivers () =
         "no check failed" 0
         (List.length result.Engine.failed))
 
+(* The compiled catalogue owns each source through its line directives. The
+   bad module and its clean sibling share one artefact, so analysing the whole
+   catalogue for either file cannot satisfy the source-specific verdict. *)
+let catalogue_project root =
+  write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+  write
+    (Filename.concat root "lib/dune")
+    "(data_only_dirs inputs)\n(library (name catalogue))\n";
+  let bad = "let run f = try f () with _ -> 0\n" in
+  let good = "let run f = f ()\n" in
+  let bad_source = "lib/inputs/first.ml" in
+  let good_source = "lib/inputs/second.ml" in
+  write (Filename.concat root bad_source) bad;
+  write (Filename.concat root good_source) good;
+  write
+    (Filename.concat root "lib/catalogue.ml")
+    (Fmt.str
+       "module First = struct\n\
+        # 1 %S\n\
+        %send\n\
+        module Second = struct\n\
+        # 1 %S\n\
+        %send\n"
+       "inputs/first.ml" bad "inputs/second.ml" good);
+  let target = "_build/default/lib/.catalogue.objs/byte/catalogue.cmo" in
+  mkdir_p (Filename.dirname (Filename.concat root target));
+  Eio_main.run (fun env ->
+      Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
+          Eio.Process.run
+            (Eio.Stdenv.process_mgr env)
+            ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+            [ "dune"; "build"; "--root"; root; "lib/catalogue.cma" ]));
+  (Filename.concat root bad_source, Filename.concat root good_source)
+
+let test_catalogue_sources_are_checked_at_their_own_path () =
+  with_temp_dir (fun root ->
+      let bad, good = catalogue_project root in
+      let run file = run_on ~spec:"E105" ~analyze_set:[ Fpath.v file ] root in
+      let bad_result = run bad in
+      Alcotest.(check (list string))
+        "compiled source is claimed" [] bad_result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "compiled source has a typedtree" [] bad_result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "its catch-all is reported" 1
+        (List.length bad_result.Engine.issues);
+      Alcotest.(check (list string))
+        "the finding names its authored source" [ bad ]
+        (List.filter_map
+           (fun issue ->
+             Option.map
+               (fun (loc : Merlin.Location.t) -> loc.file)
+               (Rule.Run.location issue))
+           bad_result.Engine.issues);
+      let good_result = run good in
+      Alcotest.(check (list string))
+        "sibling is claimed" [] good_result.Engine.unclaimed_files;
+      Alcotest.(check int)
+        "sibling does not inherit the bad module" 0
+        (List.length good_result.Engine.issues))
+
 let suite =
   ( "engine",
     [
@@ -280,4 +341,92 @@ let suite =
         test_records_a_check_that_raised;
       Alcotest.test_case "names an unclaimed file given explicitly" `Quick
         test_names_an_unclaimed_file_given_explicitly;
+    ] )
+
+let test_catalogue_directory_discovers_authored_sources () =
+  with_temp_dir (fun root ->
+      let _bad, _good = catalogue_project root in
+      let result = run_on ~spec:"E105" root in
+      Alcotest.(check int)
+        "owner and both authored modules visited" 3 result.Engine.files_analyzed;
+      Alcotest.(check (list string))
+        "all compiled inputs claimed" [] result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "all compiled inputs typed" [] result.Engine.unresolved_files)
+
+let test_catalogue_missing_artifact_stays_unclaimed () =
+  with_temp_dir (fun root ->
+      let bad, _good = catalogue_project root in
+      Sys.remove
+        (Filename.concat root
+           "_build/default/lib/.catalogue.objs/byte/catalogue.cmt");
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v bad ] root in
+      Alcotest.(check (list string))
+        "absent provenance is explicitly unclaimed" [ bad ]
+        result.Engine.unclaimed_files)
+
+let test_catalogue_stale_owner_stays_unclaimed () =
+  with_temp_dir (fun root ->
+      let bad, _good = catalogue_project root in
+      write (Filename.concat root "lib/catalogue.ml") "let replaced = 1\n";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v bad ] root in
+      Alcotest.(check (list string))
+        "stale provenance is explicitly unclaimed" [ bad ]
+        result.Engine.unclaimed_files)
+
+let test_catalogue_checks_current_authored_bytes () =
+  with_temp_dir (fun root ->
+      let bad, _good = catalogue_project root in
+      write bad "let run f = f ()\n";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v bad ] root in
+      Alcotest.(check (list string))
+        "current source checked" [] result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "old embedded catch-all is not the current source" 0
+        (List.length result.Engine.issues))
+
+let test_generated_catalogue_directory_discovers_inputs () =
+  with_temp_dir (fun root ->
+      let _bad, _good = catalogue_project root in
+      let text = read_file (Filename.concat root "lib/catalogue.ml") in
+      write (Filename.concat root "lib/catalogue.input") text;
+      Sys.remove (Filename.concat root "lib/catalogue.ml");
+      write
+        (Filename.concat root "lib/dune")
+        "(data_only_dirs inputs)\n\
+         (rule (target catalogue.ml) (action (copy catalogue.input \
+         catalogue.ml)))\n\
+         (library (name catalogue))\n";
+      let result = run_on ~spec:"E105" root in
+      Alcotest.(check int)
+        "both generated-unit inputs visited" 2 result.Engine.files_analyzed;
+      Alcotest.(check (list string))
+        "both generated-unit inputs checked" [] result.Engine.unresolved_files)
+
+let test_catalogue_removed_owner_stays_unclaimed () =
+  with_temp_dir (fun root ->
+      let bad, _good = catalogue_project root in
+      Sys.remove (Filename.concat root "lib/catalogue.ml");
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v bad ] root in
+      Alcotest.(check (list string))
+        "removed authored owner cannot become generated" [ bad ]
+        result.Engine.unclaimed_files)
+
+let provenance_suite =
+  ( "generated_provenance",
+    [
+      Alcotest.test_case "catalogue sources are checked at their own path"
+        `Quick test_catalogue_sources_are_checked_at_their_own_path;
+      Alcotest.test_case "directory discovers authored sources" `Quick
+        test_catalogue_directory_discovers_authored_sources;
+      Alcotest.test_case "missing artifact stays unclaimed" `Quick
+        test_catalogue_missing_artifact_stays_unclaimed;
+      Alcotest.test_case "stale owner stays unclaimed" `Quick
+        test_catalogue_stale_owner_stays_unclaimed;
+      Alcotest.test_case "checks current authored bytes" `Quick
+        test_catalogue_checks_current_authored_bytes;
+      Alcotest.test_case "generated catalogue directory discovers inputs" `Quick
+        test_generated_catalogue_directory_discovers_inputs;
+      Alcotest.test_case "removed owner stays unclaimed" `Quick
+        test_catalogue_removed_owner_stays_unclaimed;
     ] )

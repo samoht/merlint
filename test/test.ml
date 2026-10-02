@@ -26,6 +26,7 @@ let () =
       Test_location.suite;
       Test_report.suite;
       Test_engine.suite;
+      Test_engine.provenance_suite;
       Test_naming.suite;
       Test_filter.suite;
       Test_docs.suite;
