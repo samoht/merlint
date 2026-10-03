@@ -21,4 +21,4 @@
  (deps
   (env_var MERLINT_NATIVE_RUN))
  (action
-  (run %{exe:test.exe} test dependency_collector)))
+  (run %{exe:test.exe} test project_index)))

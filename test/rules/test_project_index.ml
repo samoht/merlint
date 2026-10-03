@@ -61,7 +61,7 @@ let check ?(test_tool = true) ~allow_empty ~artifact ~other_empty ~metadata
     (findings Merlint.E943.rule)
 
 let suite =
-  ( "dependency_collector",
+  ( "project_index",
     [
       Alcotest.test_case "declared collector keeps private test tools" `Quick
         (check ~allow_empty:true ~artifact:"" ~other_empty:false ~metadata:0
