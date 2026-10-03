@@ -62,7 +62,13 @@ let is_container path =
   path_matches path ~names:container_names ~modules:container_modules
 
 let is_custom_compare path =
-  path_matches path ~names:[] ~modules:custom_compare_modules
+  match path with
+  | Path.Pdot (Path.Pident id, "file_descr")
+    when Ocaml_typing.Ident.persistent id ->
+      (* OCaml 5.4.1 otherlibs/unix/unix_unix.ml uses integers;
+         unixsupport_win32.c registers handle_compare and handle_hash. *)
+      List.mem (Ocaml_typing.Ident.name id) [ "Unix"; "UnixLabels" ]
+  | _ -> path_matches path ~names:[] ~modules:custom_compare_modules
 
 (* Stdlib operators that compare or hash by walking the runtime
    representation, keyed by their resolved path. *)
@@ -173,7 +179,7 @@ let replacement = function
   | _ -> "compare"
 
 (* Name the function to use, e.g. [Z.equal] for a [Z.t] operand. *)
-let advice op (operand : T.expression) =
+let advice ~root ~locals op (operand : T.expression) =
   match Types.get_desc operand.exp_type with
   | Types.Tarrow _ ->
       "comparing a function value raises Invalid_argument at runtime"
@@ -184,7 +190,9 @@ let advice op (operand : T.expression) =
           let m = String.concat "." (List.rev module_rev) in
           let fn = replacement op in
           let fn = if type_name = "t" then fn else fn ^ "_" ^ type_name in
-          Fmt.str "use %s.%s instead" m fn
+          if Type_kind.has_value ~root ~locals ~path:(m ^ "." ^ fn) () then
+            Fmt.str "use %s.%s instead" m fn
+          else Fmt.str "ask %s to expose a type-specific %s" m (replacement op)
       | _ -> "use the type's own equal, compare or hash instead")
   | _ -> "use the type's own equal, compare or hash instead"
 
@@ -222,7 +230,11 @@ let visit_expr state (expr : T.expression) =
               state.issues :=
                 Issue.v
                   ~loc:(Loc.of_typed ~filename:state.filename expr.exp_loc)
-                  { op; advice = advice op operand }
+                  {
+                    op;
+                    advice =
+                      advice ~root:state.root ~locals:state.locals op operand;
+                  }
                 :: !(state.issues)
           | _ -> ())
       | None -> ())

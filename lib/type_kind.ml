@@ -214,149 +214,57 @@ let library_of ?enclosing path =
      library only the [enclosing] context knows - or a library of its own. *)
   | _ -> ( match enclosing with Some l -> l | None -> m)
 
-(* Resolve a fully qualified type to its declaration kind by reading the
-   declaring module's interface. [module_path] is the chain of modules from the
-   library wrapper down to the type; [mods] are submodules still to navigate;
-   [name] is the type. Try the longest [lib__M1__...__Mk] .cmti that exists and
-   navigate the rest. A module alias is followed, bounded by [fuel]. *)
-let rec resolve_module ~fuel ~locals index module_path mods name =
-  if fuel <= 0 then Unknown
+(* Navigate the typechecker's signatures for both types and values. The leaf
+   lookup owns the namespace; aliases, includes and wrapped units share one
+   traversal and never load compiler environment state. *)
+let rec resolve_module ~lookup ~fuel ~locals index module_path mods name =
+  if fuel <= 0 then None
   else
     match module_path with
-    | [] -> Unknown
+    | [] -> None
     | first :: rest -> (
-        (* A module this unit binds itself: read the module type the
-           typechecker recorded for it rather than looking for an interface
-           that cannot exist. Falls through to the index when that walk stops
-           short, so a local alias to a real compilation unit still resolves. *)
         match local_module locals first with
-        | Some mty -> (
-            match
-              resolve_in_tmty ~fuel:(fuel - 1) ~locals index mty (rest @ mods)
-                name
-            with
-            | Unknown ->
-                resolve_in_index ~fuel ~locals index first rest mods name
-            | k -> k)
-        | None -> resolve_in_index ~fuel ~locals index first rest mods name)
+        | Some mty ->
+            resolve_in_tmty ~lookup ~fuel:(fuel - 1) ~locals index mty
+              (rest @ mods) name
+        | None ->
+            resolve_in_index ~lookup ~fuel ~locals index first rest mods name)
 
-and resolve_in_index ~fuel ~locals index first rest mods name =
+and resolve_in_index ~lookup ~fuel ~locals index first rest mods name =
   let lib = mangle_lib first in
-  let nav = rest @ mods in
   let rec try_depth taken remaining =
     let mangled =
       collapse_underscores (String.concat "__" (lib :: List.rev taken))
     in
     let here =
       match Hashtbl.find_opt index mangled with
-      | Some cmti -> read_cmti ~fuel ~locals index cmti remaining name
-      | None -> Unknown
+      | Some cmti -> read_cmti ~lookup ~fuel ~locals index cmti remaining name
+      | None -> None
     in
     match (here, remaining) with
-    | Unknown, m :: more -> try_depth (m :: taken) more
-    | k, _ -> k
+    | None, m :: more -> try_depth (m :: taken) more
+    | found, _ -> found
   in
-  try_depth [] nav
+  try_depth [] (rest @ mods)
 
-and read_cmti ~fuel ~locals index cmti mods name =
+and read_cmti ~lookup ~fuel ~locals index cmti mods name =
   match Cmt.read_cmt cmti with
   | exception
       ( Sys_error _ | End_of_file | Failure _
       | Ocaml_typing.Magic_numbers.Cmi.Error _ | Cmt.Error _ ) ->
-      Unknown
+      None
   | cmt -> (
       match cmt.Cmt.cmt_annots with
-      | Cmt.Interface sg -> resolve_in_sig ~fuel ~locals index sg mods name
+      | Cmt.Interface sg ->
+          resolve_in_tsig ~lookup ~fuel ~locals index sg.T.sig_type mods name
       | Cmt.Implementation str ->
-          resolve_in_str ~fuel ~locals index str mods name
-      | _ -> Unknown)
+          resolve_in_tsig ~lookup ~fuel ~locals index str.T.str_type mods name
+      | _ -> None)
 
-(* Same as [resolve_in_sig], but over a [.cmt] implementation's structure, for
-   modules that ship no [.mli] (their inferred interface is the structure). An
-   [include M] brings M's items into this module ([Tstr_include]); search its
-   expanded signature so a type re-exported that way still resolves. *)
-and resolve_in_str ~fuel ~locals index (str : T.structure) mods name =
-  let from_item (item : T.structure_item) =
-    match (item.str_desc, mods) with
-    | T.Tstr_type (_, decls), [] ->
-        List.find_map
-          (fun (d : T.type_declaration) ->
-            if String.equal d.typ_name.txt name then
-              Some (classify_decl d.typ_type)
-            else None)
-          decls
-    | T.Tstr_module mb, m :: rest
-      when match mb.mb_name.txt with
-           | Some n -> String.equal n m
-           | None -> false ->
-        Some (resolve_in_mod ~fuel ~locals index mb.mb_expr rest name)
-    | T.Tstr_include incl, _ -> (
-        match resolve_in_tsig ~fuel ~locals index incl.incl_type mods name with
-        | Unknown -> None
-        | k -> Some k)
-    | _ -> None
-  in
-  Option.value ~default:Unknown (List.find_map from_item str.str_items)
-
-and resolve_in_mod ~fuel ~locals index (me : T.module_expr) mods name =
-  match me.mod_desc with
-  | T.Tmod_structure str -> resolve_in_str ~fuel ~locals index str mods name
-  | T.Tmod_constraint (me, _, _, _) ->
-      resolve_in_mod ~fuel ~locals index me mods name
-  | T.Tmod_ident (p, _) ->
-      resolve_module ~fuel:(fuel - 1) ~locals index (path_parts p) mods name
-  | _ -> Unknown
-
-(* Walk into nested submodules [mods] then read the named type's declaration. An
-   [include module type of M] appears as a single [Tsig_include] whose
-   [incl_type] holds the expanded signature; search it so a type or submodule
-   surfaced that way still resolves. *)
-and resolve_in_sig ~fuel ~locals index (sg : T.signature) mods name =
-  let from_item (item : T.signature_item) =
-    match (item.sig_desc, mods) with
-    | T.Tsig_type (_, decls), [] ->
-        List.find_map
-          (fun (d : T.type_declaration) ->
-            if String.equal d.typ_name.txt name then
-              Some (classify_decl d.typ_type)
-            else None)
-          decls
-    | T.Tsig_module md, m :: rest
-      when match md.md_name.txt with
-           | Some n -> String.equal n m
-           | None -> false ->
-        Some (resolve_in_mty ~fuel ~locals index md.md_type rest name)
-    | T.Tsig_include incl, _ -> (
-        match resolve_in_tsig ~fuel ~locals index incl.incl_type mods name with
-        | Unknown -> None
-        | k -> Some k)
-    | _ -> None
-  in
-  Option.value ~default:Unknown (List.find_map from_item sg.sig_items)
-
-and resolve_in_mty ~fuel ~locals index (mty : T.module_type) mods name =
-  match mty.mty_desc with
-  | T.Tmty_signature sg -> resolve_in_sig ~fuel ~locals index sg mods name
-  (* [module M = N]: M is the module at path N, so resolve N afresh and navigate
-     the rest of the chain inside it. *)
-  | T.Tmty_alias (p, _) ->
-      resolve_module ~fuel:(fuel - 1) ~locals index (path_parts p) mods name
-  | _ -> Unknown
-
-(* The expanded signature carried by an include is a [Types.signature], not a
-   Typedtree one, so it needs its own walk: navigate the remaining submodules
-   then read the named type's declaration the same way. *)
-and resolve_in_tsig ~fuel ~locals index (sg : Types.signature) mods name =
+and resolve_in_tsig ~lookup ~fuel ~locals index (sg : Types.signature) mods name
+    =
   match mods with
-  | [] ->
-      List.find_map
-        (function
-          | Types.Sig_type (id, td, _, _) when String.equal (Ident.name id) name
-            ->
-              Some (classify_decl td)
-          | _ -> None)
-        sg
-      |> Option.value ~default:Unknown
+  | [] -> lookup sg name
   | m :: rest -> (
       match
         List.find_map
@@ -367,29 +275,56 @@ and resolve_in_tsig ~fuel ~locals index (sg : Types.signature) mods name =
             | _ -> None)
           sg
       with
-      | Some mty -> resolve_in_tmty ~fuel ~locals index mty rest name
-      | None -> Unknown)
+      | Some mty -> resolve_in_tmty ~lookup ~fuel ~locals index mty rest name
+      | None -> None)
 
-and resolve_in_tmty ~fuel ~locals index (mty : Types.module_type) mods name =
-  match mty with
-  | Types.Mty_signature sg -> resolve_in_tsig ~fuel ~locals index sg mods name
-  | Types.Mty_alias p ->
-      resolve_module ~fuel:(fuel - 1) ~locals index (path_parts p) mods name
-  (* [module M : S = ...] records the named signature, so read what S declares.
-     Only a module type declared in this unit is reachable this way; one named
-     from another unit stays unresolved. *)
-  | Types.Mty_ident p -> (
-      match local_module_type locals (Ocaml_typing.Path.name p) with
-      | Some mty -> resolve_in_tmty ~fuel:(fuel - 1) ~locals index mty mods name
-      | None -> Unknown)
-  | _ -> Unknown
+and resolve_in_tmty ~lookup ~fuel ~locals index (mty : Types.module_type) mods
+    name =
+  if fuel <= 0 then None
+  else
+    match mty with
+    | Types.Mty_signature sg ->
+        resolve_in_tsig ~lookup ~fuel ~locals index sg mods name
+    | Types.Mty_alias p ->
+        resolve_module ~lookup ~fuel:(fuel - 1) ~locals index (path_parts p)
+          mods name
+    | Types.Mty_ident p -> (
+        match local_module_type locals (Ocaml_typing.Path.name p) with
+        | Some mty ->
+            resolve_in_tmty ~lookup ~fuel:(fuel - 1) ~locals index mty mods name
+        | None -> None)
+    | _ -> None
 
-let resolve ~root ~locals ~path =
+let resolve_member ~lookup ~root ~locals ~path =
   let index = cmti_index root in
   match List.rev (String.split_on_char '.' path) with
-  | type_name :: (_ :: _ as module_rev) ->
-      resolve_module ~fuel:10 ~locals index (List.rev module_rev) [] type_name
-  | _ -> Unknown
+  | name :: (_ :: _ as module_rev) ->
+      resolve_module ~lookup ~fuel:10 ~locals index (List.rev module_rev) []
+        name
+  | _ -> None
+
+let resolve ~root ~locals ~path =
+  let lookup sg name =
+    List.find_map
+      (function
+        | Types.Sig_type (id, td, _, _) when String.equal (Ident.name id) name
+          ->
+            Some (classify_decl td)
+        | _ -> None)
+      sg
+  in
+  resolve_member ~lookup ~root ~locals ~path |> Option.value ~default:Unknown
+
+let has_value ~root ?locals ~path () =
+  let lookup sg name =
+    List.find_map
+      (function
+        | Types.Sig_value (id, _, _) when String.equal (Ident.name id) name ->
+            Some ()
+        | _ -> None)
+      sg
+  in
+  Option.is_some (resolve_member ~lookup ~root ~locals ~path)
 
 let classify ~root ?locals ?lib ~path () =
   let compute () =

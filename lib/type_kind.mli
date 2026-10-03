@@ -68,3 +68,8 @@ val classify :
     headed by one of the citing unit's own modules from the typechecker's
     recorded module type. Reads cmt files purely; never touches [Env] /
     [Load_path]. *)
+
+val has_value : root:string -> ?locals:locals -> path:string -> unit -> bool
+(** [has_value ~root ~path ()] checks that a value is exported by the resolved
+    module signature. Shares {!classify}'s pure interface traversal and local
+    module resolution. A missing or unreadable declaration returns [false]. *)
