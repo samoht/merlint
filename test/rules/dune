@@ -15,3 +15,10 @@
   logs.fmt
   fmt
   fmt.tty))
+
+(rule
+ (alias dependency_collector)
+ (deps
+  (env_var MERLINT_NATIVE_RUN))
+ (action
+  (run %{exe:test.exe} test dependency_collector)))

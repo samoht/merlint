@@ -109,6 +109,7 @@ let () =
       Test_e910.suite;
       Test_e912.suite;
       Test_e913.suite;
+      Test_dependency_collector.suite;
       Test_e915.suite;
       Test_e916.suite;
       Test_e920.suite;
