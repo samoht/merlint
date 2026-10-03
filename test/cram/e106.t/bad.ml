@@ -79,3 +79,19 @@ end = struct
 end
 
 let same_msg (a : Msg.t) b = a = b
+
+(* A real exported comparator remains actionable advice. *)
+let order_handle (a : Handle.t) b = compare a b
+
+(* A local module named Unix is not the persistent Unix compilation unit. *)
+module Unix : sig
+  type file_descr
+
+  val v : (unit -> unit) -> file_descr
+end = struct
+  type file_descr = unit -> unit
+
+  let v f = f
+end
+
+let shadow_descriptor (a : Unix.file_descr) b = a = b

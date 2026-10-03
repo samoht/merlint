@@ -6,8 +6,8 @@ Test bad example - polymorphic comparison on non-scalar types:
   
   Analyzing 1 files
   
-  ✗ Code Quality (9 total issues)
-    [E106] Polymorphic comparison (9 issues)
+  ✗ Code Quality (11 total issues)
+    [E106] Polymorphic comparison (11 issues)
     OCaml's structural (=), (<>), (<), (>), (<=), (>=), compare, min, max and
     Hashtbl.hash compare values by walking their runtime representation. On a type
     from the current module that is fine - you can see its representation, and you
@@ -22,15 +22,17 @@ Test bad example - polymorphic comparison on non-scalar types:
     operators inside its defining module - let equal a b = a = b - is fine and not
     flagged: there you see the representation and are the authority on whether it
     is sound.
-    - bad.ml:14:27: Polymorphic (=) - use Id.equal instead
-    - bad.ml:17:28: Polymorphic compare - use Id.compare instead
-    - bad.ml:20:21: Polymorphic Hashtbl.hash - use Id.hash instead
-    - bad.ml:23:27: Polymorphic (=) - use Re.equal instead
+    - bad.ml:14:27: Polymorphic (=) - ask Id to expose a type-specific equal
+    - bad.ml:17:28: Polymorphic compare - ask Id to expose a type-specific compare
+    - bad.ml:20:21: Polymorphic Hashtbl.hash - ask Id to expose a type-specific hash
+    - bad.ml:23:27: Polymorphic (=) - ask Re to expose a type-specific equal
     - bad.ml:26:33: Polymorphic (=) - comparing a function value raises Invalid_argument at runtime
-    - bad.ml:29:22: Polymorphic (>) - use Id.compare instead
+    - bad.ml:29:22: Polymorphic (>) - ask Id to expose a type-specific compare
     - bad.ml:34:43: Polymorphic (=) - use the type's own equal, compare or hash instead
-    - bad.ml:61:33: Polymorphic (=) - use Entry.equal instead
-    - bad.ml:81:29: Polymorphic (=) - use Msg.equal instead
+    - bad.ml:61:33: Polymorphic (=) - ask Entry to expose a type-specific equal
+    - bad.ml:81:29: Polymorphic (=) - ask Msg to expose a type-specific equal
+    - bad.ml:84:36: Polymorphic compare - use Handle.compare instead
+    - bad.ml:97:48: Polymorphic (=) - ask Unix to expose a type-specific equal
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
   ✓ Documentation (0 total issues)
@@ -39,14 +41,14 @@ Test bad example - polymorphic comparison on non-scalar types:
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
   
-  ╭──────────────┬──────────────────────────────╮
-  │ Category     │ Issues                       │
-  ├──────────────┼──────────────────────────────┤
-  │ Code Quality │ 9 (9 polymorphic comparison) │
-  ╰──────────────┴──────────────────────────────╯
+  ╭──────────────┬────────────────────────────────╮
+  │ Category     │ Issues                         │
+  ├──────────────┼────────────────────────────────┤
+  │ Code Quality │ 11 (11 polymorphic comparison) │
+  ╰──────────────┴────────────────────────────────╯
   
   
-  Summary: ✗ 9 total issues (applied 1 rule)
+  Summary: ✗ 11 total issues (applied 1 rule)
   ✗ Some checks failed. See details above.
     Run `merlint help E106` for the rule's description, hint, and good/bad examples.
   [1]
