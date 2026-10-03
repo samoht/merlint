@@ -645,8 +645,76 @@ let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
       Merlint.Profiling.print_file_summary state
   | None -> ()
 
+(* What a run was asked to read in bulk: each directory argument as written
+   with the directory it resolves to, or, with no argument, the dune root. *)
+type scope = Argument of string * Fpath.t | Root of Fpath.t
+
+(* A scope selects nothing when the index holds nothing a rule reads under it:
+   no OCaml source, claimed by a stanza or not, no dune file and no package. A
+   run over it reads nothing there, and its verdict is about no code. Vendored
+   files count, because a vendored drop is one the caller can undo with
+   [--include-vendored], and so do sources an [--exclude] drops, because the
+   caller asked for that. *)
+let selects_nothing index scope =
+  let dir = match scope with Argument (_, dir) | Root dir -> dir in
+  let roots = [ dir ] in
+  let ancestor = Project_index.Path.of_fpath dir in
+  let under path =
+    Project_index.Path.is_descendant ~ancestor
+      (Project_index.Path.of_fpath path)
+  in
+  let package_under package =
+    Option.fold ~none:false ~some:under
+      (Project_index.Package.source_dir package)
+  in
+  Project_index.source_files ~include_vendored:true ~roots index = []
+  && Project_index.unclaimed_source_files ~include_vendored:true ~roots index
+     = []
+  && (not (List.exists under (Project_index.dune_dirs index)))
+  && not
+       (List.exists package_under
+          (Project_index.source_package_list ~include_vendored:true index))
+
+(* Refused like a missing path: the summary is one verdict over every
+   argument, and an argument that selected nothing would read as clean. The
+   argument is named as written, with the directory it was resolved against,
+   so a caller whose working directory is not the one it meant sees why. *)
+let refuse_unselected ~json_output ~project_root scopes index =
+  match List.filter (selects_nothing index) scopes with
+  | [] -> ()
+  | unselected ->
+      let describe = function
+        | Argument (raw, _) when Filename.is_relative raw ->
+            Fmt.str
+              "%s (resolved against %s) selects no OCaml source, dune file or \
+               package of the dune root %s"
+              raw (Sys.getcwd ()) project_root
+        | Argument (raw, _) ->
+            Fmt.str
+              "%s selects no OCaml source, dune file or package of the dune \
+               root %s"
+              raw project_root
+        | Root _ ->
+            Fmt.str
+              "%s, the root this run resolved, holds no OCaml source, dune \
+               file or package"
+              project_root
+      in
+      let reasons = List.map describe unselected in
+      if json_output then
+        Json_report.refused ~project_root ~kind:"unselected"
+          ~error:(String.concat "; " reasons)
+        |> Json_report.print
+      else begin
+        List.iter (fun reason -> Fmt.epr "merlint: %s@." reason) reasons;
+        Fmt.epr
+          "merlint: no verdict is reported, because a pass over a path that \
+           selects no file is a pass over no code.@."
+      end;
+      Stdlib.exit Merlint_doc.Exit_status.refused
+
 let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
-    ~index_is_partial project_root analyze_set analyze_roots
+    ~scopes ~index_is_partial project_root analyze_set analyze_roots
     (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
     ~exclude ~include_vendored =
@@ -664,6 +732,8 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
       project_root
   in
   let result = analyse () in
+  (* The engine has built the index by now, so this reads it for free. *)
+  refuse_unselected ~json_output ~project_root scopes (build_index ());
   let repaired, result =
     match repair ~project_root result.Merlint.Engine.unresolved_files with
     | false -> (false, result)
@@ -902,6 +972,17 @@ let refuse_paths_outside_root ~project_root files =
          outside the root the run resolved.@.";
       Stdlib.exit Merlint_doc.Exit_status.refused
 
+let scopes_of_files ~project_root files =
+  match files with
+  | [] -> [ Root (Fpath.v project_root) ]
+  | files ->
+      List.filter_map
+        (fun p ->
+          match classify_path p with
+          | `Dir -> Some (Argument (p, resolve_cli_path p))
+          | `File | `Other | `Missing -> None)
+        files
+
 let load_file_via_eio fs filename = Eio.Path.load Eio.Path.(fs / filename)
 
 let project_root_of_files = function
@@ -1062,6 +1143,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   let analyze_set = analyze_set_of_files files in
   let analyze_roots = analyze_roots_of_files files in
   let skipped = skipped_paths files in
+  let scopes = scopes_of_files ~project_root files in
   let build_scopes = build_scopes_of_files files in
   let monorepo = monorepo_for_index project_root in
   let index_roots = index_roots_of_files files in
@@ -1087,7 +1169,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
       (repair_unresolved ~built:(Option.is_some build) ~json_output ~clock
          ~index:(fun () -> build_index ())
          mgr)
-    ~skipped ~index_is_partial project_root analyze_set analyze_roots
+    ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     build_index whole_index rule_filter show_profile ~bail
     ~exclude:exclude_patterns ~include_vendored
 

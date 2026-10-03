@@ -141,10 +141,12 @@ said. `contended` means another dune process holds the build root, so the
 build never started; `broken` means the build ran and the project does
 not compile; `unscoped` means a directory merlint was asked to analyse
 lies outside the dune root, so there is no `@check` alias to build for
-it; and `internal` means the fault is merlint's own. A
-refused run has every count at zero and `passed` false, because no
-verdict was computed. All four kinds exit with status `4`, and `kind` is
-the field a caller branches on.
+it; `unselected` means a directory argument, or the dune root when no
+argument is given, holds no OCaml source the root reads, so the run
+would have read nothing there; and `internal` means the fault is
+merlint's own. A refused run has every count at zero and `passed` false,
+because no verdict was computed. All five kinds exit with status `4`,
+and `kind` is the field a caller branches on.
 
 ## Exit status
 
@@ -177,7 +179,8 @@ list they come from is incomplete. A gate that only wants pass or fail
 treats any non-zero status as failure and needs no change.
 
 Status `4` carries no verdict. Merlint refuses to analyse when a path it
-was given does not exist, when its `merlint.toml` or its `-r` filter
+was given does not exist, when a directory it was given holds no source
+the dune root reads, when its `merlint.toml` or its `-r` filter
 does not parse, and when the project does not build: without the typed
 trees its rules read, it cannot tell a clean tree from one that does not
 typecheck. When another dune process holds the build root, merlint tries
