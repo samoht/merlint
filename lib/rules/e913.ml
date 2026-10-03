@@ -58,7 +58,10 @@ let builds_code pkg =
 
 let check (ctx : Context.project) =
   Context.index ctx |> Project_index.source_package_list
-  |> List.filter (fun pkg -> (not (P.is_anonymous pkg)) && builds_code pkg)
+  |> List.filter (fun pkg ->
+      (not (P.is_anonymous pkg))
+      && (not (P.is_dependency_only pkg))
+      && builds_code pkg)
   |> dedup
   |> List.filter_map check_package
 

@@ -152,7 +152,9 @@ let check_package ~note package =
 
 let check (ctx : Context.project) =
   let note = Dep_deps.resolution_note ctx ~rule:code in
-  Dep_deps.run_per_package ~check_package:(check_package ~note)
+  Dep_deps.run_per_package
+    ~check_package:(fun pkg ->
+      if P.is_dependency_only pkg then [] else check_package ~note pkg)
     (Context.index ctx)
 
 let suggest_str = function
