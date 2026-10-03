@@ -90,3 +90,10 @@
   (env_var MERLINT_NATIVE_RUN))
  (action
   (run %{exe:test.exe} test generated_provenance)))
+
+(rule
+ (alias workspace_config)
+ (deps
+  (env_var MERLINT_NATIVE_RUN))
+ (action
+  (run %{exe:test.exe} test workspace_config)))

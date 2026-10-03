@@ -6,3 +6,6 @@ val suite : string * unit Alcotest.test_case list
 val provenance_suite : string * unit Alcotest.test_case list
 (** [provenance_suite] checks generated source ownership and authored findings.
 *)
+
+val workspace_config_suite : string * unit Alcotest.test_case list
+(** [workspace_config_suite] checks typed recovery in nested Dune projects. *)

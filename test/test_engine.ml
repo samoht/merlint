@@ -430,3 +430,100 @@ let provenance_suite =
       Alcotest.test_case "removed owner stays unclaimed" `Quick
         test_catalogue_removed_owner_stays_unclaimed;
     ] )
+
+let test_nested_workspace_source_recovery () =
+  with_temp_dir (fun root ->
+      Alcotest.(check bool)
+        "native gate retains Dune's child environment" true
+        (Option.is_some (Sys.getenv_opt "INSIDE_DUNE"));
+      write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
+      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+      write (Filename.concat root "nested/dune-project") "(lang dune 3.21)\n";
+      write
+        (Filename.concat root "nested/lib/dune")
+        "(data_only_dirs relative-includes)\n\
+         (library (name nested) (flags (:standard -I relative-includes)))\n";
+      let source = Filename.concat root "nested/lib/nested.ml" in
+      write source "let run f = f ()\n";
+      Eio_main.run (fun env ->
+          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
+              Eio.Process.run
+                (Eio.Stdenv.process_mgr env)
+                ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+                [ "dune"; "build"; "--root"; root; "nested/lib/nested.cma" ]));
+      let hidden =
+        Filename.concat root "nested/lib/relative-includes/hidden.mli"
+      in
+      write hidden "val run : (unit -> int) -> int\n";
+      Eio_main.run (fun env ->
+          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
+              Eio.Process.run
+                (Eio.Stdenv.process_mgr env)
+                [
+                  "ocamlc";
+                  "-c";
+                  "-o";
+                  Filename.chop_extension hidden ^ ".cmi";
+                  hidden;
+                ]));
+      write source "let run f = try Hidden.run f with _ -> 0\n";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v source ] root in
+      Alcotest.(check int)
+        "the authored file is analysed" 1 result.Engine.files_analyzed;
+      Alcotest.(check (list string))
+        "the nested source is claimed" [] result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "current source bytes typecheck under Dune" []
+        result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "the current catch-all is reported" 1
+        (List.length result.Engine.issues);
+      Alcotest.(check int) "the rule actually ran" 1 result.Engine.rules_applied;
+      Alcotest.(check int) "no rule failed" 0 (List.length result.Engine.failed))
+
+let test_nested_generated_owner_recovery () =
+  with_temp_dir (fun root ->
+      write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
+      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+      write (Filename.concat root "nested/dune-project") "(lang dune 3.21)\n";
+      write
+        (Filename.concat root "nested/lib/dune")
+        "(data_only_dirs inputs)\n\
+         (rule (target catalogue.ml) (action (copy catalogue.input \
+         catalogue.ml)))\n\
+         (library (name catalogue))\n";
+      let source = Filename.concat root "nested/lib/inputs/body.ml" in
+      write source "let run f = f ()\n";
+      write
+        (Filename.concat root "nested/lib/catalogue.input")
+        "module Body = struct\n# 1 \"inputs/body.ml\"\nlet run f = f ()\nend\n";
+      Eio_main.run (fun env ->
+          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
+              Eio.Process.run
+                (Eio.Stdenv.process_mgr env)
+                ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+                [ "dune"; "build"; "--root"; root; "nested/lib/catalogue.cma" ]));
+      write
+        (Filename.concat root "_build/default/dune-workspace")
+        (read_file (Filename.concat root "dune-workspace"));
+      write source "let run f = try f () with _ -> 0\n";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v source ] root in
+      Alcotest.(check (list string))
+        "the generated owner claims its authored input" []
+        result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "the generated owner's copied workspace is not selected" []
+        result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "the current authored catch-all is reported" 1
+        (List.length result.Engine.issues);
+      Alcotest.(check int) "the rule actually ran" 1 result.Engine.rules_applied)
+
+let workspace_config_suite =
+  ( "workspace_config",
+    [
+      Alcotest.test_case "nested workspace source recovery under Dune" `Quick
+        test_nested_workspace_source_recovery;
+      Alcotest.test_case "nested generated owner recovery under Dune" `Quick
+        test_nested_generated_owner_recovery;
+    ] )
