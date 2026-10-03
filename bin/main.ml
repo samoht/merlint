@@ -585,18 +585,18 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
       sample
   end
 
-let run_engine ?domain_mgr ~load_file ?profiling ~json_output ~bail ?build
+let run_engine ?domain_mgr ~fs ~load_file ?profiling ~json_output ~bail ?build
     ~exclude ~include_vendored ~index_is_partial rule_filter analyze_set
     analyze_roots build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
-      Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
+      Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
         ?profiling ~bail ?build ~exclude ~include_vendored project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
-          Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
+          Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
             ?profiling ~bail ?build ~exclude ~include_vendored project_root
       | Error msg ->
@@ -645,7 +645,7 @@ let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
       Merlint.Profiling.print_file_summary state
   | None -> ()
 
-let run_analysis ?domain_mgr ~load_file ~json_output ?build ~repair ~skipped
+let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
     ~index_is_partial project_root analyze_set analyze_roots
     (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
@@ -658,9 +658,10 @@ let run_analysis ?domain_mgr ~load_file ~json_output ?build ~repair ~skipped
       m "Analysing %s files"
         (match files_count with None -> "all" | Some n -> string_of_int n));
   let analyse () =
-    run_engine ?domain_mgr ~load_file ?profiling:profiling_state ~json_output
-      rule_filter ~bail ?build ~exclude ~include_vendored ~index_is_partial
-      analyze_set analyze_roots build_index whole_index project_root
+    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state
+      ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
+      ~index_is_partial analyze_set analyze_roots build_index whole_index
+      project_root
   in
   let result = analyse () in
   let repaired, result =
@@ -1081,7 +1082,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
       Some (build_project mgr ~json_output ~clock ~project_root ~build_scopes)
     else None
   in
-  run_analysis ~domain_mgr ~load_file ~json_output ?build
+  run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build
     ~repair:
       (repair_unresolved ~built:(Option.is_some build) ~json_output ~clock
          ~index:(fun () -> build_index ())

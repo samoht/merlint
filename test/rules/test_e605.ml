@@ -42,7 +42,7 @@ let run_e605 root =
           Project_index.build ~installed:Project_index.Skip ?pool ~fs
             ~monorepo:(Fpath.v root) ()
         in
-        Engine.run
+        Engine.run ~fs
           ~load_file:(fun f -> In_channel.with_open_text f In_channel.input_all)
           ~filter ~index root
       in

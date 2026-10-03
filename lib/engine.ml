@@ -809,11 +809,11 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
     ~unevaluated:(Context.unevaluated_questions project_ctx)
     project_results file_results files_analyzed
 
-let run ?domain_mgr ~load_file ~filter ?analyze_set ?analyze_roots ~index
+let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build
     ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
-  let backend = Merlin.v ~root_dir:project_root () in
+  let backend = Merlin.v ?fs ~root_dir:project_root () in
   let analyse ?pool () =
     analyse ?pool ?profiling ?bail ?build ~load_file ~filter
       ~requested_set:analyze_set ~analyze_roots ~index ~whole_index

@@ -12,7 +12,7 @@ let test_run_empty_filter () =
         Project_index.build ~fs ~monorepo:(Fpath.v ".") ()
       in
       let result =
-        Engine.run
+        Engine.run ~fs
           ~load_file:(fun f -> In_channel.with_open_text f In_channel.input_all)
           ~filter ~index "."
       in
@@ -68,7 +68,7 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set root =
         Project_index.build ~installed:Project_index.Skip ?pool ~fs
           ~monorepo:(Fpath.v root) ()
       in
-      Engine.run ~load_file ~filter ?analyze_set ~index root
+      Engine.run ~fs ~load_file ~filter ?analyze_set ~index root
 
 (* A two-package source root whose [fuzz/] holds a private executable: the shape
    every fuzz and bench directory in a multi-package repository has. Dune
