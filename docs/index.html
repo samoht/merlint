@@ -722,6 +722,22 @@ pre code {
 <span class="kw">end</span>
 
 <span class="kw">let</span> same_msg (a : <span class="cn">Msg</span>.t) b = a = b
+
+<span class="cm">(* A real exported comparator remains actionable advice. *)</span>
+<span class="kw">let</span> order_handle (a : <span class="cn">Handle</span>.t) b = compare a b
+
+<span class="cm">(* A local module named Unix is not the persistent Unix compilation unit. *)</span>
+<span class="kw">module</span> <span class="cn">Unix</span> : <span class="kw">sig</span>
+  <span class="kw">type</span> file_descr
+
+  <span class="kw">val</span> v : (unit -&gt; unit) -&gt; file_descr
+<span class="kw">end</span> = <span class="kw">struct</span>
+  <span class="kw">type</span> file_descr = unit -&gt; unit
+
+  <span class="kw">let</span> v f = f
+<span class="kw">end</span>
+
+<span class="kw">let</span> shadow_descriptor (a : <span class="cn">Unix</span>.file_descr) b = a = b
 </code></pre>
 </div>
 <div class="example good">
@@ -813,6 +829,16 @@ pre code {
   <span class="kw">match</span> <span class="kw">if</span> <span class="cn">Bound</span>.mem port set <span class="kw">then</span> `<span class="cn">Port</span> port <span class="kw">else</span> `<span class="cn">Unbound</span> <span class="kw">with</span>
   | `<span class="cn">Port</span> p -&gt; p &lt;&gt; port
   | `<span class="cn">Unbound</span> -&gt; <span class="kw">false</span>
+
+(* <span class="cn">OCaml</span> <span class="nu">5.4</span>.<span class="nu">1</span> otherlibs/unix/unix_unix.ml represents descriptors <span class="kw">as</span> ints;
+   unixsupport_win32.c registers handle_compare <span class="kw">and</span> handle_hash. <span class="cn">Both</span>
+   platforms therefore support these structural operations. *)
+<span class="kw">let</span> same_descriptor (a : <span class="cn">Unix</span>.file_descr) b = a = b
+<span class="kw">let</span> different_descriptor (a : <span class="cn">Unix</span>.file_descr) b = a &lt;&gt; b
+<span class="kw">let</span> order_descriptor (a : <span class="cn">Unix</span>.file_descr) b = compare a b
+<span class="kw">let</span> hash_descriptor (a : <span class="cn">Unix</span>.file_descr) = <span class="cn">Hashtbl</span>.hash a
+<span class="kw">let</span> nested_descriptors (a : <span class="cn">Unix</span>.file_descr list option) b = a = b
+<span class="kw">let</span> labels_descriptor (a : <span class="cn">UnixLabels</span>.file_descr) b = a = b
 </code></pre>
 </div>
 </div></div>

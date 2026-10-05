@@ -162,6 +162,22 @@ end
 
 let same_msg (a : Msg.t) b = a = b
 
+(* A real exported comparator remains actionable advice. *)
+let order_handle (a : Handle.t) b = compare a b
+
+(* A local module named Unix is not the persistent Unix compilation unit. *)
+module Unix : sig
+  type file_descr
+
+  val v : (unit -> unit) -> file_descr
+end = struct
+  type file_descr = unit -> unit
+
+  let v f = f
+end
+
+let shadow_descriptor (a : Unix.file_descr) b = a = b
+
 ```
 
 **Good:**
@@ -253,6 +269,16 @@ let routed set port =
   match if Bound.mem port set then `Port port else `Unbound with
   | `Port p -> p <> port
   | `Unbound -> false
+
+(* OCaml 5.4.1 otherlibs/unix/unix_unix.ml represents descriptors as ints;
+   unixsupport_win32.c registers handle_compare and handle_hash. Both
+   platforms therefore support these structural operations. *)
+let same_descriptor (a : Unix.file_descr) b = a = b
+let different_descriptor (a : Unix.file_descr) b = a <> b
+let order_descriptor (a : Unix.file_descr) b = compare a b
+let hash_descriptor (a : Unix.file_descr) = Hashtbl.hash a
+let nested_descriptors (a : Unix.file_descr list option) b = a = b
+let labels_descriptor (a : UnixLabels.file_descr) b = a = b
 
 ```
 
