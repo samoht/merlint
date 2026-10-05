@@ -1,11 +1,27 @@
 open Merlint
 
+let with_temp_tree f =
+  let tmp = Filename.temp_dir "merlint_test" "" in
+  Fun.protect
+    ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ tmp)))
+    (fun () -> f tmp)
+
+let write_file path content =
+  let dir = Filename.dirname path in
+  ignore (Sys.command ("mkdir -p " ^ dir));
+  let oc = open_out path in
+  output_string oc content;
+  close_out oc
+
+(* A fixture tree, not the test's working directory: under _build that
+   directory's root is whatever the build has copied there so far, and a
+   dune-workspace copied into _build/default is the nearest root. *)
 let test_find_project_root () =
-  let cwd = Sys.getcwd () in
-  let project_root = Project.root cwd in
-  Alcotest.(check bool)
-    "found project root" true
-    (Sys.file_exists (Filename.concat project_root "dune-project"))
+  with_temp_tree @@ fun tmp ->
+  write_file (Filename.concat tmp "dune-project") "(lang dune 3.0)";
+  let sub = Filename.concat tmp "sub" in
+  Unix.mkdir sub 0o755;
+  Alcotest.(check string) "found project root" tmp (Project.root sub)
 
 let test_root_from_file () =
   let test_file = "lib/project.ml" in
@@ -24,19 +40,6 @@ let test_root_from_dir () =
       "found project root from directory" true
       (Sys.file_exists (Filename.concat project_root "dune-project"))
   else ()
-
-let with_temp_tree f =
-  let tmp = Filename.temp_dir "merlint_test" "" in
-  Fun.protect
-    ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ tmp)))
-    (fun () -> f tmp)
-
-let write_file path content =
-  let dir = Filename.dirname path in
-  ignore (Sys.command ("mkdir -p " ^ dir));
-  let oc = open_out path in
-  output_string oc content;
-  close_out oc
 
 let test_config_files_empty () =
   with_temp_tree @@ fun tmp ->
