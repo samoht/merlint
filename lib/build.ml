@@ -121,6 +121,9 @@ let ensure_project_built ~root ~scopes ~targets mgr =
       | Ok _ -> Ok ()
       | Error msg -> Error (classify msg))
 
+let await_unlocked ~fs:_ ~root:_ ~on_wait:_ =
+  failwith "Build.await_unlocked: the wait for dune's build lock is not written"
+
 (* [.cmt]/[.cmti] for [file] with what it can answer for the current source.
    Whether an artefact still describes its source is {!Merlin.Cmt}'s to answer,
    so a rebuild decision here and a rule's reading of the same artefact cannot

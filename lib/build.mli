@@ -42,6 +42,18 @@ val ensure_project_built :
     between {!constructor-Contended} and {!constructor-Broken} is written: both
     exit 1. *)
 
+val await_unlocked :
+  fs:_ Eio.Path.t ->
+  root:Fpath.t ->
+  on_wait:(int option -> unit) ->
+  [ `Free | `Released ]
+(** [await_unlocked ~fs ~root ~on_wait] returns once no dune holds the build
+    lock of [root], the [flock] dune takes on [_build/.lock]: [`Free] at once
+    when nothing holds it or there is none, and otherwise [`Released] when the
+    holder lets go, by the kernel's blocking [flock], after [on_wait pid] is
+    called once with the process id dune wrote in the lock, when it did. A
+    cancelled wait answers at the cancel and holds nothing. *)
+
 val cmt_artefact :
   root:string ->
   Fpath.t ->
