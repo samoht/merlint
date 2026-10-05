@@ -7,6 +7,7 @@
   merlin
   compiler-libs.common
   eio
+  eio-fs.unix
   re
   logs
   fmt

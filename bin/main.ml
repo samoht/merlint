@@ -772,11 +772,12 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
    untypechecked one, so the whole run is refused: no partial verdict is
    reported, and no number is produced that a caller could read as one.
 
-   A build that could not start because another dune holds the root is waited on,
-   bounded, saying each time what it waits for and for how long. A project that
-   does not compile is refused at once, with what dune said about it. *)
-let build_attempts = 6
-let build_wait = 10.0
+   A build that could not start because another dune holds the root waits for
+   that dune to let go of its build lock (Build.await_unlocked: the kernel's
+   blocking flock, said once), then starts again, all within one bound. A
+   project that does not compile is refused at once, with what dune said about
+   it. *)
+let build_bound = 60.0
 
 let refuse_unbuilt ~json_output ~project_root reason =
   if json_output then print_json_refusal ~project_root reason
@@ -788,29 +789,38 @@ let refuse_unbuilt ~json_output ~project_root reason =
   end;
   Stdlib.exit Merlint_doc.Exit_status.refused
 
-let ensure_project_built ~json_output ~clock ~root ~scopes ~targets mgr =
-  let started = Eio.Time.now clock in
-  let rec attempt n =
+let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
+  let refuse reason =
+    refuse_unbuilt ~json_output ~project_root:(Fpath.to_string root) reason
+  in
+  let deadline = Eio.Time.now clock +. build_bound in
+  let on_wait holder =
+    Fmt.epr
+      "merlint: another dune%a holds %a, so the build has not started. Waiting \
+       for it to let go, at most %gs from the first try.@."
+      Fmt.(option (any " (pid " ++ int ++ any ")"))
+      holder Fpath.pp root build_bound
+  in
+  (* A contention whose lock was free when read is not the lock's: dune said
+     so of a session it could not reach. The build starts once more at once,
+     and is refused if it says so again. *)
+  let rec attempt ~was_free =
     match Merlint.Build.ensure_project_built ~root ~scopes ~targets mgr with
     | Ok () -> ()
-    | Error (Merlint.Build.Contended _ as reason) ->
-        if n >= build_attempts then
-          refuse_unbuilt ~json_output ~project_root:(Fpath.to_string root)
-            reason
-        else begin
-          Fmt.epr
-            "merlint: another dune session holds %a, so the build has not \
-             started. Waiting %gs and trying again (attempt %d of %d, %.0fs so \
-             far).@."
-            Fpath.pp root build_wait (n + 1) build_attempts
-            (Eio.Time.now clock -. started);
-          Eio.Time.sleep clock build_wait;
-          attempt (n + 1)
-        end
-    | Error reason ->
-        refuse_unbuilt ~json_output ~project_root:(Fpath.to_string root) reason
+    | Error (Merlint.Build.Contended _ as reason) -> (
+        let left = deadline -. Eio.Time.now clock in
+        if left <= 0. then refuse reason;
+        match
+          Eio.Time.with_timeout clock left (fun () ->
+              Ok (Merlint.Build.await_unlocked ~fs ~root ~on_wait))
+        with
+        | Error `Timeout -> refuse reason
+        | Ok `Released -> attempt ~was_free:false
+        | Ok `Free -> if was_free then refuse reason else attempt ~was_free:true
+        )
+    | Error reason -> refuse reason
   in
-  attempt 1
+  attempt ~was_free:false
 
 (* A file nothing could say what to type against: one [dune build] produces the
    artefact the typedtree-backed rules read, so merlint runs that build itself
@@ -818,8 +828,8 @@ let ensure_project_built ~json_output ~clock ~root ~scopes ~targets mgr =
    it fires on the files a run really failed to read rather than on every
    out-of-date artefact. Refusal is what is left when the build changes
    nothing. *)
-let repair_unresolved ~built ~json_output ~clock ~index mgr ~project_root files
-    =
+let repair_unresolved ~built ~json_output ~clock ~fs ~index mgr ~project_root
+    files =
   match files with
   | [] -> false
   | _ :: _ when built -> false
@@ -840,7 +850,7 @@ let repair_unresolved ~built ~json_output ~clock ~index mgr ~project_root files
       in
       let targets = List.sort_uniq Fpath.compare targets in
       let scopes = List.sort_uniq Fpath.compare scopes in
-      ensure_project_built ~json_output ~clock ~root:(Fpath.v project_root)
+      ensure_project_built ~json_output ~clock ~fs ~root:(Fpath.v project_root)
         ~scopes ~targets mgr;
       true
 
@@ -1031,7 +1041,8 @@ let covered_by scopes dir =
    alias of each scope the command line named, and of each directory holding a
    source a project rule will read beyond that set. Nothing named at all is
    the whole project, which covers every read. *)
-let build_project mgr ~json_output ~clock ~project_root ~build_scopes reads =
+let build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes reads
+    =
   Log.info (fun m -> m "Building project...");
   let scopes =
     match build_scopes with
@@ -1042,8 +1053,8 @@ let build_project mgr ~json_output ~clock ~project_root ~build_scopes reads =
         |> List.filter (fun dir -> not (covered_by scopes dir))
         |> List.append scopes
   in
-  ensure_project_built ~json_output ~clock ~root:(Fpath.v project_root) ~scopes
-    ~targets:[] mgr;
+  ensure_project_built ~json_output ~clock ~fs ~root:(Fpath.v project_root)
+    ~scopes ~targets:[] mgr;
   Log.info (fun m -> m "Build done.")
 
 let monorepo_for_index project_root =
@@ -1161,12 +1172,13 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   in
   let build =
     if build then
-      Some (build_project mgr ~json_output ~clock ~project_root ~build_scopes)
+      Some
+        (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
     else None
   in
   run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build
     ~repair:
-      (repair_unresolved ~built:(Option.is_some build) ~json_output ~clock
+      (repair_unresolved ~built:(Option.is_some build) ~json_output ~clock ~fs
          ~index:(fun () -> build_index ())
          mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots

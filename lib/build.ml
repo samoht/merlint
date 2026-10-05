@@ -121,8 +121,26 @@ let ensure_project_built ~root ~scopes ~targets mgr =
       | Ok _ -> Ok ()
       | Error msg -> Error (classify msg))
 
-let await_unlocked ~fs:_ ~root:_ ~on_wait:_ =
-  failwith "Build.await_unlocked: the wait for dune's build lock is not written"
+(* Dune's build lock: an [flock] on [_build/.lock], in which dune writes its
+   process id once it holds it. *)
+let await_unlocked ~fs ~root ~on_wait =
+  let path = Eio.Path.(fs / Fpath.(to_string (root / "_build" / ".lock"))) in
+  let holder () =
+    match Eio.Path.load path with
+    | contents -> int_of_string_opt (String.trim contents)
+    | exception Eio.Io _ -> None
+  in
+  let waited = ref false in
+  let answer () = if !waited then `Released else `Free in
+  match
+    Eio_fs_unix.Lease.with_exclusive ~block:`Yes ~create:`Never
+      ~on_wait:(fun () ->
+        waited := true;
+        on_wait (holder ()))
+      path ignore
+  with
+  | () -> answer ()
+  | exception Eio.Io (Eio.Fs.E (Eio.Fs.Not_found _), _) -> answer ()
 
 (* [.cmt]/[.cmti] for [file] with what it can answer for the current source.
    Whether an artefact still describes its source is {!Merlin.Cmt}'s to answer,

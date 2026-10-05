@@ -21,6 +21,7 @@
   bytesrw
   cmdliner
   eio
+  eio-fs
   merlin
   merlin-lib
   re
