@@ -80,8 +80,9 @@ precommit init      # pre-commit hook: dune fmt, then merlint
 
 - `docs/STYLE_GUIDE.md` and `docs/index.html` are generated from the rule
   definitions by `merlint help --all --format=md` and `--format=html`,
-  and `dune build` promotes them. Edit `lib/guide.ml` and the
-  rules; the generated files are overwritten.
+  and `dune runtest` compares them with what the rules render. Edit
+  `lib/guide.ml` and the rules, then `dune promote` writes the pages;
+  never edit the generated files by hand.
 - The exit status is a bit set: 1 for findings, 2 for incomplete coverage,
   4 for a refusal in which nothing was analysed. `bin/doc/exit_status.ml`
   defines it and the "Exit status" section of `README.md` explains it;

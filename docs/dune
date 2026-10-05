@@ -2,21 +2,34 @@
 ; same source via [merlint help --all --format=html|md]. The build
 ; depends on the merlint executable plus the library sources that
 ; define the rules.
+;
+; The pages are rendered under _build and compared with the committed
+; ones by runtest, never written into the source tree by a build: a rule
+; added without its page is a red, and `dune promote` is the one way the
+; committed pages change.
 
 (rule
- (target index.html)
+ (target index.html.gen)
  (deps
   (source_tree ../lib)
   ../bin/main.exe)
  (action
-  (run ../bin/main.exe help --all --format=html -o %{target}))
- (mode promote))
+  (run ../bin/main.exe help --all --format=html -o %{target})))
 
 (rule
- (target STYLE_GUIDE.md)
+ (target STYLE_GUIDE.md.gen)
  (deps
   (source_tree ../lib)
   ../bin/main.exe)
  (action
-  (run ../bin/main.exe help --all --format=md -o %{target}))
- (mode promote))
+  (run ../bin/main.exe help --all --format=md -o %{target})))
+
+(rule
+ (alias runtest)
+ (action
+  (diff index.html index.html.gen)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff STYLE_GUIDE.md STYLE_GUIDE.md.gen)))
