@@ -1078,7 +1078,9 @@ let index_roots_of_files = function
 
 let build_project_index ~fs ~monorepo ?roots ?pool ?installed () =
   let t0 = Unix.gettimeofday () in
-  let idx = Project_index.build ?pool ?roots ?installed ~fs ~monorepo () in
+  let idx =
+    Project_index.build ?pool ~cache:true ?roots ?installed ~fs ~monorepo ()
+  in
   Log.info (fun m ->
       m "Project_index.build: %.0f ms" ((Unix.gettimeofday () -. t0) *. 1000.0));
   idx
