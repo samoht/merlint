@@ -204,6 +204,36 @@ let test_names_an_unclaimed_file_given_explicitly () =
         "a named file a stanza does claim leaves the set empty" []
         (relative (run_on ~analyze_set:[ claimed ] root)))
 
+let test_file_progress_names_completed_sources () =
+  with_temp_dir (fun root ->
+      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+      write (Filename.concat root "lib/dune") "(library (name sample))\n";
+      let files =
+        List.map (Filename.concat root) [ "lib/one.ml"; "lib/two.ml" ]
+      in
+      List.iter (fun file -> write file "let value = 1\n") files;
+      let output = Buffer.create 256 in
+      let ppf = Format.formatter_of_buffer output in
+      let previous = Logs.reporter () in
+      let reporter = Logs_fmt.reporter ~app:ppf ~dst:ppf () in
+      let result =
+        Fun.protect
+          ~finally:(fun () -> Logs.set_reporter previous)
+          (fun () ->
+            Logs.set_reporter reporter;
+            run_on ~spec:"E205" ~analyze_set:(List.map Fpath.v files) root)
+      in
+      Format.pp_print_flush ppf ();
+      Alcotest.(check int) "both files were read" 2 result.Engine.files_analyzed;
+      List.iter
+        (fun file ->
+          Alcotest.(check bool)
+            ("completed source is named: " ^ file)
+            true
+            (Astring.String.is_infix ~affix:("Analyzed " ^ file)
+               (Buffer.contents output)))
+        files)
+
 (* A disabled nested driver shares its basename with the compiled parent.
    Visiting it first must not make the parent's valid artefact unusable in
    the same run, including when another package has its own test.ml. *)
@@ -341,6 +371,13 @@ let suite =
         test_records_a_check_that_raised;
       Alcotest.test_case "names an unclaimed file given explicitly" `Quick
         test_names_an_unclaimed_file_given_explicitly;
+    ] )
+
+let progress_suite =
+  ( "progress",
+    [
+      Alcotest.test_case "names each completed source during analysis" `Quick
+        test_file_progress_names_completed_sources;
     ] )
 
 let test_catalogue_directory_discovers_authored_sources () =
