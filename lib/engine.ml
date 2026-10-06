@@ -565,6 +565,7 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
     | exn ->
         { no_outcome with failed = [ failure_of_exn ~file:filename_s exn ] }
   in
+  Log.info (fun m -> m "Analyzed %s" filename_s);
   { outcome with dropped = List.rev !excluded_acc }
 
 (** Walk [files] in parallel across [domain_mgr]'s executor pool; the pool
