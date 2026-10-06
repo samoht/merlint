@@ -170,7 +170,7 @@ Test multi-line suite definition:
 
 Test good examples - should find no issues:
   $ merlint --build -r E617 good/test_config.ml good/test_parser.ml good/test_user_auth.ml
-  Dune root: $TESTCASE_ROOT/
+  Dune root: $TESTCASE_ROOT
   Running merlint analysis...
   
   Analyzing 3 files

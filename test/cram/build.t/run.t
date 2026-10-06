@@ -46,6 +46,6 @@ not get that far. Both halves are named resolved, because a caller checking a
 relative argument against a root needs to see where it landed:
 
   $ merlint --build -r E100 alpha ../outside 2>&1 >/dev/null
-  merlint: $TESTCASE_ROOT/outside is outside the dune root $TESTCASE_ROOT/proj/
+  merlint: $TESTCASE_ROOT/outside is outside the dune root $TESTCASE_ROOT/proj
   merlint: nothing was analysed, because no rule reads a source from outside the root the run resolved.
   [4]

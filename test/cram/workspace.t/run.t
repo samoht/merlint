@@ -50,7 +50,7 @@ workspace it is already there and stays put.
 
   $ cd ../ws
   $ merlint pkg | sed -n '1p'
-  Dune root: $TESTCASE_ROOT/ws/
+  Dune root: $TESTCASE_ROOT/ws
 
 A declaration that does not apply here is a note, not a refusal. This is what a
 second working tree of the checkout sees, since no workspace reaches it: the

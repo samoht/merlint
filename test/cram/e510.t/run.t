@@ -57,7 +57,7 @@ so the rule's own remedy -- declare a source -- would change the record under
 assertion. Test files are left alone:
 
   $ merlint --build -r E510 test/test_reporter.ml
-  Dune root: $TESTCASE_ROOT/
+  Dune root: $TESTCASE_ROOT
   Running merlint analysis...
   
   Analyzing 1 files

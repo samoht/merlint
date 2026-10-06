@@ -132,9 +132,11 @@ beside it:
   Analyzing 2 files
   Summary: ✓ 0 total issues (applied 1 rule)
 
-And a package holds its metadata with no dune file and no source. E500 reads
-it, and finds the package has no .ocamlformat:
+And a package holds its metadata with no dune file and no source. It is a
+project inside the root t, which has its .ocamlformat; E500 reads the package,
+and finds it has none:
 
+  $ touch t/.ocamlformat
   $ mkdir t/pkg && printf '(lang dune 3.0)\n(package (name pkg))\n' > t/pkg/dune-project
   $ merlint -r E500 t/pkg 2>&1 | grep -E 'merlint:|Analyzing|E500|Summary'
   Analyzing 0 files

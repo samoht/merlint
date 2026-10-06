@@ -191,7 +191,7 @@ run was not.
   > type t = int
   > EOF
   $ merlint --build -r E425 gated/glib.mli
-  Dune root: $TESTCASE_ROOT/
+  Dune root: $TESTCASE_ROOT
   Running merlint analysis...
   
   Analyzing 1 files
