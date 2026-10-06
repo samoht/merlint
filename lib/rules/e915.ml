@@ -1,21 +1,23 @@
 type finding = Missing_tags | Missing_org | Unknown_topic of string
 type payload = { package : string; opam : string; findings : finding list }
 
+(* A tag [ns:value] carries a namespace ([org:], [area:], [std:], ...); a
+   topic from categories.toml never contains a colon. *)
+let namespace tag =
+  match String.index_opt tag ':' with
+  | Some i when i > 0 -> Some (String.sub tag 0 i)
+  | _ -> None
+
 let check_tags ~topics ~has_tags tags =
   let findings = ref [] in
   (if not has_tags then findings := [ Missing_tags ]
    else
-     let has_org =
-       List.exists
-         (fun t -> String.length t >= 4 && String.sub t 0 4 = "org:")
-         tags
-     in
+     let has_org = List.exists (fun t -> namespace t = Some "org") tags in
      if not has_org then findings := Missing_org :: !findings;
      if topics <> [] then
        List.iter
          (fun tag ->
-           let is_org = String.length tag >= 4 && String.sub tag 0 4 = "org:" in
-           if (not is_org) && not (List.mem tag topics) then
+           if namespace tag = None && not (List.mem tag topics) then
              findings := Unknown_topic tag :: !findings)
          tags);
   List.rev !findings
