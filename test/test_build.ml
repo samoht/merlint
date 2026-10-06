@@ -291,6 +291,83 @@ let test_wait_cancelled () =
     "the holder let go at the word, after the cancel" true
     (release () = `Released)
 
+(* The reason of each shared-cache miss in the trace of the last dune run at
+   [root], read with [dune trace cat], each once. *)
+let cache_miss_reasons root =
+  let trace = Filename.concat root "_build/trace.csexp" in
+  let ic =
+    Unix.open_process_args_in "dune"
+      [| "dune"; "trace"; "cat"; "--trace-file"; trace |]
+  in
+  let rec read acc =
+    match input_line ic with
+    | exception End_of_file -> acc
+    | line when not (Astring.String.is_infix ~affix:{|"name":"miss"|} line) ->
+        read acc
+    | line -> (
+        match Astring.String.cut ~sep:{|"reason":"|} line with
+        | None -> read acc
+        | Some (_, rest) -> (
+            match Astring.String.cut ~sep:{|"|} rest with
+            | None -> read acc
+            | Some (reason, _) -> read (reason :: acc)))
+  in
+  let reasons = read [] in
+  match Unix.close_process_in ic with
+  | Unix.WEXITED 0 -> List.sort_uniq String.compare reasons
+  | _ -> Alcotest.failf "dune trace cat --trace-file %s failed" trace
+
+(* A merlint that [dune exec] started inherits INSIDE_DUNE, which tells a dune
+   that it runs as an action of another one. That dune keeps every rule out of
+   the shared cache and digests the choice into each rule, so it rebuilds from
+   source what the cache and the build directory already hold. merlint's build
+   is a build of its own root and no other dune's action, so each rule it runs
+   is looked up in the shared cache. The cache starts empty here, so every
+   lookup misses, for the one reason an empty cache gives. *)
+let test_build_reaches_the_shared_cache () =
+  with_temp_dir @@ fun root ->
+  write (Filename.concat root "dune-project") "(lang dune 3.0)\n";
+  write (Filename.concat root "lib/dune") "(library (name foo))\n";
+  write (Filename.concat root "lib/foo.ml") good;
+  (* The shared cache is on by the user's configuration, as on a developer's
+     machine, and named by no DUNE_CACHE, which would win over INSIDE_DUNE: what
+     turns it off can only be what merlint hands dune. *)
+  write
+    (Filename.concat root "config/dune/config")
+    "(lang dune 3.0)\n(cache enabled)\n";
+  let set =
+    [
+      ("INSIDE_DUNE", Filename.concat root "_build/default");
+      ("DUNE_TRACE", "+cache");
+      ("XDG_CACHE_HOME", Filename.concat root "cache");
+      ("XDG_CONFIG_HOME", Filename.concat root "config");
+    ]
+  in
+  let replaced entry =
+    List.exists
+      (fun name -> Astring.String.is_prefix ~affix:(name ^ "=") entry)
+      ("DUNE_CACHE" :: List.map fst set)
+  in
+  let env =
+    Array.of_list
+      (List.filter
+         (fun e -> not (replaced e))
+         (Array.to_list (Unix.environment ()))
+      @ List.map (fun (name, value) -> name ^ "=" ^ value) set)
+  in
+  Eio_main.run @@ fun eio ->
+  (match
+     Build.ensure_project_built ~env ~root:(Fpath.v root)
+       ~scopes:[ Fpath.v (Filename.concat root "lib") ]
+       ~targets:[]
+       (Eio.Stdenv.process_mgr eio)
+   with
+  | Ok () -> ()
+  | Error unbuilt -> Alcotest.fail (Build.message unbuilt));
+  Alcotest.(check (list string))
+    "every rule was looked up in the shared cache" [ "not found in cache" ]
+    (cache_miss_reasons root)
+
 let suite =
   ( "build",
     [
@@ -310,4 +387,7 @@ let suite =
         test_free_at_once;
       Alcotest.test_case "a wait for dune's build lock ends at a cancel" `Quick
         test_wait_cancelled;
+      Alcotest.test_case
+        "a build started under dune exec reaches the shared cache" `Quick
+        test_build_reaches_the_shared_cache;
     ] )
