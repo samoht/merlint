@@ -1170,8 +1170,9 @@ let project_indexes ~fs ~monorepo ~installed ~index_roots =
 
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
-    ?(include_vendored = false) ?(json_output = false) files =
-  let load_file = load_file_via_eio fs in
+    ?(include_vendored = false) ?(json_output = false)
+    ?(overlay = Overlay.empty) files =
+  let load_file = Overlay.load overlay (load_file_via_eio fs) in
   let files, project_root =
     match redirect_analysis files with
     | Some (files, workspace) -> (files, workspace)
@@ -1213,7 +1214,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
          mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     build_index whole_index rule_filter show_profile ~bail
-    ~exclude:exclude_patterns ~include_vendored
+    ~exclude:(exclude_patterns @ Overlay.absent ~root:project_root overlay)
+    ~include_vendored
 
 let files =
   let doc =
@@ -1258,6 +1260,15 @@ let show_config_flag =
      files)"
   in
   Arg.(value & flag & info [ "show-config" ] ~doc)
+
+let overlay_flag =
+  let doc =
+    "Read files as $(docv) says, the overlay of $(b,go build -overlay): a JSON \
+     object whose $(b,Replace) member maps each path, absolute or relative to \
+     the working directory, to the file holding the contents to read in its \
+     place, or to the empty string for a path to leave out of the run."
+  in
+  Arg.(value & opt (some file) None & info [ "overlay" ] ~docv:"FILE" ~doc)
 
 let build_flag =
   let doc =
@@ -1321,13 +1332,25 @@ let parse_rule_filter rules_spec =
           (* Same refusal: no rule was selected, so no rule ran. *)
           Stdlib.exit Merlint_doc.Exit_status.refused)
 
+(* An overlay merlint cannot read is refused: a run that read the files as
+   they are would answer a question the caller did not ask. *)
+let parse_overlay = function
+  | None -> Overlay.empty
+  | Some path -> (
+      match Overlay.of_file path with
+      | Ok overlay -> overlay
+      | Error msg ->
+          Fmt.epr "merlint: %s@." msg;
+          Stdlib.exit Merlint_doc.Exit_status.refused)
+
 let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
-    ~include_vendored files () =
+    ~include_vendored ~overlay files () =
   check_configuration files;
   refuse_missing_paths files;
   if show_config then show_configuration files
   else
     let rule_filter = parse_rule_filter rules_spec in
+    let overlay = parse_overlay overlay in
     let json_output = Observe.json_enabled () in
     (* The display owns whichever stream it is given, so under --json stdout
        belongs to the document alone. *)
@@ -1339,16 +1362,16 @@ let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
     let fs = Eio.Stdenv.fs env in
     let domain_mgr = Eio.Stdenv.domain_mgr env in
     analyze_files mgr clock fs domain_mgr ~exclude_patterns ?rule_filter
-      ~show_profile ~build ~bail ~include_vendored ~json_output files
+      ~show_profile ~build ~bail ~include_vendored ~json_output ~overlay files
 
 let analyze_term =
   let json_log_reporter ~app:_ ~base:_ () = Observe.reporter () in
   Term.(
-    const (fun e r p bail c b vendored f u ->
+    const (fun e r p bail c b vendored overlay f u ->
         main e r ~show_profile:p ~show_config:c ~build:b ~bail
-          ~include_vendored:vendored f u)
+          ~include_vendored:vendored ~overlay f u)
     $ exclude_flag $ rules_flag $ profile_flag $ bail_flag $ show_config_flag
-    $ build_flag $ include_vendored_flag $ files
+    $ build_flag $ include_vendored_flag $ overlay_flag $ files
     $ Observe.setup ~json_reporter:(Some json_log_reporter) "merlint")
 
 let exits = Merlint_doc.Exit_status.exits
