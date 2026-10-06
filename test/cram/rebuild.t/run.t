@@ -168,7 +168,7 @@ neither reported nor called clean.
   ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/u/lib/ulib.ml
   Building the file above, then analysing it again.
-  merlint: the project does not build: Command failed with exit code 1: Entering directory 'u'
+  merlint: the project does not build: Command failed with exit code 1: Entering directory '$TESTCASE_ROOT/u'
   File "lib/dune", line 3, characters 12-36:
   3 |  (libraries no-such-library-anywhere))
                   ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -176,7 +176,7 @@ neither reported nor called clean.
   -> required by library "ulib" in _build/default/lib
   -> required by _build/default/lib/.ulib.objs/byte/ulib.cmi
   -> required by alias lib/check
-  Leaving directory 'u'
+  Leaving directory '$TESTCASE_ROOT/u'
   merlint: nothing was analysed, because a verdict computed without the artefacts its rules read is not a verdict about this code.
   [4]
 
