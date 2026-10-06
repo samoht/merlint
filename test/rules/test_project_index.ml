@@ -27,12 +27,21 @@ let with_fixture ~allow_empty ~artifact ~other_empty ~test_tool f =
       write "support/support.ml" "let answer = 42\n";
       write "support/README.md" "Support\n";
       write "support/LICENSE.md" "ISC\n";
+      Unix.mkdir (Filename.concat dir "tool") 0o755;
+      write "tool/dune-project" "(lang dune 3.21)\n(package (name tool))\n";
+      write "tool/tool.opam" "opam-version: \"2.0\"\n";
+      write "tool/dune"
+        "(executable (name tool) (public_name tool) (package tool))\n";
+      write "tool/tool.ml" "let () = ()\n";
+      write "tool/README.md" "Tool\n";
+      write "tool/LICENSE.md" "ISC\n";
       write "dune"
         ("(executable (name helper) (modules helper) (libraries support))\n"
         ^ (if test_tool then
              "(rule (alias runtest) (package bundle) (action (run \
               %{exe:helper.exe})))\n"
            else "")
+        ^ "(rule (alias runtest) (package bundle) (action (run %{bin:tool})))\n"
         ^ artifact);
       write "helper.ml" "let () = ignore Support.answer\n";
       write "main.ml" "let () = ()\n";
@@ -51,48 +60,54 @@ let with_fixture ~allow_empty ~artifact ~other_empty ~test_tool f =
       in
       f ctx)
 
+(* Every fixture's root rule runs [%{bin:tool}], which the in-tree package
+   [tool] installs and [bundle] does not declare: [missing] is the E941 count
+   that demand earns. *)
 let check ?(test_tool = true) ~allow_empty ~artifact ~other_empty ~metadata
-    ~dependency () =
+    ~dependency ~missing () =
   with_fixture ~allow_empty ~artifact ~other_empty ~test_tool @@ fun ctx ->
   let findings rule = Merlint.Rule.Run.project rule ctx |> List.length in
   Alcotest.(check int) "metadata findings" metadata (findings Merlint.E913.rule);
   Alcotest.(check int)
     "dependency findings" dependency
-    (findings Merlint.E943.rule)
+    (findings Merlint.E943.rule);
+  Alcotest.(check int)
+    "missing dependency findings" missing
+    (findings Merlint.E941.rule)
 
 let suite =
   ( "project_index",
     [
       Alcotest.test_case "declared collector keeps private test tools" `Quick
         (check ~allow_empty:true ~artifact:"" ~other_empty:false ~metadata:0
-           ~dependency:0);
+           ~dependency:0 ~missing:0);
       Alcotest.test_case "declared collector keeps private development tools"
         `Quick
         (check ~test_tool:false ~allow_empty:true ~artifact:""
-           ~other_empty:false ~metadata:0 ~dependency:0);
+           ~other_empty:false ~metadata:0 ~dependency:0 ~missing:0);
       Alcotest.test_case "ordinary development tools retain package checks"
         `Quick
         (check ~test_tool:false ~allow_empty:false ~artifact:""
-           ~other_empty:false ~metadata:1 ~dependency:1);
+           ~other_empty:false ~metadata:1 ~dependency:1 ~missing:1);
       Alcotest.test_case "ordinary private tools retain package checks" `Quick
         (check ~allow_empty:false ~artifact:"" ~other_empty:false ~metadata:1
-           ~dependency:1);
+           ~dependency:1 ~missing:1);
       Alcotest.test_case "another empty package is no authorization" `Quick
         (check ~allow_empty:false ~artifact:"" ~other_empty:true ~metadata:1
-           ~dependency:1);
+           ~dependency:1 ~missing:1);
       Alcotest.test_case "public library retains package checks" `Quick
         (check ~allow_empty:true
            ~artifact:"(library (name api) (public_name bundle) (modules api))\n"
-           ~other_empty:false ~metadata:1 ~dependency:1);
+           ~other_empty:false ~metadata:1 ~dependency:1 ~missing:1);
       Alcotest.test_case "public binary retains package checks" `Quick
         (check ~allow_empty:true
            ~artifact:
              "(executable (name main) (public_name main) (package bundle) \
               (modules main))\n"
-           ~other_empty:false ~metadata:1 ~dependency:1);
+           ~other_empty:false ~metadata:1 ~dependency:1 ~missing:1);
       Alcotest.test_case "installed file retains package checks" `Quick
         (check ~allow_empty:true
            ~artifact:
              "(install (section share) (package bundle) (files payload.txt))\n"
-           ~other_empty:false ~metadata:1 ~dependency:1);
+           ~other_empty:false ~metadata:1 ~dependency:1 ~missing:1);
     ] )
