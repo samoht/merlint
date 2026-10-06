@@ -1,0 +1,5 @@
+opam-version: "2.0"
+synopsis: "Namespaced tags beside topics"
+tags: ["org:blacksun" "codec" "area:space" "area:encoding" "std:ccsds-133.0-b-2" "hermetic:eio-boundary"]
+maintainer: ["Test"]
+depends: ["ocaml"]
