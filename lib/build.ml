@@ -101,7 +101,8 @@ let target_args ~root targets =
   in
   collect [] targets
 
-let ensure_project_built ~root ~scopes ~targets mgr =
+let ensure_project_built ?(env = Unix.environment ()) ~root ~scopes ~targets mgr
+    =
   let root = Fpath.(to_dir_path (normalize root)) in
   match (check_aliases ~root scopes, target_args ~root targets) with
   | Error msg, _ | _, Error msg -> Error msg
@@ -117,7 +118,7 @@ let ensure_project_built ~root ~scopes ~targets mgr =
           (String.concat " " (List.map Filename.quote requests))
       in
       log_command cmd;
-      match Command.run mgr cmd with
+      match Command.run ~env mgr cmd with
       | Ok _ -> Ok ()
       | Error msg -> Error (classify msg))
 

@@ -30,7 +30,7 @@ let err_exception exn =
   Log.err (fun m -> m "Exception running command: %s" (Printexc.to_string exn));
   err "Exception: %s" (Printexc.to_string exn)
 
-let run mgr cmd =
+let run ?env mgr cmd =
   Log.info (fun m -> m "Running command: %s (cwd: %s)" cmd (Sys.getcwd ()));
   try
     let buf = Buffer.create 256 in
@@ -40,7 +40,7 @@ let run mgr cmd =
     let status =
       Eio.Switch.run @@ fun sw ->
       let proc =
-        Eio.Process.spawn ~sw mgr ~stdout ~stderr ~executable:"/bin/sh"
+        Eio.Process.spawn ~sw mgr ?env ~stdout ~stderr ~executable:"/bin/sh"
           [ "sh"; "-c"; cmd ]
       in
       Eio.Process.await proc
