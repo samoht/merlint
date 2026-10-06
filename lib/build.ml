@@ -101,6 +101,17 @@ let target_args ~root targets =
   in
   collect [] targets
 
+(* INSIDE_DUNE tells a dune that it runs as an action of another dune, and
+   [dune exec] sets it for the program it starts. Such a dune keeps every rule
+   out of the shared cache and digests that choice into each rule, so it
+   rebuilds from source what the cache and the build directory hold. merlint's
+   build is a build of its own root and no other dune's action. *)
+let own_build env =
+  Array.of_list
+    (List.filter
+       (fun entry -> not (Astring.String.is_prefix ~affix:"INSIDE_DUNE=" entry))
+       (Array.to_list env))
+
 let ensure_project_built ?(env = Unix.environment ()) ~root ~scopes ~targets mgr
     =
   let root = Fpath.(to_dir_path (normalize root)) in
@@ -118,7 +129,7 @@ let ensure_project_built ?(env = Unix.environment ()) ~root ~scopes ~targets mgr
           (String.concat " " (List.map Filename.quote requests))
       in
       log_command cmd;
-      match Command.run ~env mgr cmd with
+      match Command.run ~env:(own_build env) mgr cmd with
       | Ok _ -> Ok ()
       | Error msg -> Error (classify msg))
 

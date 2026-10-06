@@ -35,10 +35,12 @@ val ensure_project_built :
 (** [ensure_project_built ?env ~root ~scopes ~targets mgr] runs a single
     [dune build --root <root>] over each exact [target] and the [check] alias of
     each directory in [scopes], in the environment [env], this process's own by
-    default. A directory below [root] becomes [@_build/default/<dir>/check];
-    [root] itself becomes [@_build/default/check]. Naming the context matches
-    the [_build/default] typedtrees merlint reads and avoids building unrelated
-    workspace contexts.
+    default, less INSIDE_DUNE: the build is one of [root] and not an action of
+    the dune that may have started merlint ([dune exec]), so it reads and fills
+    the shared cache. A directory below [root] becomes
+    [@_build/default/<dir>/check]; [root] itself becomes
+    [@_build/default/check]. Naming the context matches the [_build/default]
+    typedtrees merlint reads and avoids building unrelated workspace contexts.
 
     Dune's stderr is captured, because it is the only place the difference
     between {!constructor-Contended} and {!constructor-Broken} is written: both
