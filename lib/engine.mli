@@ -28,6 +28,7 @@ type result = {
   rules_applied : int;
   unresolved_files : string list;
   uncompilable_files : string list;
+  recovered_files : string list;
   unclaimed_files : string list;
   failed : failure list;
 }
@@ -39,8 +40,11 @@ type result = {
     apply.
 
     {!field-unresolved_files} and {!field-uncompilable_files} are the analysed
-    files no typedtree could be had for, apart because a build fixes the first
-    and only editing the source fixes the second. {!field-unclaimed_files} are
+    files no typedtree could be had for: the first because nothing said what to
+    type them against, the second because the typechecker refused them, which a
+    source error does and so does a build tree whose dependency artefacts
+    predate the source. {!field-recovered_files} are the analysed files typed
+    from source because no artefact described them. {!field-unclaimed_files} are
     the files the run was pointed at that no dune stanza claims; reporting them
     is what makes the run's numbers add up. {!field-failed} is the work the run
     began and did not finish: a rule whose body raised, a file whose whole

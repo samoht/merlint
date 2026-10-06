@@ -23,6 +23,7 @@ type result = {
   rules_applied : int;
   unresolved_files : string list;
   uncompilable_files : string list;
+  recovered_files : string list;
   unclaimed_files : string list;
   failed : failure list;
 }
@@ -153,6 +154,18 @@ let warn_uncompilable ~analyzed ~unclaimed stats =
            pp_sample broken));
   broken
 
+(* The files the run typechecked from source because no artefact described
+   them, asked of [analyzed] alone. They were read, so nothing warns about
+   them; a repair build covers them, because a build that rebuilds what they
+   depend on leaves their own artefacts compiled against the interfaces it
+   replaced. *)
+let recovered ~analyzed ~unclaimed stats =
+  let in_scope = path_mem analyzed in
+  let is_unclaimed = path_mem unclaimed in
+  List.filter
+    (fun f -> in_scope f && not (is_unclaimed f))
+    stats.Merlin.recovered_files
+
 (* A source file no dune stanza claims is never analysed, so left silent the run
    reports the verdict of the files it reached as the verdict of the directory
    it was pointed at. Naming them is what makes "Analyzing N files" add up
@@ -243,7 +256,8 @@ let log_backend_stats ~index ~analyzed ~unclaimed backend =
             (if List.length recovered = 1 then "" else "s")
             (if List.length recovered = 1 then "it" else "them")));
   ( warn_unresolved ~index ~analyzed ~unclaimed s,
-    warn_uncompilable ~analyzed ~unclaimed s )
+    warn_uncompilable ~analyzed ~unclaimed s,
+    recovered ~analyzed ~unclaimed s )
 
 (* The whole-repo index builders are meant to run a handful of times per
    analysis (roughly once per project rule). A count orders of magnitude higher
@@ -719,8 +733,8 @@ let run_enabled_rules ?pool ?profiling ~project_ctx ~project_root ~enabled_rules
   (Eio.Promise.await project_promise, Eio.Promise.await file_promise)
 
 let build_result ?(bail = false) ?(unresolved_files = [])
-    ?(uncompilable_files = []) ?(unclaimed_files = []) ?(unevaluated = [])
-    project file_outcomes files_analyzed =
+    ?(uncompilable_files = []) ?(recovered_files = []) ?(unclaimed_files = [])
+    ?(unevaluated = []) project file_outcomes files_analyzed =
   let outcomes = project :: file_outcomes in
   let issues =
     List.sort Rule.Run.compare (List.concat_map (fun o -> o.found) outcomes)
@@ -740,6 +754,7 @@ let build_result ?(bail = false) ?(unresolved_files = [])
     rules_applied = List.length applied;
     unresolved_files;
     uncompilable_files;
+    recovered_files;
     unclaimed_files;
     failed =
       warn_failed
@@ -801,12 +816,13 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
       (unclaimed_files ~project_root ~exclude ~include_vendored
          ~analyze_set:requested_set ~analyze_roots idx_value)
   in
-  let unresolved_files, uncompilable_files =
+  let unresolved_files, uncompilable_files, recovered_files =
     log_backend_stats ~index:idx_value ~analyzed:analyze_set
       ~unclaimed:(List.map Fpath.v unclaimed_files)
       backend
   in
-  build_result ?bail ~unresolved_files ~uncompilable_files ~unclaimed_files
+  build_result ?bail ~unresolved_files ~uncompilable_files ~recovered_files
+    ~unclaimed_files
     ~unevaluated:(Context.unevaluated_questions project_ctx)
     project_results file_results files_analyzed
 

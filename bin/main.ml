@@ -713,6 +713,31 @@ let refuse_unselected ~json_output ~project_root scopes index =
       end;
       Stdlib.exit Merlint_doc.Exit_status.refused
 
+let log_analysing analyze_set =
+  let files_count = Option.map List.length analyze_set in
+  Log.info (fun m ->
+      m "Analysing %s files"
+        (match files_count with None -> "all" | Some n -> string_of_int n))
+
+(* The pass after the repair build, where the first left a file without a
+   typedtree: [true] beside its result when the build ran. *)
+let analyse_repaired ~repair ~project_root analyse result =
+  let {
+    Merlint.Engine.unresolved_files;
+    uncompilable_files;
+    recovered_files;
+    _;
+  } =
+    result
+  in
+  match
+    repair ~project_root
+      ~unread:(unresolved_files @ uncompilable_files)
+      ~recovered:recovered_files
+  with
+  | false -> (false, result)
+  | true -> (true, analyse ())
+
 let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
     ~scopes ~index_is_partial project_root analyze_set analyze_roots
     (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
@@ -721,10 +746,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
   let profiling_state =
     if show_profile then Some (Merlint.Profiling.v ()) else None
   in
-  let files_count = Option.map List.length analyze_set in
-  Log.info (fun m ->
-      m "Analysing %s files"
-        (match files_count with None -> "all" | Some n -> string_of_int n));
+  log_analysing analyze_set;
   let analyse () =
     run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state
       ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
@@ -735,9 +757,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
   (* The engine has built the index by now, so this reads it for free. *)
   refuse_unselected ~json_output ~project_root scopes (build_index ());
   let repaired, result =
-    match repair ~project_root result.Merlint.Engine.unresolved_files with
-    | false -> (false, result)
-    | true -> (true, analyse ())
+    analyse_repaired ~repair ~project_root analyse result
   in
   let {
     Merlint.Engine.issues = all_issues;
@@ -746,6 +766,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
     rules_applied;
     unresolved_files;
     uncompilable_files;
+    recovered_files = _;
     unclaimed_files;
     failed;
   } =
@@ -822,22 +843,29 @@ let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
   in
   attempt ~was_free:false
 
-(* A file nothing could say what to type against: one [dune build] produces the
-   artefact the typedtree-backed rules read, so merlint runs that build itself
-   and looks again, once per run. It runs after a pass rather than before one, so
-   it fires on the files a run really failed to read rather than on every
-   out-of-date artefact. Refusal is what is left when the build changes
-   nothing. *)
-let repair_unresolved ~built ~json_output ~clock ~fs ~index mgr ~project_root
-    files =
-  match files with
+(* A file [unread] has no typedtree: nothing said what to type it against, or
+   the typechecker refused it, which a build tree older than the source does as
+   readily as a source error, since the typecheck reads the dependencies'
+   artefacts as they were built. One [dune build] produces the artefacts the
+   typedtree-backed rules read, so merlint runs that build itself and looks
+   again, once per run. It runs after a pass rather than before one, so it
+   fires on the files a run really failed to read rather than on every
+   out-of-date artefact. The build also covers the [recovered] files, typed from
+   source in that pass: rebuilding what an unread file depends on would leave
+   their artefacts compiled against the interfaces it replaced, and the second
+   pass would refuse them as inconsistent. Refusal is what is left when the
+   build changes nothing. *)
+let repair_unread ~built ~json_output ~clock ~fs ~index mgr ~project_root
+    ~unread ~recovered =
+  match unread with
   | [] -> false
   | _ :: _ when built -> false
-  | files ->
-      let n = List.length files in
+  | unread ->
+      let n = List.length unread in
       if n = 1 then
         Fmt.epr "Building the file above, then analysing it again.@."
       else Fmt.epr "Building the %d files above, then analysing them again.@." n;
+      let files = List.rev_append unread recovered in
       let targets, scopes =
         List.fold_left
           (fun (targets, scopes) file ->
@@ -1180,7 +1208,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   in
   run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build
     ~repair:
-      (repair_unresolved ~built:(Option.is_some build) ~json_output ~clock ~fs
+      (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
          ~index:(fun () -> build_index ())
          mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
