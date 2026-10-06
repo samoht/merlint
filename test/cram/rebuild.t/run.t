@@ -204,3 +204,92 @@ what to type the file against:
   Summary: ✗ 1 total issue (applied 1 rule)
   ✗ Some checks failed. See details above.
     Run `merlint help E105` for the rule's description, hint, and good/bad examples.
+
+A build tree older than the source refuses more than it describes. Built once,
+then edited so that a library gains a value and one consumer uses it, the
+consumer's artefact no longer describes it and its typecheck runs against the
+library's interface as it was built, which has no such value. Dune compiles the
+consumer; the typechecker, reading that stale interface, refuses it. A refusal
+that a build clears is the same as a missing artefact: merlint builds and reads
+it again, and the finding in the consumer is reported:
+
+  $ rm -rf v && mkdir -p v/dep v/user v/mid v/app
+  $ cat > v/dune-project <<'EOF'
+  > (lang dune 3.0)
+  > EOF
+  $ cat > v/dep/dune <<'EOF'
+  > (library
+  >  (name dep))
+  > EOF
+  $ cat > v/dep/dep.ml <<'EOF'
+  > type t = int
+  > 
+  > let x : t = 1
+  > EOF
+  $ cat > v/user/dune <<'EOF'
+  > (library
+  >  (name user)
+  >  (libraries dep))
+  > EOF
+  $ cat > v/user/user.ml <<'EOF'
+  > let y = Dep.x
+  > EOF
+  $ cat > v/mid/dune <<'EOF'
+  > (library
+  >  (name mid)
+  >  (libraries dep))
+  > EOF
+  $ cat > v/mid/mid.ml <<'EOF'
+  > let y : Dep.t = Dep.x
+  > EOF
+  $ cat > v/app/dune <<'EOF'
+  > (library
+  >  (name app)
+  >  (libraries dep mid))
+  > EOF
+  $ cat > v/app/app.ml <<'EOF'
+  > let w : Dep.t = Mid.y
+  > EOF
+  $ dune build --root v @check 2>/dev/null
+  $ cat > v/dep/dep.ml <<'EOF'
+  > type t = int
+  > 
+  > let x : t = 1
+  > let z : t = 2
+  > EOF
+  $ cat > v/user/user.ml <<'EOF'
+  > let p () = Printf.printf "%d\n" Dep.z
+  > EOF
+  $ merlint -r E205 v/user/user.ml 2>&1 | grep -E 'refused|Building|user.ml:|Summary'
+  ! 1 file was refused by the typechecker, so nothing describes it and the rules that read a typedtree were skipped. Fix the error the source carries, or build the module it names that nothing has compiled yet.
+  Building the file above, then analysing it again.
+    - v/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
+  Summary: ✗ 1 total issue (applied 1 rule)
+
+That build rebuilds the library, and a file the first pass typechecked against
+the old interface now reads two of them: [mid]'s artefacts were compiled
+against [dep] as it was, [dep]'s are new, and the typechecker refuses the pair
+as inconsistent. Every file the first pass could not read from a current
+artefact is in the build, so the second pass reads each from one:
+
+  $ dune build --root v @check 2>/dev/null
+  $ cat > v/dep/dep.ml <<'EOF'
+  > type t = int
+  > 
+  > let x : t = 1
+  > let z : t = 2
+  > let k : t = 3
+  > EOF
+  $ cat > v/user/user.ml <<'EOF'
+  > let p () = Printf.printf "%d\n" Dep.k
+  > EOF
+  $ cat > v/app/app.ml <<'EOF'
+  > let w : Dep.t = Mid.y
+  > let p () = Printf.printf "%d\n" w
+  > EOF
+  $ merlint -r E205 v/user/user.ml v/app/app.ml 2>&1 | grep -E 'refused|Building|\.ml:|Summary'
+  ! 1 file was refused by the typechecker, so nothing describes it and the rules that read a typedtree were skipped. Fix the error the source carries, or build the module it names that nothing has compiled yet.
+  Building the file above, then analysing it again.
+    - v/app/app.ml:2:11: Consider using Fmt module instead of Printf for better formatting
+    - v/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
+  Summary: ✗ 2 total issues (applied 1 rule)
