@@ -306,3 +306,52 @@ run is clean:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+A dependency-only package -- [(allow_empty)] and nothing installed, which is
+the shape of a monorepo's root package -- lists in its [depends:] what the
+workspace needs from outside it. Its root rule runs tool-bin, which the tool
+package of the same workspace installs: the workspace builds it, and naming
+tool in root.opam would make [opam install --deps-only ./root.opam]
+unsatisfiable, since tool is in no repository. user runs the same binary in its
+tests, and user is published on its own, so user must declare tool:
+
+  $ merlint -r E941 aggregate/
+  Dune root: $TESTCASE_ROOT/aggregate/
+  Running merlint analysis...
+  
+  Analyzing 0 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✗ Project Structure (1 total issues)
+    [E941] Missing runtime dependency (1 issue)
+    When a library in your package's [(libraries L)] resolves to opam package P, P
+    must appear in your package's [depends:]. This includes libraries linked by
+    public executables, since [opam install] builds those through [@install].
+    Otherwise [opam install] from a fresh switch fails for downstream users --
+    your local build only works because P happens to be in the active switch. The
+    fix depends on how you author opam metadata: if you hand-write [<pkg>.opam],
+    add the package to its [depends:]; if you let dune generate [<pkg>.opam] from
+    [dune-project], add it to the [(package (depends ...))] stanza (use
+    [<pkg>.opam.template] only for fields dune can't generate). Builtin libraries
+    (unix, str, threads, ...), build-tool packages dune resolves separately
+    (ocaml, dune, js_of_ocaml), [conf-*] system-library wrappers, and libraries
+    owned by the package itself are exempt.
+    - aggregate/user/user.opam:1:0: user runs %{bin:tool-bin} (from package tool) in a (rule), but tool is missing from user.opam's [depends:]. Add it.
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  ╭───────────────────┬──────────────────────────────────╮
+  │ Category          │ Issues                           │
+  ├───────────────────┼──────────────────────────────────┤
+  │ Project Structure │ 1 (1 missing runtime dependency) │
+  ╰───────────────────┴──────────────────────────────────╯
+  
+  
+  Summary: ✗ 1 total issue (applied 1 rule)
+  ✗ Some checks failed. See details above.
+    Run `merlint help E941` for the rule's description, hint, and good/bad examples.
+  [1]

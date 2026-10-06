@@ -1,0 +1,5 @@
+; user is published on its own, so its tests need tool installed.
+(rule
+ (alias runtest)
+ (action
+  (run %{bin:tool-bin})))
