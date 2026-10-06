@@ -27,7 +27,9 @@ Build bad fixture project:
     [<pkg>.opam.template] only for fields dune can't generate). Builtin libraries
     (unix, str, threads, ...), build-tool packages dune resolves separately
     (ocaml, dune, js_of_ocaml), [conf-*] system-library wrappers, and libraries
-    owned by the package itself are exempt.
+    owned by the package itself are exempt, and a dependency-only package
+    ([(allow_empty)], installing nothing, such as a monorepo's root) is not asked
+    to name the packages its workspace builds.
     - bad/pkg-b/pkg-b.opam:1:0: pkg-b uses library pkg-a.helper (from package pkg-a) via the (libraries ...) of pkg-b, but pkg-a is missing from pkg-b.opam's [depends:]. Add it.
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
@@ -97,7 +99,9 @@ Build bad executable fixture project:
     [<pkg>.opam.template] only for fields dune can't generate). Builtin libraries
     (unix, str, threads, ...), build-tool packages dune resolves separately
     (ocaml, dune, js_of_ocaml), [conf-*] system-library wrappers, and libraries
-    owned by the package itself are exempt.
+    owned by the package itself are exempt, and a dependency-only package
+    ([(allow_empty)], installing nothing, such as a monorepo's root) is not asked
+    to name the packages its workspace builds.
     - bad-exe/pkg-b/pkg-b.opam:1:0: pkg-b uses library pkg-a.helper (from package pkg-a) via the (libraries ...) of a public executable, but pkg-a is missing from pkg-b.opam's [depends:]. Add it.
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
@@ -195,7 +199,9 @@ Pointed at the whole workspace, the index holds pkg-a and the rule decides:
     [<pkg>.opam.template] only for fields dune can't generate). Builtin libraries
     (unix, str, threads, ...), build-tool packages dune resolves separately
     (ocaml, dune, js_of_ocaml), [conf-*] system-library wrappers, and libraries
-    owned by the package itself are exempt.
+    owned by the package itself are exempt, and a dependency-only package
+    ([(allow_empty)], installing nothing, such as a monorepo's root) is not asked
+    to name the packages its workspace builds.
     - unscanned/pkg-b/pkg-b.opam:1:0: pkg-b uses library pkg-a.helper (from package pkg-a) via the (libraries ...) of pkg-b, but pkg-a is missing from pkg-b.opam's [depends:]. Add it.
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
@@ -239,7 +245,9 @@ provider catalogue still names pkg-a, so the same missing dependency is found:
     [<pkg>.opam.template] only for fields dune can't generate). Builtin libraries
     (unix, str, threads, ...), build-tool packages dune resolves separately
     (ocaml, dune, js_of_ocaml), [conf-*] system-library wrappers, and libraries
-    owned by the package itself are exempt.
+    owned by the package itself are exempt, and a dependency-only package
+    ([(allow_empty)], installing nothing, such as a monorepo's root) is not asked
+    to name the packages its workspace builds.
     - unscanned/pkg-b/pkg-b.opam:1:0: pkg-b uses library pkg-a.helper (from package pkg-a) via the (libraries ...) of pkg-b, but pkg-a is missing from pkg-b.opam's [depends:]. Add it.
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
@@ -338,7 +346,9 @@ tests, and user is published on its own, so user must declare tool:
     [<pkg>.opam.template] only for fields dune can't generate). Builtin libraries
     (unix, str, threads, ...), build-tool packages dune resolves separately
     (ocaml, dune, js_of_ocaml), [conf-*] system-library wrappers, and libraries
-    owned by the package itself are exempt.
+    owned by the package itself are exempt, and a dependency-only package
+    ([(allow_empty)], installing nothing, such as a monorepo's root) is not asked
+    to name the packages its workspace builds.
     - aggregate/user/user.opam:1:0: user runs %{bin:tool-bin} (from package tool) in a (rule), but tool is missing from user.opam's [depends:]. Add it.
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)

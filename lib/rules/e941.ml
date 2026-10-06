@@ -1,9 +1,9 @@
-type payload = {
-  package : string;
-  missing_dep : string;
-  used_via : string;
-  source_lib : string;
-}
+type used_via =
+  | Library of { library : string; linked_by : string }
+      (** [library], named in the [(libraries ...)] of [linked_by]. *)
+  | Binary of string  (** [%{bin:NAME}], run by a rule. *)
+
+type payload = { package : string; missing_dep : string; used_via : used_via }
 
 module P = Project_index.Package
 
@@ -41,8 +41,7 @@ let check_lib ~note ~package ~depends_set ~own lib =
             {
               package = P.name package;
               missing_dep = used_pkg;
-              used_via = used_lib;
-              source_lib = lib_name;
+              used_via = Library { library = used_lib; linked_by = lib_name };
             })
 
 let check_runtime_use ~note ~package ~depends_set ~own used_lib =
@@ -53,14 +52,21 @@ let check_runtime_use ~note ~package ~depends_set ~own used_lib =
         {
           package = P.name package;
           missing_dep = used_pkg;
-          used_via = used_lib;
-          source_lib = "a public executable";
+          used_via =
+            Library { library = used_lib; linked_by = "a public executable" };
         }
 
 (* A [%{bin:X}] reference is a tool dependency: the binary is run when a rule or
    cram test fires (build or test time), not linked at runtime. So it is
    satisfied by the providing package appearing in any dependency scope --
-   runtime [depends:], build, or [{with-test}] -- not only runtime. *)
+   runtime [depends:], build, or [{with-test}] -- not only runtime.
+
+   The provider {!Project_index.package_of_binary} names is a package of this
+   workspace, and a dependency-only package -- [(allow_empty)] and nothing
+   installed, the shape of a monorepo's root package -- is not asked for it: it
+   lists what the workspace needs from outside, and is installed alone as
+   [opam install --deps-only <pkg>.opam], where a package of the workspace is in
+   no repository and would make that install unsatisfiable. *)
 let check_bin_use ~note ~package ~depends_set ~build_set ~test_set bin =
   if Dep_deps.is_project_target bin then None
   else
@@ -73,15 +79,15 @@ let check_bin_use ~note ~package ~depends_set ~build_set ~test_set bin =
            || Dep_deps.String_set.mem used_pkg Dep_deps.build_tools
            || Dep_deps.String_set.mem used_pkg depends_set
            || Dep_deps.String_set.mem used_pkg build_set
-           || Dep_deps.String_set.mem used_pkg test_set ->
+           || Dep_deps.String_set.mem used_pkg test_set
+           || P.is_dependency_only package ->
         None
     | Some used_pkg ->
         Some
           {
             package = P.name package;
             missing_dep = used_pkg;
-            used_via = Fmt.str "%%{bin:%s}" bin;
-            source_lib = "(rule)";
+            used_via = Binary bin;
           }
 
 (* E941 should fire only for libraries that [opam install] actually builds,
@@ -179,11 +185,19 @@ let check (ctx : Context.project) =
       if P.is_dependency_only pkg then [] else check_package ~note pkg)
     (Context.index ctx)
 
+let pp_use ppf (p : payload) =
+  match p.used_via with
+  | Library { library; linked_by } ->
+      Fmt.pf ppf
+        "uses library %s (from package %s) via the (libraries ...) of %s"
+        library p.missing_dep linked_by
+  | Binary bin ->
+      Fmt.pf ppf "runs %%{bin:%s} (from package %s) in a (rule)" bin
+        p.missing_dep
+
 let pp ppf p =
-  Fmt.pf ppf
-    "%s uses library %s (from package %s) via the (libraries ...) of %s, but \
-     %s is missing from %s.opam's [depends:]. Add it."
-    p.package p.used_via p.missing_dep p.source_lib p.missing_dep p.package
+  Fmt.pf ppf "%s %a, but %s is missing from %s.opam's [depends:]. Add it."
+    p.package pp_use p p.missing_dep p.package
 
 let rule =
   Rule.v ~code ~title:"Missing runtime dependency"
@@ -201,5 +215,8 @@ let rule =
        [<pkg>.opam.template] only for fields dune can't generate). Builtin \
        libraries (unix, str, threads, ...), build-tool packages dune resolves \
        separately (ocaml, dune, js_of_ocaml), [conf-*] system-library \
-       wrappers, and libraries owned by the package itself are exempt."
+       wrappers, and libraries owned by the package itself are exempt, and a \
+       dependency-only package ([(allow_empty)], installing nothing, such as a \
+       monorepo's root) is not asked to name the packages its workspace \
+       builds."
     ~examples:[] ~pp (Project check)
