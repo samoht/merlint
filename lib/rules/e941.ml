@@ -166,9 +166,17 @@ let check_package ~note package =
   in
   lib_findings @ executable_findings @ bin_findings
 
+(* A dependency-only package installs nothing, so no library or executable of
+   its own reaches [opam install], and its rules run only inside the tree that
+   holds it. A [%{bin:X}] those rules run resolves to an in-tree package, which
+   that tree builds rather than installs; the package's [depends:] is what the
+   tree takes from the switch. A monorepo root package is the case: its opam
+   file is installed alone, where an in-tree name cannot resolve. *)
 let check (ctx : Context.project) =
   let note = Dep_deps.resolution_note ctx ~rule:code in
-  Dep_deps.run_per_package ~check_package:(check_package ~note)
+  Dep_deps.run_per_package
+    ~check_package:(fun pkg ->
+      if P.is_dependency_only pkg then [] else check_package ~note pkg)
     (Context.index ctx)
 
 let pp ppf p =
