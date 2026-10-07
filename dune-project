@@ -12,7 +12,7 @@
 (package
  (name merlint)
  (synopsis "OCaml linter enforcing modern coding conventions")
- (tags (org:blacksun cli test area:static_analysis area:dev_tooling))
+ (tags (org:blacksun command-line-utilities test area:10011000))
  (description "An opinionated OCaml linter that enforces modern OCaml coding conventions and best practices")
  (maintainers "Thomas Gazagnaire <thomas@gazagnaire.org>")
  (authors "Thomas Gazagnaire <thomas@gazagnaire.org>")
