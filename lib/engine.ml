@@ -771,6 +771,14 @@ let build_project_reads build enabled_rules project_ctx =
       |> List.concat_map (fun rule -> Rule.reads rule project_ctx)
       |> build
 
+(* A named file in a cram test's [.t] directory is one of the test's fixtures,
+   which dune never compiles, so it is neither a source to analyse nor one no
+   stanza claims. *)
+let outside_cram_tests index requested_set =
+  Option.map
+    (List.filter (fun file -> not (Project_index.in_cram_test index file)))
+    requested_set
+
 (* One whole analysis pass over [backend], optionally on [pool]. It returns the
    finished result, so the caller is left holding the backend's lifetime and
    nothing else. [requested_set] is the caller's [?analyze_set] as given, which
@@ -781,6 +789,7 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
     ~include_vendored ~backend project_root =
   let idx = lazy (index ?pool ()) in
   let idx_value = Lazy.force idx in
+  let requested_set = outside_cram_tests idx_value requested_set in
   let whole_idx =
     match whole_index with None -> idx | Some f -> lazy (f ())
   in
