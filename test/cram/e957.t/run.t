@@ -16,7 +16,9 @@ Build bad fixture project:
   {"project_root":"$TESTCASE_ROOT/bad/","files_analyzed":8,"rules_applied":1,"total_issues":3,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E957","title":"Source licence outside its package's licence","category":"Project Structure","message":"SPDX-License-Identifier: ISC AND MIT is outside the licence of package lcore (ISC)","location":{"file":"bad/core/extra.ml","start":{"line":3,"column":0},"end":{"line":3,"column":0}}},{"code":"E957","title":"Source licence outside its package's licence","category":"Project Structure","message":"SPDX-License-Identifier: ISC is outside the licence of package lspec (Apache-2.0)","location":{"file":"bad/spec/lspec.ml","start":{"line":3,"column":0},"end":{"line":3,"column":0}}},{"code":"E957","title":"Source licence outside its package's licence","category":"Project Structure","message":"SPDX-License-Identifier: Apache-2.0 is outside the licence of package lcore (ISC)","location":{"file":"bad/test/test.ml","start":{"line":3,"column":0},"end":{"line":3,"column":0}}}],"excluded":[]}
   [1]
 
-Test good example - every header names a licence its package declares:
+Test good example - every header names a licence its package declares. A
+private library, helpers, is installed by no package, so the ISC header it
+carries is not held to the licence of lspec, whose test links it:
 Build good fixture project:
   $ (cd good && dune build @check)
 
@@ -24,7 +26,7 @@ Build good fixture project:
   Dune root: $TESTCASE_ROOT/good/
   Running merlint analysis...
   
-  Analyzing 7 files
+  Analyzing 9 files
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)

@@ -1,0 +1,4 @@
+(test
+ (name spec_test)
+ (package lspec)
+ (libraries lspec helpers))
