@@ -108,19 +108,34 @@ let test_application_cache_without_implementation () =
   Merlint.File_view.iter_applications v (fun _ -> incr calls);
   Alcotest.(check int) "no calls" 0 !calls
 
+(* Every domain says it asks before it asks, and the load does not answer
+   until all four have said so: each of the other three asks while the first
+   load is still running, so a view that loaded again for them would. *)
 let test_typedtree_loaded_across_domains () =
   Eio_main.run @@ fun env ->
   let typedtree_calls = Atomic.make 0 in
+  let asked = ref 0
+  and lock = Mutex.create ()
+  and all_asked = Condition.create () in
+  let ask () =
+    Mutex.protect lock (fun () ->
+        incr asked;
+        Condition.broadcast all_asked)
+  in
   let v =
     view "parallel.ml" (fun () ->
         ignore (Atomic.fetch_and_add typedtree_calls 1);
-        Unix.sleepf 0.05;
+        Mutex.protect lock (fun () ->
+            while !asked < 4 do
+              Condition.wait all_asked lock
+            done);
         Ok (Some (empty_implementation, Merlin.Recorded)))
   in
   let dm = Eio.Stdenv.domain_mgr env in
   let results =
-    Merlint.Fs.with_pool dm @@ fun pool ->
+    Merlint.Fs.with_pool dm ~domain_count:4 @@ fun pool ->
     Merlint.Fs.parallel_map pool [ 1; 2; 3; 4 ] (fun _ ->
+        ask ();
         Merlint.File_view.is_resolved v)
   in
   Alcotest.(check (list bool)) "all resolved" [ true; true; true; true ] results;
