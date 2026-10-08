@@ -73,12 +73,14 @@ let selected ctx file =
   try ctx.Context.in_analyze_set (Context.resolve ctx file)
   with Invalid_argument _ -> false
 
-(* The files a package owns: those of its libraries and of the executable and
-   test stanzas that name it. *)
+(* The files a package owns: those of the libraries it installs and of the
+   executable and test stanzas that name it. A private library is installed by
+   no package, so no package's licence governs it. *)
 let package_files ctx pkg =
   let name = Project_index.Package.name pkg in
   let libraries =
     Project_index.package_libraries pkg
+    |> List.filter (fun lib -> Project_index.Library.public_name lib <> None)
     |> List.concat_map Project_index.Library.files
   in
   let stanzas =
