@@ -77,14 +77,14 @@ itself asks Dune for the same alias a run given [--build] asks for:
 
   $ rm -rf t/_build
   $ merlint -v -r E205 t/lib/mylib.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/t/' '@_build/default/lib/check'
+  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '_build' '@_build/default/lib/check'
 
 A run given [--build] has already had its build. The repair does not run a
 second one on top of it:
 
   $ rm -rf t/_build
   $ merlint -v --build -r E205 t/lib/mylib.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/t/' '@_build/default/lib/check'
+  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '_build' '@_build/default/lib/check'
 
 An executable helper is compiled by the executable target that owns it. The
 directory check alias asks Dune for its typedtree, while the exact target makes
@@ -105,7 +105,7 @@ belong to the same repair:
   > EOF
   $ rm -rf t/_build
   $ merlint -v -r E205 t/app/helper.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/t/' '@_build/default/app/check' '_build/default/app/runner.exe'
+  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '_build' '@_build/default/app/check' '_build/default/app/runner.exe'
 
 A build tree can lose an artefact its stanza still names. Built once, then
 stripped of the executable's typedtrees, the helper has a stanza and no

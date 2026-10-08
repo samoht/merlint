@@ -39,7 +39,7 @@ index settles it: the run asks dune for the test's own directory and reads no
 typed tree at all.
 
   $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' '@_build/default/app/test/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/test/check'
   $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep -o 'cmt_reads=[0-9]* typechecks=[0-9]*'
   cmt_reads=0 typechecks=0
 
@@ -48,7 +48,7 @@ reference scan answers for it: the run asks dune for the directory of every
 library source beside the test's own,
 
   $ merlint -v --build -r E610 app/test/test_nowhere.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' '@_build/default/app/test/check' '@_build/default/app/lib/check' '@_build/default/gadgets/lib/check' '@_build/default/widgets/lib/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/test/check' '@_build/default/app/lib/check' '@_build/default/gadgets/lib/check' '@_build/default/widgets/lib/check'
 
 every one of those reads finds its artefact,
 
@@ -66,15 +66,15 @@ beside it (`app/lib` under `app` here), and the whole project, asked for by
 naming nothing, is the bare alias alone:
 
   $ merlint -v --build -r E610 app app/test/test_nowhere.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' '@_build/default/app/check' '@_build/default/app/test/check' '@_build/default/gadgets/lib/check' '@_build/default/widgets/lib/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/check' '@_build/default/app/test/check' '@_build/default/gadgets/lib/check' '@_build/default/widgets/lib/check'
   $ merlint -v --build -r E610 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' '@_build/default/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/check'
 
 E715 reads `app/fuzz/fuzz.ml` whatever file of `app` the run is about, so a run
 over the library source asks dune for the runner's directory beside the
 source's own, and reads the runner rather than skipping it:
 
   $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' '@_build/default/app/lib/check' '@_build/default/app/fuzz/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/lib/check' '@_build/default/app/fuzz/check'
   $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep -o 'cmt_hits=[0-9]* cmt_misses=[0-9]*'
   cmt_hits=1 cmt_misses=0

@@ -33,14 +33,19 @@ val ensure_project_built :
   _ Eio.Process.mgr ->
   (unit, unbuilt) result
 (** [ensure_project_built ?env ~root ~scopes ~targets mgr] runs a single
-    [dune build --root <root>] over each exact [target] and the [check] alias of
-    each directory in [scopes], in the environment [env], this process's own by
-    default, less INSIDE_DUNE: the build is one of [root] and not an action of
-    the dune that may have started merlint ([dune exec]), so it reads and fills
-    the shared cache. A directory below [root] becomes
-    [@_build/default/<dir>/check]; [root] itself becomes
-    [@_build/default/check]. Naming the context matches the [_build/default]
-    typedtrees merlint reads and avoids building unrelated workspace contexts.
+    [dune build --root <root> --build-dir <build>] over each exact [target] and
+    the [check] alias of each directory in [scopes], in the environment [env],
+    this process's own by default, less INSIDE_DUNE: the build is one of [root]
+    and not an action of the dune that may have started merlint ([dune exec]),
+    so it reads and fills the shared cache. [<build>] is {!Dune.Root.build_dir}
+    of [root], the directory whose [default] context holds the typedtrees
+    merlint reads, so the build writes where the rules read, whatever
+    [DUNE_BUILD_DIR] says. When [<build>] is under [root], a directory below
+    [root] becomes [@<build>/default/<dir>/check] and [root] itself
+    [@<build>/default/check]: naming the context avoids building unrelated
+    workspace contexts. An external [<build>] has no such path, so the requests
+    are source-relative ([@<dir>/check]) and Dune builds them in every context
+    of the workspace.
 
     Dune's stderr is captured, because it is the only place the difference
     between {!constructor-Contended} and {!constructor-Broken} is written: both

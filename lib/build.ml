@@ -48,53 +48,65 @@ let log_command cmd =
       Fmt.epr "Running: %s@.    cwd: %s@." cmd (Sys.getcwd ())
   | _ -> ()
 
-(* How dune names the [check] alias of the directory [rel] on its command line.
-   [rel] is relative to the dune root, which is where dune resolves it from. *)
-let alias_of_rel rel =
-  Fmt.str "@@_build/default/%a/check" Fpath.pp (Fpath.rem_empty_seg rel)
+(* How dune names [path], relative to the dune root, on its command line: under
+   the default context's directory [context_prefix] when that is below the
+   root, and as the source path otherwise. *)
+let request_path ~context_prefix path =
+  let path =
+    match context_prefix with
+    | None -> path
+    | Some prefix -> Fpath.(prefix // path)
+  in
+  Fpath.(normalize path |> rem_empty_seg)
+
+(* The [check] alias of the directory [rel]. *)
+let alias_of_rel ~context_prefix rel =
+  Fmt.str "@@%a/check" Fpath.pp (request_path ~context_prefix rel)
+
+let root_alias ~context_prefix =
+  match context_prefix with
+  | None -> "@check"
+  | Some prefix -> alias_of_rel ~context_prefix:None prefix
 
 (* The [check] alias to ask [dune build] for on behalf of [scope]: the bare one
    at [root] itself, the directory's own below it. A scope [root] does not
    contain has no alias here. *)
-let check_alias ~root scope =
+let check_alias ~root ~context_prefix scope =
   let scope = Fpath.(to_dir_path (normalize scope)) in
   if not (Fpath.is_prefix root scope) then err_outside_root ~root scope
   else
     match Fpath.relativize ~root scope with
     | None -> err_outside_root ~root scope
-    | Some rel when Fpath.equal rel (Fpath.v "./") -> Ok "@_build/default/check"
-    | Some rel -> Ok (alias_of_rel rel)
+    | Some rel when Fpath.equal rel (Fpath.v "./") ->
+        Ok (root_alias ~context_prefix)
+    | Some rel -> Ok (alias_of_rel ~context_prefix rel)
 
 (* One alias per scope, in the order given and without repeats, so two files of
    one directory name that directory once. *)
-let check_aliases ~root scopes =
+let check_aliases ~root ~context_prefix scopes =
   let rec collect acc = function
     | [] -> Ok (List.rev acc)
     | scope :: rest -> (
-        match check_alias ~root scope with
+        match check_alias ~root ~context_prefix scope with
         | Error msg -> Error msg
         | Ok alias when List.mem alias acc -> collect acc rest
         | Ok alias -> collect (alias :: acc) rest)
   in
   collect [] scopes
 
-let target_of_path ~root target =
+let target_of_path ~root ~context_prefix target =
   let target = Fpath.(normalize target |> rem_empty_seg) in
   if not (Fpath.is_prefix root target) then err_outside_root ~root target
   else
     match Fpath.relativize ~root target with
     | None -> err_outside_root ~root target
-    | Some rel ->
-        Fmt.kstr
-          (fun target -> Ok target)
-          "_build/default/%a" Fpath.pp
-          Fpath.(rem_empty_seg rel)
+    | Some rel -> Ok (Fpath.to_string (request_path ~context_prefix rel))
 
-let target_args ~root targets =
+let target_args ~root ~context_prefix targets =
   let rec collect acc = function
     | [] -> Ok (List.rev acc)
     | target :: rest -> (
-        match target_of_path ~root target with
+        match target_of_path ~root ~context_prefix target with
         | Error msg -> Error msg
         | Ok target when List.mem target acc -> collect acc rest
         | Ok target -> collect (target :: acc) rest)
@@ -115,17 +127,31 @@ let own_build env =
 let ensure_project_built ?(env = Unix.environment ()) ~root ~scopes ~targets mgr
     =
   let root = Fpath.(to_dir_path (normalize root)) in
-  match (check_aliases ~root scopes, target_args ~root targets) with
+  (* The directory the typedtree readers read ({!Dune.Root.build_dir}), passed
+     to the child dune, which would otherwise take [DUNE_BUILD_DIR] for a root
+     that is not this process's own. *)
+  let build_dir =
+    Fpath.(v (Dune.Root.build_dir (to_string root)) |> normalize |> to_dir_path)
+  in
+  let build_dir_argument =
+    Option.value ~default:build_dir (Fpath.rem_prefix root build_dir)
+  in
+  let context_prefix = Fpath.rem_prefix root Fpath.(build_dir / "default") in
+  match
+    ( check_aliases ~root ~context_prefix scopes,
+      target_args ~root ~context_prefix targets )
+  with
   | Error msg, _ | _, Error msg -> Error msg
   | Ok aliases, Ok targets -> (
       let requests =
         match aliases @ targets with
-        | [] -> [ "@_build/default/check" ]
+        | [] -> [ root_alias ~context_prefix ]
         | requests -> requests
       in
       let cmd =
-        Fmt.str "dune build --root %s %s"
+        Fmt.str "dune build --root %s --build-dir %s %s"
           (Filename.quote (Fpath.to_string root))
+          (Filename.quote Fpath.(to_string (rem_empty_seg build_dir_argument)))
           (String.concat " " (List.map Filename.quote requests))
       in
       log_command cmd;
