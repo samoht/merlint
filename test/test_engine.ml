@@ -204,6 +204,26 @@ let test_names_an_unclaimed_file_given_explicitly () =
         "a named file a stanza does claim leaves the set empty" []
         (relative (run_on ~analyze_set:[ claimed ] root)))
 
+(* A cram test's [.t] directory holds its fixtures, which dune does not
+   compile, so naming one -- as the pre-commit lint names every source a commit
+   adds -- is naming a file outside the build: neither a source no stanza
+   claims nor a source to analyse. *)
+let test_a_named_fixture_is_not_unclaimed () =
+  with_temp_dir (fun root ->
+      fuzz_shape_project root;
+      write
+        (Filename.concat root "test/dune")
+        "(cram (applies_to :whole_subtree))\n";
+      write (Filename.concat root "test/run.t/fixture.ml") "let w = 4\n";
+      let fixtures =
+        [ Fpath.v (Filename.concat root "test/run.t/fixture.ml") ]
+      in
+      let result = run_on ~analyze_set:fixtures root in
+      Alcotest.(check (list string))
+        "no fixture is reported" [] result.Engine.unclaimed_files;
+      Alcotest.(check int)
+        "and none is analysed as a source" 0 result.Engine.files_analyzed)
+
 let test_file_progress_names_completed_sources () =
   with_temp_dir (fun root ->
       write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
@@ -371,6 +391,8 @@ let suite =
         test_records_a_check_that_raised;
       Alcotest.test_case "names an unclaimed file given explicitly" `Quick
         test_names_an_unclaimed_file_given_explicitly;
+      Alcotest.test_case "a named fixture is not unclaimed" `Quick
+        test_a_named_fixture_is_not_unclaimed;
     ] )
 
 let progress_suite =
