@@ -2658,6 +2658,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>A stanza's [(libraries ...)] entry is dead when no compilation unit of that library appears in the imports the compiler recorded in the stanza's [.cmt] files. Imports are matched by object name (an internal [wire.ml] of library [spy] is [Spy__Wire], never [Wire]), so doc comments and source-basename collisions cannot mask a dead entry. Remove the entry or use the library. [(re_export ...)] entries, stanzas with [-linkall], C-shipping libraries under [(foreign_stubs ...)] stanzas, virtual-library implementations, and stanzas with missing, stale or partial artefacts (the truncated ones a failed compilation leaves) are not flagged.</p></div>
 </div>
+<div class="error-card" id="E957">
+    <div>
+        <span class="error-code">E957</span>
+        <span class="error-title">Source licence outside its package's licence</span>
+    </div>
+    <div class="error-hint"><p>A source file's SPDX-License-Identifier names a licence its opam package's license field does not declare. Either the file carries the wrong header, or the package under-declares its licence: code adapted from another project keeps that project's licence, so declare it on the package (for example &quot;ISC AND Apache-2.0&quot;) or move the file into a package of its own.</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>
