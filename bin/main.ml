@@ -1104,10 +1104,11 @@ let index_roots_of_files = function
   | [] -> None
   | xs -> Some (List.map resolve_index_root xs)
 
-let build_project_index ~fs ~monorepo ?roots ?pool ?installed () =
+let build_project_index ~fs ~monorepo ?roots ?pool ?installed ?switch_root () =
   let t0 = Unix.gettimeofday () in
   let idx =
-    Project_index.build ?pool ~cache:true ?roots ?installed ~fs ~monorepo ()
+    Project_index.build ?pool ~cache:true ?roots ?installed ?switch_root ~fs
+      ~monorepo ()
   in
   Log.info (fun m ->
       m "Project_index.build: %.0f ms" ((Unix.gettimeofday () -. t0) *. 1000.0));
@@ -1141,6 +1142,7 @@ let installed_index_mode rule_filter =
    a caller that narrowed nothing gets the first one back, so there is one
    scan. *)
 let project_indexes ~fs ~monorepo ~installed ~index_roots =
+  let switch_root = Option.map Fpath.v (Sys.getenv_opt "OPAM_SWITCH_PREFIX") in
   let scoped = ref None in
   let build_index ?pool () =
     match !scoped with
@@ -1148,7 +1150,7 @@ let project_indexes ~fs ~monorepo ~installed ~index_roots =
     | None ->
         let index =
           build_project_index ~fs ~monorepo ?roots:index_roots ~installed ?pool
-            ()
+            ?switch_root ()
         in
         scoped := Some index;
         index
@@ -1161,7 +1163,8 @@ let project_indexes ~fs ~monorepo ~installed ~index_roots =
         let index =
           match index_roots with
           | None -> build_index ()
-          | Some _ -> build_project_index ~fs ~monorepo ~installed ()
+          | Some _ ->
+              build_project_index ~fs ~monorepo ~installed ?switch_root ()
         in
         whole := Some index;
         index
