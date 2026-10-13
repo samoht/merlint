@@ -1,4 +1,4 @@
-Test bad example - dune missing regen-traces alias:
+Test bad example - dune missing regen alias:
 Build bad fixture project:
   $ (cd bad && dune build @check)
 
@@ -34,7 +34,7 @@ Build bad fixture project:
     Run `merlint help E810` for the rule's description, hint, and good/bad examples.
   [1]
 
-Test good example - dune defines regen-traces alias:
+Test good example - dune defines regen alias:
 Build good fixture project:
   $ (cd good && dune build @check)
 
