@@ -1,3 +1,4 @@
 (library
  (name ext_lib)
- (public_name ext-lib))
+ (public_name ext-lib)
+ (modules ext_lib))

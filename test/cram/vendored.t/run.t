@@ -1,8 +1,9 @@
 Files inside a (vendored_dirs ...) declaration must never be analysed.
 The root dune file marks [ext/] as vendored; the bait file [ext/ext_lib.ml]
 would otherwise trip E105 (catch-all handler), E300 (variant naming), E505
-(missing mli), and others. A clean run proves merlint honours the dune
-boundary.
+(missing mli), and others, and the bait [ext/dune] names a redundant
+(modules ...) field that the dune-file rule E523 reports. A clean run proves
+merlint honours the dune boundary for file rules and project rules alike.
 
 The rule count is normalised so adding a rule elsewhere does not break this test.
 
@@ -31,3 +32,9 @@ enters the analysis set (the default run above analysed none).
 
   $ merlint --build --include-vendored . 2>/dev/null | grep Analyzing
   Analyzing 1 files
+
+The dune-file rules come back with the flag too: E523 reports the vendored
+[ext/dune].
+
+  $ merlint --build --include-vendored . 2>/dev/null | grep -F 'ext/dune:'
+    - ext/dune:1:0: ext/dune has a single stanza with a redundant (modules ...) field; drop it and let dune auto-discover the .ml files
