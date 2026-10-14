@@ -112,17 +112,7 @@ let check (ctx : Context.project) =
          stem unless a stanza compiles it as something else: every branch of one
          [(select ...)] is a body of the target, so the gap is the target's. *)
       let m = Project_index.module_name_of_file idx file in
-      if exempt_module file path m then None
-      else
-        (* Ask the index whether the expected test file exists, rather than
-           stat-ing it: [Unindexed] (present on disk but not captured by a
-           file-scoped scan) counts as present, only [Absent] is missing. *)
-        match
-          Project_index.source_presence idx
-            (Fpath.v (expected_test_path ~module_name:m path))
-        with
-        | Project_index.Indexed | Project_index.Unindexed -> None
-        | Project_index.Absent -> Some (m, path)
+      if exempt_module file path m then None else Some (m, path)
   in
   Project_index.public_library_source_files idx
   |> List.filter_map untested_module
