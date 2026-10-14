@@ -96,4 +96,5 @@ let rule =
        print_* helpers are internal and left alone. See E945 for the codec/AST \
        layering, E948 for the protocol verb vocabulary."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       { enumerate; files = (fun (m : module_) -> [ m.file ]); check })

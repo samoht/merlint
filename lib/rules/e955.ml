@@ -83,4 +83,5 @@ let rule =
        allowed-names in its merlint.toml. See E953 for the encoding verb \
        vocabulary."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       { enumerate; files = (fun (m : module_) -> [ m.file ]); check })

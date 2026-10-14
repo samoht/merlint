@@ -124,21 +124,25 @@ let memoize_content make =
         store key content;
         content
 
+(* Memoise [make] keyed by file path, one view per path. A view loads its typed
+   tree on first use, under its own lock, so two views of one path would each
+   read it: a domain that loses the race to store a fresh key takes the
+   winner's view and drops its own, which has read nothing yet. *)
 let memoize_file_view make =
   let cache = Hashtbl.create 128 in
   let lock = Eio.Mutex.create () in
   let find key = Eio.Mutex.use_ro lock (fun () -> Hashtbl.find_opt cache key) in
   let store key v =
-    Eio.Mutex.use_rw ~protect:false lock (fun () -> Hashtbl.replace cache key v)
+    Eio.Mutex.use_rw ~protect:false lock (fun () ->
+        match Hashtbl.find_opt cache key with
+        | Some winner -> winner
+        | None ->
+            Hashtbl.replace cache key v;
+            v)
   in
   fun filename ->
     let key = string_of_path filename in
-    match find key with
-    | Some view -> view
-    | None ->
-        let view = make filename in
-        store key view;
-        view
+    match find key with Some view -> view | None -> store key (make filename)
 
 let resolve (ctx : project) filename =
   path_under ~root:ctx.project_root (Fpath.to_string filename)
