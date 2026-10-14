@@ -496,12 +496,12 @@ let check_invalid_recovery ~partial () =
         result.Engine.uncompilable_files;
       Alcotest.(check (list string))
         "refused typing is not recovery" [] result.Engine.recovered_files;
-      Alcotest.(check int)
-        "a typedtree rule cannot run on refused source" 0
-        result.Engine.rules_applied;
       Alcotest.(check (list string))
         "the catch-all in refused source is not linted" []
         (List.map Rule.Run.code result.Engine.issues);
+      Alcotest.(check int)
+        "a typedtree rule cannot run on refused source" 0
+        result.Engine.rules_applied;
       Alcotest.(check int)
         "the verdict is incomplete even without lint findings"
         Merlint_doc.Exit_status.incomplete (recovery_verdict result))
