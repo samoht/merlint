@@ -50,8 +50,39 @@ let test_run_result () =
       let _ = Merlint.Rule.code rule in
       ()
 
+(* A rule whose units each read their own file: a run about one file of a
+   project of seven runs the rule over that file's unit alone, and a run about
+   every file runs it over all seven. *)
+let test_project_files_scoped () =
+  let root = Merlint.Context.path (Sys.getcwd ()) in
+  let files =
+    List.init 7 (fun i -> Merlint.Context.path_under ~root (Fmt.str "m%d.ml" i))
+  in
+  let rule =
+    Merlint.Rule.v ~code:"E999" ~title:"t" ~category:Merlint.Rule.Testing
+      ~hint:"h" ~pp:Fmt.string
+      (Merlint.Rule.Project_files
+         {
+           enumerate = (fun _ -> files);
+           file = Fun.id;
+           check = (fun _ _ -> []);
+         })
+  in
+  let jobs analyze_set =
+    let ctx =
+      Merlint.Context.project ~config:Merlint.Config.default ~project_root:root
+        ~analyze_set
+        ~index:(lazy (failwith "Project_index not built in tests"))
+        ()
+    in
+    List.length (Merlint.Rule.Run.project_jobs rule ctx)
+  in
+  Alcotest.(check int) "one touched file" 1 (jobs [ List.nth files 3 ]);
+  Alcotest.(check int) "every file" 7 (jobs files)
+
 let tests =
   [
+    ("project_files_scoped", `Quick, test_project_files_scoped);
     ("category_name", `Quick, test_category_name);
     ("accessors", `Quick, test_accessors);
     ("issue_creation", `Quick, test_issue_creation);

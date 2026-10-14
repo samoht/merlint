@@ -38,6 +38,12 @@ type 'a scope =
       check : Context.project -> 'unit -> 'a Issue.t list;
     }
       -> 'a scope
+  | Project_files : {
+      enumerate : Context.project -> 'unit list;
+      file : 'unit -> Context.path;
+      check : Context.project -> 'unit -> 'a Issue.t list;
+    }
+      -> 'a scope
 
 type 'a desc = {
   code : string;
@@ -94,21 +100,21 @@ let category_name = function
 let is_file_scoped (T desc) =
   match desc.check with
   | File _ | Pass _ -> true
-  | Project _ | Project_units _ -> false
+  | Project _ | Project_units _ | Project_files _ -> false
 
 let is_direct_file_scoped (T desc) =
   match desc.check with
   | File _ -> true
-  | Pass _ | Project _ | Project_units _ -> false
+  | Pass _ | Project _ | Project_units _ | Project_files _ -> false
 
 let uses_pass (T desc) =
   match desc.check with
   | Pass _ -> true
-  | File _ | Project _ | Project_units _ -> false
+  | File _ | Project _ | Project_units _ | Project_files _ -> false
 
 let is_project_scoped (T desc) =
   match desc.check with
-  | Project _ | Project_units _ -> true
+  | Project _ | Project_units _ | Project_files _ -> true
   | File _ | Pass _ -> false
 
 let equal (T desc1) (T desc2) = desc1.code = desc2.code
@@ -147,7 +153,7 @@ module Run = struct
         List.map
           (fun issue -> Result (desc.code, desc.title, desc.pp, issue))
           issues
-    | Pass _ | Project _ | Project_units _ -> []
+    | Pass _ | Project _ | Project_units _ | Project_files _ -> []
 
   let pass (T desc) ctx =
     match desc.check with
@@ -168,7 +174,7 @@ module Run = struct
                  Option.map (fun f -> f state) pass.signature_item;
                finish = (fun () -> pass.finish ctx state);
              })
-    | File _ | Pass _ | Project _ | Project_units _ -> None
+    | File _ | Pass _ | Project _ | Project_units _ | Project_files _ -> None
 
   let project_jobs (T desc) ctx =
     match desc.check with
@@ -193,6 +199,19 @@ module Run = struct
                 run = (fun () -> check ctx unit);
               })
           (enumerate ctx)
+    | Project_files { enumerate; file; check } ->
+        enumerate ctx
+        |> List.filter (fun unit ->
+            ignore (file unit);
+            true)
+        |> List.map (fun unit ->
+            Job
+              {
+                code = desc.code;
+                title = desc.title;
+                pp = desc.pp;
+                run = (fun () -> check ctx unit);
+              })
     | File _ | Pass _ -> []
 
   let project_job (Job { code; title; pp; run }) =
