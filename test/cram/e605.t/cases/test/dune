@@ -1,0 +1,8 @@
+(executable
+ (name test)
+ (libraries runner))
+
+(rule
+ (with-stdout-to
+  cases.inc
+  (run %{exe:test.exe} dune-rules)))

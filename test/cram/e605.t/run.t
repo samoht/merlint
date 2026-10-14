@@ -106,3 +106,26 @@ Test executable modules are not flagged - bin/common.ml should not require a tes
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+Test a case runner: test.exe prints the rules that test/cases/dune loads with
+(dynamic_include ../cases.inc), so @runtest runs its modules and
+test/test_config.ml covers lib/config.ml:
+  $ (cd cases && dune build @check)
+
+  $ merlint --build -r E605 cases/
+  Dune root: $TESTCASE_ROOT/cases/
+  Running merlint analysis...
+  
+  Analyzing 3 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  Summary: ✓ 0 total issues (applied 1 rule)
+  ✓ All checks passed!
