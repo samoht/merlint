@@ -98,3 +98,8 @@
   (env_var MERLINT_NATIVE_RUN))
  (action
   (run %{exe:test.exe} test workspace_config)))
+
+(rule
+ (alias recovery)
+ (action
+  (run %{exe:test.exe} test "^recovery$")))

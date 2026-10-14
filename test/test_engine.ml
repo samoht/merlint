@@ -377,6 +377,170 @@ let test_catalogue_sources_are_checked_at_their_own_path () =
         "sibling does not inherit the bad module" 0
         (List.length good_result.Engine.issues))
 
+(* Merlin.typedtree's complete-typing contract and Engine.result's coverage
+   contract apply equally before and after the compiler refuses the source.
+   Building only a sibling supplies Dune's real configuration and include
+   directory without ever attempting to compile the source under test. *)
+let recovery_project root contents =
+  let root_path = Fpath.v root in
+  let source = Fpath.(root_path / "lib" / "recovery.ml") in
+  write Fpath.(to_string (root_path / "dune-project")) "(lang dune 3.21)\n";
+  write
+    Fpath.(to_string (root_path / "lib" / "dune"))
+    "(library (name recovery) (wrapped false))\n";
+  write (Fpath.to_string source) contents;
+  write Fpath.(to_string (root_path / "lib" / "baseline.ml")) "let value = 1\n";
+  Eio_main.run (fun env ->
+      Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 5. (fun () ->
+          Eio.Process.run
+            (Eio.Stdenv.process_mgr env)
+            ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+            [
+              "dune";
+              "build";
+              "--root";
+              root;
+              "lib/.recovery.objs/byte/baseline.cmo";
+            ]));
+  source
+
+let recovery_source =
+  "let before f = try f () with _ -> 0\n\
+   let oops : int = \"not an int\"\n\
+   let after n = n + 1\n"
+
+let compile_partial root source =
+  let artifact =
+    Fpath.(
+      v root / "_build" / "default" / "lib" / ".recovery.objs" / "byte"
+      / "recovery.cmt")
+  in
+  mkdir_p Fpath.(to_string (parent artifact));
+  Eio_main.run (fun env ->
+      Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 5. (fun () ->
+          Eio.Switch.run (fun sw ->
+              let process =
+                Eio.Process.spawn ~sw
+                  (Eio.Stdenv.process_mgr env)
+                  ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+                  [
+                    "ocamlc";
+                    "-bin-annot";
+                    "-c";
+                    "-o";
+                    Fpath.(to_string (set_ext ".cmo" artifact));
+                    Fpath.to_string source;
+                  ]
+              in
+              match Eio.Process.await process with
+              | `Exited 2 -> ()
+              | status ->
+                  Alcotest.failf "compiler did not refuse the fixture: %a"
+                    Eio.Process.pp_status status)))
+
+let recovery_verdict result =
+  Merlint_doc.Exit_status.of_run
+    ~findings:(List.length result.Engine.issues)
+    ~unchecked:
+      (List.length result.Engine.unresolved_files
+      + List.length result.Engine.uncompilable_files
+      + List.length result.Engine.unclaimed_files)
+    ~skipped:0
+    ~failed:(List.length result.Engine.failed)
+
+let check_invalid_recovery ~partial () =
+  with_temp_dir (fun root ->
+      let source = recovery_project root recovery_source in
+      let file = Fpath.to_string source in
+      if partial then compile_partial root source;
+      let unusable =
+        Alcotest.testable Merlin.Cmt.Unusable.pp Merlin.Cmt.Unusable.equal
+      in
+      Alcotest.(check (result unit unusable))
+        "fixture has the specified compiler evidence"
+        (Error
+           (if partial then Merlin.Cmt.Unusable.Partial
+            else Merlin.Cmt.Unusable.Absent))
+        (Merlin.Cmt.status ~root_dir:root file);
+      let backend = Merlin.v ~root_dir:root () in
+      Fun.protect
+        ~finally:(fun () -> Merlin.close backend)
+        (fun () ->
+          let buffer = Merlin.Source.v ~file ~content:(lazy recovery_source) in
+          let errors =
+            match Merlin.typecheck backend ~source:buffer with
+            | Ok (_, errors) -> errors
+            | Error message -> Alcotest.fail message
+          in
+          Alcotest.(check (list (pair (triple int int int) string)))
+            "the type error is preserved with its exact source location"
+            [
+              ( (2, 17, 29),
+                "This constant has type string but an expression was expected \
+                 of type int" );
+            ]
+            (List.map
+               (fun (error : Merlin.Type_error.t) ->
+                 ( ( error.loc.start.line,
+                     error.loc.start.col,
+                     error.loc.end_.col ),
+                   error.message ))
+               errors);
+          match Merlin.typedtree backend ~source:buffer with
+          | Ok None -> ()
+          | Ok (Some _) -> Alcotest.fail "refused source has a typedtree"
+          | Error message -> Alcotest.fail message);
+      let result = run_on ~spec:"E105" ~analyze_set:[ source ] root in
+      Alcotest.(check (list string))
+        "the refused source is named as uncompilable" [ file ]
+        result.Engine.uncompilable_files;
+      Alcotest.(check (list string))
+        "refused typing is not recovery" [] result.Engine.recovered_files;
+      Alcotest.(check int)
+        "a typedtree rule cannot run on refused source" 0
+        result.Engine.rules_applied;
+      Alcotest.(check (list string))
+        "the catch-all in refused source is not linted" []
+        (List.map Rule.Run.code result.Engine.issues);
+      Alcotest.(check int)
+        "the verdict is incomplete even without lint findings"
+        Merlint_doc.Exit_status.incomplete (recovery_verdict result))
+
+let test_valid_recovery_without_annotation () =
+  with_temp_dir (fun root ->
+      let contents =
+        "let before f = try f () with _ -> 0\n\
+         let oops : int = 1\n\
+         let after n = n + 1\n"
+      in
+      let source = recovery_project root contents in
+      let file = Fpath.to_string source in
+      let result = run_on ~spec:"E105" ~analyze_set:[ source ] root in
+      Alcotest.(check (list string))
+        "valid source is examined through recovery" [ file ]
+        result.Engine.recovered_files;
+      Alcotest.(check int)
+        "the typedtree rule ran on the valid recovery" 1
+        result.Engine.rules_applied;
+      Alcotest.(check (list string))
+        "the valid recovery's catch-all is linted" [ "E105" ]
+        (List.map Rule.Run.code result.Engine.issues);
+      Alcotest.(check int)
+        "valid recovery has findings with complete coverage"
+        Merlint_doc.Exit_status.findings (recovery_verdict result))
+
+let recovery_suite =
+  ( "recovery",
+    [
+      Alcotest.test_case "invalid source without annotation" `Quick
+        (check_invalid_recovery ~partial:false);
+      Alcotest.test_case "invalid source with compiler partial annotation"
+        `Quick
+        (check_invalid_recovery ~partial:true);
+      Alcotest.test_case "valid source without annotation" `Quick
+        test_valid_recovery_without_annotation;
+    ] )
+
 let suite =
   ( "engine",
     [
