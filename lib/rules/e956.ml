@@ -14,14 +14,15 @@ module String_set = Set.Make (String)
    not judged. Deciding a dependency is dead from an artefact built before the
    import was written, or from one that stops at the line the compiler gave up
    on, would have this rule recommend removing a library the code goes on to
-   call. *)
-let stanza_imports ~root files =
+   call. The imports are read through [ctx], whose reader shares the
+   backend's [.cmt] cache with the typed-tree reads. *)
+let stanza_imports ctx files =
   List.fold_left
     (fun acc file ->
       match acc with
       | None -> None
       | Some set -> (
-          match Merlin.Cmt.imports ~root_dir:root (Fpath.to_string file) with
+          match Context.imports ctx file with
           | Error _ -> None
           | Ok units ->
               Some
@@ -106,10 +107,10 @@ let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
             None
           else Some name
 
-let check_stanza ~note ~root ~resolve_pkg s =
+let check_stanza ~note ctx ~resolve_pkg s =
   if s.links_all || s.files = [] then []
   else
-    match stanza_imports ~root s.files with
+    match stanza_imports ctx (List.map (Context.resolve ctx) s.files) with
     | None -> []
     | Some imports ->
         s.libs
@@ -148,9 +149,8 @@ let enumerate ctx =
           (resolve_pkg, s, List.map (Context.resolve ctx) (s.dune :: s.files))))
 
 let check ctx (resolve_pkg, s, _) =
-  let root = Context.project_root_path ctx in
   let note = Dep_deps.resolution_note ctx ~rule:code in
-  check_stanza ~note ~root ~resolve_pkg s
+  check_stanza ~note ctx ~resolve_pkg s
 
 let rule =
   Rule.v ~code ~title:"Dead library dependency"
