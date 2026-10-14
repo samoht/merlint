@@ -106,9 +106,11 @@ $ merlint --json
 ```
 
 `merlint --help` lists every option. Two are useful early on:
-`--exclude 'vendor/**'` skips vendored or generated code (subtrees under
-dune's `(vendored_dirs ...)` are skipped already), and `--bail` stops at the
-first issue in report order, which is enough to tell whether a tree passes.
+`--exclude 'vendor/**'` skips vendored or generated code (subtrees any
+`dune` file marks `(vendored_dirs ...)` or `(data_only_dirs ...)` are skipped
+already, by every rule; `--include-vendored` lints the vendored ones), and
+`--bail` stops at the first issue in report order, which is enough to tell
+whether a tree passes.
 
 `--json` prints a single JSON object for editors, CI jobs and git hooks to
 read. It drops the `Dune root:` banner and the summary tables and keeps the

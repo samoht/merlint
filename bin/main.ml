@@ -1252,8 +1252,9 @@ let bail_flag =
 
 let include_vendored_flag =
   let doc =
-    "Also analyze sources under Dune $(b,(vendored_dirs ...)) subtrees, which \
-     are skipped by default."
+    "Also analyze the sources and $(b,dune) files under the subtrees any \
+     $(b,dune) file marks $(b,(vendored_dirs ...)), which every rule skips by \
+     default."
   in
   Arg.(value & flag & info [ "include-vendored" ] ~doc)
 

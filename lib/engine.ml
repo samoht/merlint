@@ -419,11 +419,37 @@ let split_excluded ~config_for ~code issues =
   in
   (kept, List.rev !excluded)
 
-let run_one_project_job ?profiling ~config_for job =
+(* Vendored paths are the directories any dune file of the tree names in
+   [(vendored_dirs ...)]. The library-owner check keeps the package-level query
+   useful for files resolved through the index. *)
+let file_is_vendored index file =
+  Project_index.is_vendored_path index file
+  ||
+  match Project_index.libraries_of_file index file with
+  | [] -> false
+  | libs -> List.for_all Project_index.Library.is_vendored libs
+
+(* A project rule reads the whole index, vendored subtrees included, so its
+   findings are bounded where they land: one located in a vendored directory is
+   dropped, as a file rule never sees that file. Locations are relative to the
+   working directory, as {!Loc.current_dir_relative} writes them. *)
+let finding_is_vendored index r =
+  match Rule.Run.location r with
+  | None -> false
+  | Some loc ->
+      let file = loc.Location.file in
+      let file =
+        if Filename.is_relative file then Filename.concat (Sys.getcwd ()) file
+        else file
+      in
+      file_is_vendored index (Fpath.normalize (Fpath.v file))
+
+let run_one_project_job ?profiling ~config_for ~keep job =
   let code = Rule.Run.project_job_code job in
   match run_project_job ?profiling job with
   | Error failure -> { no_outcome with failed = [ failure ] }
   | Ok issues ->
+      let issues = List.filter keep issues in
       let found, dropped = split_excluded ~config_for ~code issues in
       { found; dropped; applied = [ code ]; failed = [] }
 
@@ -484,13 +510,20 @@ let run_passes passes ctx =
               iterator.signature iterator signature);
           (List.concat_map Rule.Run.pass_finish actives, List.map fst passes))
 
-let run_project_rules ?pool ?profiling enabled_rules project_ctx =
+let run_project_rules ?pool ?profiling ~include_vendored enabled_rules
+    project_ctx =
   let config_for = config_lookup () in
+  let keep =
+    if include_vendored then Fun.const true
+    else
+      let index = Context.index project_ctx in
+      fun r -> not (finding_is_vendored index r)
+  in
   let rules = List.filter Rule.is_project_scoped enabled_rules in
   let jobs =
     List.concat_map (fun rule -> Rule.Run.project_jobs rule project_ctx) rules
   in
-  let run = run_one_project_job ?profiling ~config_for in
+  let run = run_one_project_job ?profiling ~config_for ~keep in
   Probe_events.project_rules ~rules:(List.length rules) ~jobs:(List.length jobs)
   @@ fun () ->
   let results =
@@ -598,15 +631,6 @@ let analyze_files ?pool ~project_ctx ~project_root ~file_rules ~pass_rules
       match pool with
       | None -> List.map analyse files
       | Some pool -> Fs.parallel_map pool files analyse)
-
-(* Vendored paths come from the root dune metadata. The library-owner check
-   keeps the package-level query useful for files resolved through the index. *)
-let file_is_vendored index file =
-  Project_index.is_vendored_path index file
-  ||
-  match Project_index.libraries_of_file index file with
-  | [] -> false
-  | libs -> List.for_all Project_index.Library.is_vendored libs
 
 let drop_vendored_files index files =
   List.filter (fun f -> not (file_is_vendored index f)) files
@@ -716,15 +740,16 @@ let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
   |> drop_excluded_files ~project_root ~exclude
   |> List.map Fpath.to_string
 
-let run_enabled_rules ?pool ?profiling ~project_ctx ~project_root ~enabled_rules
-    analyze_set =
+let run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
+    ~project_root ~enabled_rules analyze_set =
   let file_rules = List.filter Rule.is_direct_file_scoped enabled_rules in
   let pass_rules = List.filter Rule.uses_pass enabled_rules in
   Eio.Switch.run @@ fun sw ->
   let project_promise, project_resolver = Eio.Promise.create () in
   let file_promise, file_resolver = Eio.Promise.create () in
   Eio.Fiber.fork ~sw (fun () ->
-      run_project_rules ?pool ?profiling enabled_rules project_ctx
+      run_project_rules ?pool ?profiling ~include_vendored enabled_rules
+        project_ctx
       |> Eio.Promise.resolve project_resolver);
   Eio.Fiber.fork ~sw (fun () ->
       analyze_files ?pool ~project_ctx ~project_root ~file_rules ~pass_rules
@@ -813,8 +838,8 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
     Probe_events.analysis ~project_root ~files:files_analyzed
       ~rules:(List.length enabled_rules)
     @@ fun () ->
-    run_enabled_rules ?pool ?profiling ~project_ctx ~project_root ~enabled_rules
-      analyze_set
+    run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
+      ~project_root ~enabled_rules analyze_set
   in
   log_index_stats idx_value;
   (* Unclaimed first: a file no stanza compiles is that set's to report, and
