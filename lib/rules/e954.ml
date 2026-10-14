@@ -67,4 +67,9 @@ let rule =
        module being present, E948 for the verb names, E950 for total \
        transitions."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       {
+         enumerate;
+         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         check;
+       })

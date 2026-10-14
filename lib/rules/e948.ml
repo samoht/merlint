@@ -83,4 +83,9 @@ let rule =
        rejected -- each maps to a canonical verb. See E946 for the module, \
        E947 for immutable state, E949 for one machine per module."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       {
+         enumerate;
+         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         check;
+       })

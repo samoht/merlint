@@ -47,4 +47,9 @@ let rule =
        See E947 (immutable state) and E950 (total transitions) for the related \
        invariants."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       {
+         enumerate;
+         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         check;
+       })

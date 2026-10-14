@@ -102,4 +102,9 @@ let rule =
        the state-machine module, E948 for verb names, E949 for one machine per \
        module."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       {
+         enumerate;
+         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         check;
+       })

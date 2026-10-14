@@ -36,4 +36,9 @@ let rule =
        should have rejected. See E946-E950 and E952 for the rest of the \
        protocol shape."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       {
+         enumerate;
+         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         check;
+       })

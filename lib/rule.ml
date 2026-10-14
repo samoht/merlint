@@ -201,9 +201,7 @@ module Run = struct
           (enumerate ctx)
     | Project_files { enumerate; file; check } ->
         enumerate ctx
-        |> List.filter (fun unit ->
-            ignore (file unit);
-            true)
+        |> List.filter (fun unit -> ctx.Context.in_analyze_set (file unit))
         |> List.map (fun unit ->
             Job
               {

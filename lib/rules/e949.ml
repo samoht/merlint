@@ -56,4 +56,9 @@ let rule =
        not nested module Sender / module Receiver in one state.ml. See E946 \
        for the module, E947 for immutable state, E948 for verb names."
     ~examples:[] ~pp
-    (Project_units { enumerate; check })
+    (Project_files
+       {
+         enumerate;
+         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         check;
+       })
