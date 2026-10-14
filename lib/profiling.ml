@@ -28,19 +28,34 @@ let pp ppf t =
   let n = List.length (Atomic.get t.timings) in
   Fmt.pf ppf "Profiling state with %d timing%s" n (if n = 1 then "" else "s")
 
-let timed t operation f =
+(* The loads a rule forces, summed in the rule's own fiber so that a load
+   another fiber runs meanwhile is not subtracted from it. *)
+let forced_loads : float ref Eio.Fiber.key = Eio.Fiber.create_key ()
+
+let rule t operation f =
+  let loads = ref 0.0 in
   let start = t.clock () in
   Fun.protect
     ~finally:(fun () ->
-      add_timing t { operation; duration = t.clock () -. start })
+      let duration = t.clock () -. start -. !loads in
+      add_timing t { operation; duration })
+    (fun () -> Eio.Fiber.with_binding forced_loads loads f)
+
+let load t ~file f =
+  let start = t.clock () in
+  Fun.protect
+    ~finally:(fun () ->
+      let duration = t.clock () -. start in
+      add_timing t { operation = Merlin file; duration };
+      match Eio.Fiber.get forced_loads with
+      | Some loads -> loads := !loads +. duration
+      | None -> ())
     f
 
-let load t ~file f = timed t (Merlin file) f
+let file_rule t ~rule:code ~file f =
+  rule t (File_rule { rule_code = code; filename = file }) f
 
-let file_rule t ~rule ~file f =
-  timed t (File_rule { rule_code = rule; filename = file }) f
-
-let project_rule t ~rule f = timed t (Project_rule rule) f
+let project_rule t ~rule:code f = rule t (Project_rule code) f
 
 let rec take n = function
   | [] -> []
@@ -106,7 +121,7 @@ let summary_rows ~merlin_time ~file_rules_time ~project_rules_time ~merlin_count
         [ name; string_of_int count; ms time; avg time count; pct time ]
         :: !rows
   in
-  add "Merlin Analysis" merlin_count merlin_time;
+  add "Typed-tree loads" merlin_count merlin_time;
   add "File Rules" file_rule_count file_rules_time;
   add "Project Rules" project_rule_count project_rules_time;
   rows := [ "Total"; string_of_int total_count; ms total_time; ""; "" ] :: !rows;

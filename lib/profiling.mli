@@ -2,7 +2,7 @@
 
 (** Type of operation being timed. *)
 type operation_type =
-  | Merlin of string  (** Merlin analysis of a file *)
+  | Merlin of string  (** Typed-tree load of a file *)
   | File_rule of { rule_code : string; filename : string }
       (** File-scoped rule *)
   | Project_rule of string  (** Project-scoped rule code *)
@@ -33,14 +33,16 @@ val timings : t -> timing list
 (** [timings t] is every timing recorded in [t], oldest first. *)
 
 val load : t -> file:string -> (unit -> 'a) -> 'a
-(** [load t ~file f] is [f ()], timed as the typed-tree load of [file]. *)
+(** [load t ~file f] is [f ()], timed as the typed-tree load of [file]. A rule
+    that forces the load is not charged for it. *)
 
 val file_rule : t -> rule:string -> file:string -> (unit -> 'a) -> 'a
 (** [file_rule t ~rule ~file f] is [f ()], timed as file rule [rule] over
-    [file]. *)
+    [file], less the {!load}s [f] runs in its own fiber. *)
 
 val project_rule : t -> rule:string -> (unit -> 'a) -> 'a
-(** [project_rule t ~rule f] is [f ()], timed as project rule [rule]. *)
+(** [project_rule t ~rule f] is [f ()], timed as project rule [rule], less the
+    {!load}s [f] runs in its own fiber. *)
 
 val add_timing : t -> timing -> unit
 (** [add_timing t timing] adds a timing record to the profiling state. *)
