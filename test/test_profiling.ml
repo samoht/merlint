@@ -36,6 +36,7 @@ let durations state =
       let name =
         match operation with
         | Merlint.Profiling.Merlin file -> "load " ^ file
+        | Parse file -> "parse " ^ file
         | File_rule { rule_code; filename } -> rule_code ^ " " ^ filename
         | Project_rule code -> code
         | Other name -> name
@@ -43,8 +44,9 @@ let durations state =
       (name, duration))
     (Merlint.Profiling.timings state)
 
-(* The first rule to read a unit's typed tree forces its load; the load is
-   timed on its own line and the rule is charged only for its own work. *)
+(* The first rule to read a unit's typed tree forces its load, and the first to
+   read a doc comment forces the parse of its source; each is timed on its own
+   line and the rule is charged only for its own work. *)
 let test_load_apart () =
   Eio_main.run @@ fun _env ->
   let clock, advance = manual_clock () in
@@ -53,11 +55,17 @@ let test_load_apart () =
       advance 1.0;
       Merlint.Profiling.load state ~file:"a.ml" (fun () -> advance 5.0);
       advance 2.0);
-  Merlint.Profiling.file_rule state ~rule:"E325" ~file:"a.ml" (fun () ->
-      advance 0.5);
+  Merlint.Profiling.file_rule state ~rule:"E331" ~file:"a.ml" (fun () ->
+      advance 0.5;
+      Merlint.Profiling.parse state ~file:"a.ml" (fun () -> advance 4.0));
   Alcotest.(check (list (pair string (float 0.0))))
     "load apart from the rules"
-    [ ("load a.ml", 5.0); ("E005 a.ml", 3.0); ("E325 a.ml", 0.5) ]
+    [
+      ("load a.ml", 5.0);
+      ("E005 a.ml", 3.0);
+      ("parse a.ml", 4.0);
+      ("E331 a.ml", 0.5);
+    ]
     (durations state)
 
 let tests =

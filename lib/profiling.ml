@@ -2,6 +2,7 @@
 
 type operation_type =
   | Merlin of string
+  | Parse of string
   | File_rule of { rule_code : string; filename : string }
   | Project_rule of string
   | Other of string
@@ -41,16 +42,19 @@ let rule t operation f =
       add_timing t { operation; duration })
     (fun () -> Eio.Fiber.with_binding forced_loads loads f)
 
-let load t ~file f =
+let forced t operation f =
   let start = t.clock () in
   Fun.protect
     ~finally:(fun () ->
       let duration = t.clock () -. start in
-      add_timing t { operation = Merlin file; duration };
+      add_timing t { operation; duration };
       match Eio.Fiber.get forced_loads with
       | Some loads -> loads := !loads +. duration
       | None -> ())
     f
+
+let load t ~file f = forced t (Merlin file) f
+let parse t ~file f = forced t (Parse file) f
 
 let file_rule t ~rule:code ~file f =
   rule t (File_rule { rule_code = code; filename = file }) f
@@ -69,6 +73,8 @@ let aggregate_timings timings =
   let file_rules_time = ref 0.0 in
   let project_rules_time = ref 0.0 in
   let other_time = ref 0.0 in
+  let parse_time = ref 0.0 in
+  let parse_count = ref 0 in
   let merlin_count = ref 0 in
   let file_rule_count = ref 0 in
   let project_rule_count = ref 0 in
@@ -78,6 +84,9 @@ let aggregate_timings timings =
       | Merlin _ ->
           merlin_time := !merlin_time +. duration;
           incr merlin_count
+      | Parse _ ->
+          parse_time := !parse_time +. duration;
+          incr parse_count
       | File_rule _ ->
           file_rules_time := !file_rules_time +. duration;
           incr file_rule_count
@@ -86,11 +95,11 @@ let aggregate_timings timings =
           incr project_rule_count
       | Other _ -> other_time := !other_time +. duration)
     timings;
-  ( !merlin_time,
+  ( (!merlin_time, !parse_time),
     !file_rules_time,
     !project_rules_time,
     !other_time,
-    !merlin_count,
+    (!merlin_count, !parse_count),
     !file_rule_count,
     !project_rule_count )
 
@@ -104,16 +113,21 @@ let summary_columns =
       column ~align:`Right "% Time";
     ]
 
-let summary_rows ~merlin_time ~file_rules_time ~project_rules_time ~merlin_count
+let summary_rows ~merlin_time:(merlin_time, parse_time) ~file_rules_time
+    ~project_rules_time ~merlin_count:(merlin_count, parse_count)
     ~file_rule_count ~project_rule_count =
-  let total_time = merlin_time +. file_rules_time +. project_rules_time in
+  let total_time =
+    merlin_time +. parse_time +. file_rules_time +. project_rules_time
+  in
   let pct t =
     if total_time > 0.0 then Fmt.str "%.1f%%" (t /. total_time *. 100.0) else ""
   in
   let avg t c =
     if c > 0 then Fmt.str "%.1f" (t *. 1000.0 /. float_of_int c) else ""
   in
-  let total_count = merlin_count + file_rule_count + project_rule_count in
+  let total_count =
+    merlin_count + parse_count + file_rule_count + project_rule_count
+  in
   let rows = ref [] in
   let add name count time =
     if count > 0 then
@@ -122,6 +136,7 @@ let summary_rows ~merlin_time ~file_rules_time ~project_rules_time ~merlin_count
         :: !rows
   in
   add "Typed-tree loads" merlin_count merlin_time;
+  add "Source parses" parse_count parse_time;
   add "File Rules" file_rule_count file_rules_time;
   add "Project Rules" project_rule_count project_rules_time;
   rows := [ "Total"; string_of_int total_count; ms total_time; ""; "" ] :: !rows;

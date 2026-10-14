@@ -971,18 +971,23 @@ let lazy_module_names reference_outline =
      let names = List.fold_left module_names_of_ref names refs.values in
      List.sort_uniq String.compare names)
 
-let v ~filename ~content ~typedtree () =
+let v ?profiling ~filename ~content ~typedtree () =
+  let parse () =
+    let ast =
+      match Lazy.force content with
+      | content -> Ast.v ~filename ~content
+      | exception Analysis_error msg ->
+          Log.warn (fun m ->
+              m "Failed to read %s for its declarations: %s" filename msg);
+          Ast.v ~filename ~content:""
+    in
+    (Doc_comments.v ~filename ast, List.map source_item (Outline.v ast))
+  in
   let parsed =
     lazy
-      (let ast =
-         match Lazy.force content with
-         | content -> Ast.v ~filename ~content
-         | exception Analysis_error msg ->
-             Log.warn (fun m ->
-                 m "Failed to read %s for its declarations: %s" filename msg);
-             Ast.v ~filename ~content:""
-       in
-       (Doc_comments.v ~filename ast, List.map source_item (Outline.v ast)))
+      (match profiling with
+      | Some prof -> Profiling.parse prof ~file:filename parse
+      | None -> parse ())
   in
   let loaded = lazy_loaded ~filename typedtree in
   let docs = lazy_docs loaded in
@@ -1200,7 +1205,13 @@ module Item = struct
     | Method
     | Instance_variable
 
-  type t = { item : file_item; filename : string; docstrings : Doc_comments.t }
+  (* The doc comments come from a parse of the source, which a rule that reads
+     no doc comment does not pay for. *)
+  type t = {
+    item : file_item;
+    filename : string;
+    docstrings : unit -> Doc_comments.t;
+  }
 
   let kind_of_item : file_item_kind -> kind = function
     | Value -> Value
@@ -1225,7 +1236,7 @@ module Item = struct
   (* The declaration's own byte range is the key: both trees come from the same
      buffer, so the parser and the typechecker record the same span for it. *)
   let doc (t : t) =
-    Doc_comments.find t.docstrings ~start:t.item.loc.loc_start.pos_cnum
+    Doc_comments.find (t.docstrings ()) ~start:t.item.loc.loc_start.pos_cnum
       ~stop:t.item.loc.loc_end.pos_cnum
 
   let derives (t : t) name = List.mem name t.item.deriving
@@ -1302,7 +1313,7 @@ end
 (* {2 Top-level accessors} *)
 
 let view_items t items =
-  let docstrings, _ = force t t.parsed in
+  let docstrings () = fst (force t t.parsed) in
   List.map (fun item -> { Item.item; filename = t.filename; docstrings }) items
 
 let items t = view_items t (snd (force t t.parsed))

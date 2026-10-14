@@ -16,7 +16,7 @@ A run about `wire.ml` reads its typed tree and no other, and reports there.
 
   $ merlint --profile -r E953+E955 monorepo/doc/wire/wire.ml > one.out 2>&1
   [1]
-  $ awk '$1 == "Merlin" { print $3 }' one.out
+  $ awk '$1 == "Typed-tree" { print $3 }' one.out
   1
   $ grep -o 'monorepo/doc/[a-z]*/[a-z]*\.ml:[0-9]*' one.out | sort
   monorepo/doc/wire/wire.ml:1
@@ -25,7 +25,7 @@ A run about the package reads both typed trees, once each, and reports in both.
 
   $ merlint --profile -r E953+E955 monorepo/ > all.out 2>&1
   [1]
-  $ awk '$1 == "Merlin" { print $3 }' all.out
+  $ awk '$1 == "Typed-tree" { print $3 }' all.out
   2
   $ grep -o 'monorepo/doc/[a-z]*/[a-z]*\.ml:[0-9]*' all.out | sort
   monorepo/doc/lib/doc.ml:1

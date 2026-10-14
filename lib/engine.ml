@@ -322,7 +322,7 @@ let file_view ?profiling ~load_file ~index ~backend filename =
       merlin_op ?profiling source_filename (fun () ->
           Merlin.typedtree backend ~source)
   in
-  File_view.v ~filename:source_filename ~content ~typedtree ()
+  File_view.v ?profiling ~filename:source_filename ~content ~typedtree ()
 
 let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
     ~index_is_partial ~file_view ~imports project_root =
