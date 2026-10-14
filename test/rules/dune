@@ -22,3 +22,11 @@
   (env_var MERLINT_NATIVE_RUN))
  (action
   (run %{exe:test.exe} test project_index)))
+
+(rule
+ (alias e605_coverage)
+ (deps
+  (source_tree ../cram/e605.t)
+  (env_var MERLINT_NATIVE_RUN))
+ (action
+  (run %{exe:test.exe} test "^e605$")))

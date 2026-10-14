@@ -89,6 +89,53 @@ let test_select_branch_named_by_its_target () =
         ]
         (run_e605 root))
 
+(* E605's coverage contract is a compiled test module, as exposed by
+   Project_index.test_module_names, rather than source_presence: the latter's
+   Indexed and Unindexed constructors establish only that a source exists.
+   A test in checks/ also verifies ownership independently of the conventional
+   test/test_widget.ml path. *)
+let with_coverage_fixture ~test_dir ~test_dune f =
+  with_temp_dir (fun root ->
+      write
+        (Filename.concat root "dune-project")
+        "(lang dune 3.21)\n(package (name coverage))\n";
+      write (Filename.concat root "coverage.opam") "opam-version: \"2.0\"\n";
+      write
+        (Filename.concat root "lib/dune")
+        "(library (name coverage) (public_name coverage))\n";
+      write (Filename.concat root "lib/widget.ml") "let answer = 42\n";
+      write
+        (Filename.concat root (test_dir ^ "/test_widget.ml"))
+        "let () = assert (Coverage.Widget.answer = 42)\n";
+      Option.iter (write (Filename.concat root (test_dir ^ "/dune"))) test_dune;
+      f root)
+
+let test_duneless_source_is_not_coverage () =
+  with_coverage_fixture ~test_dir:"test" ~test_dune:None (fun root ->
+      Alcotest.(check (list string))
+        "an existing test source without a stanza leaves widget untested"
+        [
+          Fmt.str
+            "Module 'widget' has no tests yet — write thoughtful, adversarial \
+             tests against it. Expected file: %s/test/test_widget.ml"
+            root;
+        ]
+        (run_e605 root))
+
+let test_test_owned_source_is_coverage () =
+  with_coverage_fixture ~test_dir:"checks"
+    ~test_dune:(Some "(test (name test_widget) (libraries coverage))\n")
+    (fun root ->
+      Alcotest.(check (list string))
+        "a test-owned module leaves zero E605 findings" [] (run_e605 root))
+
+let test_tests_owned_source_is_coverage () =
+  with_coverage_fixture ~test_dir:"checks"
+    ~test_dune:(Some "(tests (names test_widget) (libraries coverage))\n")
+    (fun root ->
+      Alcotest.(check (list string))
+        "a tests-owned module leaves zero E605 findings" [] (run_e605 root))
+
 let suite =
   let name, cases = Test_helpers.fixture_suite Merlint.E605.rule in
   ( name,
@@ -96,4 +143,10 @@ let suite =
     @ [
         Alcotest.test_case "a select branch is named by its target" `Quick
           test_select_branch_named_by_its_target;
+        Alcotest.test_case "a dune-less test source is not coverage" `Quick
+          test_duneless_source_is_not_coverage;
+        Alcotest.test_case "a test-owned source is coverage" `Quick
+          test_test_owned_source_is_coverage;
+        Alcotest.test_case "a tests-owned source is coverage" `Quick
+          test_tests_owned_source_is_coverage;
       ] )
