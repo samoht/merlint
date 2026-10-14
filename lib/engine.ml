@@ -351,7 +351,7 @@ let file_view ?profiling ~load_file ~index ~backend filename =
   File_view.v ~filename:source_filename ~content ~typedtree ()
 
 let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
-    ~index_is_partial ~file_view project_root =
+    ~index_is_partial ~file_view ~imports project_root =
   (* Resolve a relative root (e.g. ".") against the cwd: the analyze_set paths
      derive from it via [Context.path_under], and [Context.project] requires
      those to be absolute so the file-view cache keys canonicalize. *)
@@ -370,7 +370,7 @@ let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
   in
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
-      ~whole_project_index ~index_is_partial ~file_view ()
+      ~whole_project_index ~index_is_partial ~file_view ~imports ()
   in
   let enabled_rules =
     Data.all_rules
@@ -826,7 +826,10 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
   let file_view = file_view ?profiling ~load_file ~index:idx_value ~backend in
   let _config, project_ctx, enabled_rules =
     setup_analysis ~filter ~analyze_set ~index:idx
-      ~whole_project_index:whole_idx ~index_is_partial ~file_view project_root
+      ~whole_project_index:whole_idx ~index_is_partial ~file_view
+      ~imports:(fun file ->
+        Merlin.imports backend (Context.string_of_path file))
+      project_root
   in
   (* The set is fixed above and nothing has read a typed tree yet, so what the
      caller builds here is what the rules will read: the set's own files, and

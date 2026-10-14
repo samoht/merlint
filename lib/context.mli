@@ -79,6 +79,9 @@ type project = {
           file-scoped rules. *)
   file_content_cache : path -> string;
       (** Project-wide memoized raw file bytes for text-format rules. *)
+  imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
+      (** The compilation units a source's [.cmt] file records as imported. See
+          {!imports}. *)
   unevaluated : unevaluated;
       (** The questions this run's rules could not answer. Written through
           {!cannot_evaluate}, read through {!unevaluated_questions}. *)
@@ -117,6 +120,7 @@ val file_with_view :
 val project :
   ?file_view:(path -> File_view.t) ->
   ?file_content:(path -> string) ->
+  ?imports:(path -> (string list, Merlin.Cmt.Unusable.t) result) ->
   ?index_is_partial:bool ->
   ?whole_project_index:Project_index.t Lazy.t ->
   config:Config.t ->
@@ -128,7 +132,9 @@ val project :
 (** [project ~config ~project_root ~analyze_set ~index ()] creates a project
     context. [analyze_set] is the source set matched by the user's
     [merlint <args>] invocation; project-scoped rules restrict their work to it.
-    [whole_project_index] defaults to [index]. *)
+    [whole_project_index] defaults to [index]. [imports] reads a source's
+    imports; it defaults to {!Merlin.Cmt.imports} under [project_root], one read
+    of the [.cmt] file per call. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
@@ -241,3 +247,8 @@ val file_view : project -> path -> File_view.t
 val file_content : project -> path -> string
 (** [file_content project filename] returns the shared raw file bytes for
     [filename]. *)
+
+val imports : project -> path -> (string list, Merlin.Cmt.Unusable.t) result
+(** [imports project filename] is the object names [filename]'s compilation unit
+    imported, as {!Merlin.Cmt.imports} answers them, read through the reader the
+    project was built with. *)

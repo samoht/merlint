@@ -61,6 +61,7 @@ type project = {
           reads it. *)
   file_view_cache : path -> File_view.t;
   file_content_cache : path -> string;
+  imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
   unevaluated : unevaluated;
   index_is_partial : bool;
 }
@@ -223,7 +224,7 @@ let discover_test_stanzas ~index =
   |> List.concat_map Project_index.Package.test_stanzas
   |> List.sort_uniq compare
 
-let project ?file_view ?file_content ?(index_is_partial = false)
+let project ?file_view ?file_content ?imports ?(index_is_partial = false)
     ?whole_project_index ~config ~project_root ~analyze_set ~index () =
   let index_memo = memo (fun () -> Lazy.force index) in
   let whole_index_memo =
@@ -263,6 +264,14 @@ let project ?file_view ?file_content ?(index_is_partial = false)
     whole_project_index = whole_index_memo;
     file_view_cache;
     file_content_cache;
+    imports_of =
+      (match imports with
+      | Some f -> f
+      | None ->
+          fun file ->
+            Merlin.Cmt.imports
+              ~root_dir:(string_of_path project_root)
+              (string_of_path file));
     unevaluated = no_unevaluated ();
     index_is_partial;
   }
@@ -310,3 +319,4 @@ let executable_stanzas ctx = discover_executable_stanzas ~index:(index ctx)
 let test_stanzas ctx = discover_test_stanzas ~index:(index ctx)
 let file_view ctx filename = ctx.file_view_cache filename
 let file_content ctx filename = ctx.file_content_cache filename
+let imports ctx filename = ctx.imports_of filename
