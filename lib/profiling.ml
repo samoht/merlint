@@ -8,29 +8,39 @@ type operation_type =
 
 type timing = { operation : operation_type; duration : float }
 
-type t = { mutable timings : timing list }
-(** Profiling state that encapsulates mutable timings *)
+(* File and project rules run on every domain of the executor pool, so the
+   timings are appended with a compare-and-set. *)
+type t = { clock : unit -> float; timings : timing list Atomic.t }
 
-(** Create an empty profiling state *)
-let v () = { timings = [] }
+let v ?(clock = Unix.gettimeofday) () = { clock; timings = Atomic.make [] }
 
-(** Add a timing to the profiling state *)
-let add_timing t timing = t.timings <- timing :: t.timings
+let rec add_timing t timing =
+  let seen = Atomic.get t.timings in
+  if not (Atomic.compare_and_set t.timings seen (timing :: seen)) then
+    add_timing t timing
 
-(** Get all timings in chronological order *)
-let timings t = List.rev t.timings
-
-(** Reset timings in the state *)
-let reset_state t = t.timings <- []
-
-(** Standard functions using polymorphic equality and comparison *)
-let equal = ( = )
-
-let compare = compare
+let timings t = List.rev (Atomic.get t.timings)
+let reset_state t = Atomic.set t.timings []
+let equal a b = Atomic.get a.timings = Atomic.get b.timings
+let compare a b = compare (Atomic.get a.timings) (Atomic.get b.timings)
 
 let pp ppf t =
-  Fmt.pf ppf "Profiling state with %d timing%s" (List.length t.timings)
-    (if List.length t.timings = 1 then "" else "s")
+  let n = List.length (Atomic.get t.timings) in
+  Fmt.pf ppf "Profiling state with %d timing%s" n (if n = 1 then "" else "s")
+
+let timed t operation f =
+  let start = t.clock () in
+  Fun.protect
+    ~finally:(fun () ->
+      add_timing t { operation; duration = t.clock () -. start })
+    f
+
+let load t ~file f = timed t (Merlin file) f
+
+let file_rule t ~rule ~file f =
+  timed t (File_rule { rule_code = rule; filename = file }) f
+
+let project_rule t ~rule f = timed t (Project_rule rule) f
 
 let rec take n = function
   | [] -> []
@@ -192,7 +202,8 @@ let print_file_summary t =
     else
       let sorted =
         List.sort
-          (fun (_, m1, r1, _) (_, m2, r2, _) -> compare (m2 +. r2) (m1 +. r1))
+          (fun (_, m1, r1, _) (_, m2, r2, _) ->
+            Float.compare (m2 +. r2) (m1 +. r1))
           file_stats
       in
       let columns =
@@ -276,7 +287,9 @@ let print_rule_summary t =
     if rule_stats = [] then ()
     else
       let sorted =
-        List.sort (fun (_, _, a, _) (_, _, b, _) -> compare b a) rule_stats
+        List.sort
+          (fun (_, _, a, _) (_, _, b, _) -> Float.compare b a)
+          rule_stats
       in
       let rows = format_rule_rows sorted in
       if rows = [] then ()

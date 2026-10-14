@@ -25,8 +25,22 @@ val compare : t -> t -> int
 val pp : t Fmt.t
 (** [pp] is a pretty-printer for the profiling state. *)
 
-val v : unit -> t
-(** [v ()] creates a new profiling state. *)
+val v : ?clock:(unit -> float) -> unit -> t
+(** [v ()] is a new profiling state. [clock] gives the time in seconds; it
+    defaults to [Unix.gettimeofday]. *)
+
+val timings : t -> timing list
+(** [timings t] is every timing recorded in [t], oldest first. *)
+
+val load : t -> file:string -> (unit -> 'a) -> 'a
+(** [load t ~file f] is [f ()], timed as the typed-tree load of [file]. *)
+
+val file_rule : t -> rule:string -> file:string -> (unit -> 'a) -> 'a
+(** [file_rule t ~rule ~file f] is [f ()], timed as file rule [rule] over
+    [file]. *)
+
+val project_rule : t -> rule:string -> (unit -> 'a) -> 'a
+(** [project_rule t ~rule f] is [f ()], timed as project rule [rule]. *)
 
 val add_timing : t -> timing -> unit
 (** [add_timing t timing] adds a timing record to the profiling state. *)

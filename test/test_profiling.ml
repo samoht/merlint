@@ -25,8 +25,44 @@ let test_reset () =
   let output = Fmt.str "%a" Merlint.Profiling.pp state in
   Alcotest.(check bool) "pp works after reset" true (String.length output > 0)
 
+(* A clock that moves only when the test says, so every duration is exact. *)
+let manual_clock () =
+  let now = ref 0.0 in
+  ((fun () -> !now), fun seconds -> now := !now +. seconds)
+
+let durations state =
+  List.map
+    (fun { Merlint.Profiling.operation; duration } ->
+      let name =
+        match operation with
+        | Merlint.Profiling.Merlin file -> "load " ^ file
+        | File_rule { rule_code; filename } -> rule_code ^ " " ^ filename
+        | Project_rule code -> code
+        | Other name -> name
+      in
+      (name, duration))
+    (Merlint.Profiling.timings state)
+
+(* The first rule to read a unit's typed tree forces its load; the load is
+   timed on its own line and the rule is charged only for its own work. *)
+let test_load_apart () =
+  Eio_main.run @@ fun _env ->
+  let clock, advance = manual_clock () in
+  let state = Merlint.Profiling.v ~clock () in
+  Merlint.Profiling.file_rule state ~rule:"E005" ~file:"a.ml" (fun () ->
+      advance 1.0;
+      Merlint.Profiling.load state ~file:"a.ml" (fun () -> advance 5.0);
+      advance 2.0);
+  Merlint.Profiling.file_rule state ~rule:"E325" ~file:"a.ml" (fun () ->
+      advance 0.5);
+  Alcotest.(check (list (pair string (float 0.0))))
+    "load apart from the rules"
+    [ ("load a.ml", 5.0); ("E005 a.ml", 3.0); ("E325 a.ml", 0.5) ]
+    (durations state)
+
 let tests =
   [
+    ("load apart from the rules", `Quick, test_load_apart);
     ("create", `Quick, test_create);
     ("equal", `Quick, test_equal);
     ("pp", `Quick, test_pp);

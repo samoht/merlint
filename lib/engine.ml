@@ -271,62 +271,36 @@ let log_index_stats index =
             Fmt.(list ~sep:(any ", ") (pair ~sep:(any "=") string int))
             stats)
 
+let timed_by profiling time f =
+  match profiling with None -> f () | Some prof -> time prof f
+
 let run_file_rule ?profiling ctx rule =
   let code = Rule.code rule in
   let filename = Context.filename ctx in
   Log.debug (fun m -> m "Running rule %s on %s" code filename);
-  let start_time = Unix.gettimeofday () in
-  let res =
-    try
-      Ok
-        (Probe_events.file_rule ~rule:code ~file:filename (fun () ->
-             Rule.Run.file rule ctx))
-    with
-    | Eio.Cancel.Cancelled _ as exn -> raise exn
-    | exn -> Error (failure_of_exn ~rule:code ~file:filename exn)
-  in
-  let duration = Unix.gettimeofday () -. start_time in
-  (match profiling with
-  | Some prof ->
-      Profiling.add_timing prof
-        {
-          operation = Profiling.File_rule { rule_code = code; filename };
-          duration;
-        }
-  | None -> ());
-  res
+  timed_by profiling (Profiling.file_rule ~rule:code ~file:filename)
+  @@ fun () ->
+  try
+    Ok
+      (Probe_events.file_rule ~rule:code ~file:filename (fun () ->
+           Rule.Run.file rule ctx))
+  with
+  | Eio.Cancel.Cancelled _ as exn -> raise exn
+  | exn -> Error (failure_of_exn ~rule:code ~file:filename exn)
 
 let run_project_job ?profiling job =
   let code = Rule.Run.project_job_code job in
   Log.debug (fun m -> m "Running project rule job %s" code);
-  let start_time = Unix.gettimeofday () in
-  let res =
-    try
-      Ok
-        (Probe_events.project_rule ~rule:code (fun () ->
-             Rule.Run.project_job job))
-    with
-    | Eio.Cancel.Cancelled _ as exn -> raise exn
-    | exn -> Error (failure_of_exn ~rule:code exn)
-  in
-  let duration = Unix.gettimeofday () -. start_time in
-  (match profiling with
-  | Some prof ->
-      Profiling.add_timing prof
-        { operation = Profiling.Project_rule code; duration }
-  | None -> ());
-  res
+  timed_by profiling (Profiling.project_rule ~rule:code) @@ fun () ->
+  try
+    Ok
+      (Probe_events.project_rule ~rule:code (fun () -> Rule.Run.project_job job))
+  with
+  | Eio.Cancel.Cancelled _ as exn -> raise exn
+  | exn -> Error (failure_of_exn ~rule:code exn)
 
 let merlin_op ?profiling filename f =
-  let start = Unix.gettimeofday () in
-  let r = f () in
-  let duration = Unix.gettimeofday () -. start in
-  (match profiling with
-  | Some prof ->
-      Profiling.add_timing prof
-        { operation = Profiling.Merlin filename; duration }
-  | None -> ());
-  r
+  timed_by profiling (Profiling.load ~file:filename) f
 
 let file_view ?profiling ~load_file ~index ~backend filename =
   let source_filename = Context.string_of_path filename in
