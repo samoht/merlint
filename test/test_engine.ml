@@ -381,13 +381,19 @@ let test_catalogue_sources_are_checked_at_their_own_path () =
    contract apply equally before and after the compiler refuses the source.
    Building only a sibling supplies Dune's real configuration and include
    directory without ever attempting to compile the source under test. *)
-let recovery_project root contents =
+let recovery_project ?(interface = false) root contents =
   let root_path = Fpath.v root in
-  let source = Fpath.(root_path / "lib" / "recovery.ml") in
+  let source =
+    Fpath.(
+      root_path / "lib" / if interface then "recovery.mli" else "recovery.ml")
+  in
   write Fpath.(to_string (root_path / "dune-project")) "(lang dune 3.21)\n";
   write
     Fpath.(to_string (root_path / "lib" / "dune"))
-    "(library (name recovery) (wrapped false))\n";
+    (if interface then
+       "(library (name recovery) (wrapped false) \
+        (modules_without_implementation recovery))\n"
+     else "(library (name recovery) (wrapped false))\n");
   write (Fpath.to_string source) contents;
   write Fpath.(to_string (root_path / "lib" / "baseline.ml")) "let value = 1\n";
   Eio_main.run (fun env ->
@@ -409,11 +415,15 @@ let recovery_source =
    let oops : int = \"not an int\"\n\
    let after n = n + 1\n"
 
-let compile_partial root source =
+let recovery_signature =
+  "module Before : module type of String\nval oops : missing\nval after : int\n"
+
+let compile_refused_source root source =
+  let interface = Fpath.has_ext ".mli" source in
   let artifact =
     Fpath.(
       v root / "_build" / "default" / "lib" / ".recovery.objs" / "byte"
-      / "recovery.cmt")
+      / if interface then "recovery.cmti" else "recovery.cmt")
   in
   mkdir_p Fpath.(to_string (parent artifact));
   Eio_main.run (fun env ->
@@ -428,7 +438,11 @@ let compile_partial root source =
                     "-bin-annot";
                     "-c";
                     "-o";
-                    Fpath.(to_string (set_ext ".cmo" artifact));
+                    Fpath.(
+                      to_string
+                        (set_ext
+                           (if interface then ".cmi" else ".cmo")
+                           artifact));
                     Fpath.to_string source;
                   ]
               in
@@ -448,37 +462,45 @@ let recovery_verdict result =
     ~skipped:0
     ~failed:(List.length result.Engine.failed)
 
-let check_invalid_recovery ~partial () =
+let check_invalid_recovery ?(interface = false) ~compiled () =
   with_temp_dir (fun root ->
-      let source = recovery_project root recovery_source in
+      let contents =
+        if interface then recovery_signature else recovery_source
+      in
+      let source = recovery_project ~interface root contents in
       let file = Fpath.to_string source in
-      if partial then compile_partial root source;
+      if compiled then compile_refused_source root source;
       let unusable =
         Alcotest.testable Merlin.Cmt.Unusable.pp Merlin.Cmt.Unusable.equal
       in
       Alcotest.(check (result unit unusable))
         "fixture has the specified compiler evidence"
         (Error
-           (if partial then Merlin.Cmt.Unusable.Partial
+           (* Compile_common.interface emits a signature annotation only
+              after successful typing; a refused interface has none. *)
+           (if compiled && not interface then Merlin.Cmt.Unusable.Partial
             else Merlin.Cmt.Unusable.Absent))
         (Merlin.Cmt.status ~root_dir:root file);
-      let backend = Merlin.v ~root_dir:root () in
+      let backend = Merlin.Library.v ~root_dir:root () in
       Fun.protect
-        ~finally:(fun () -> Merlin.close backend)
+        ~finally:(fun () -> Merlin.Library.close backend)
         (fun () ->
-          let buffer = Merlin.Source.v ~file ~content:(lazy recovery_source) in
+          let buffer = Merlin.Source.v ~file ~content:(lazy contents) in
           let errors =
-            match Merlin.typecheck backend ~source:buffer with
+            match Merlin.Library.typecheck backend ~source:buffer with
             | Ok (_, errors) -> errors
             | Error message -> Alcotest.fail message
           in
           Alcotest.(check (list (pair (triple int int int) string)))
             "the type error is preserved with its exact source location"
-            [
-              ( (2, 17, 29),
-                "This constant has type string but an expression was expected \
-                 of type int" );
-            ]
+            (if interface then
+               [ ((2, 11, 18), "Unbound type constructor missing") ]
+             else
+               [
+                 ( (2, 17, 29),
+                   "This constant has type string but an expression was \
+                    expected of type int" );
+               ])
             (List.map
                (fun (error : Merlin.Type_error.t) ->
                  ( ( error.loc.start.line,
@@ -486,18 +508,22 @@ let check_invalid_recovery ~partial () =
                      error.loc.end_.col ),
                    error.message ))
                errors);
-          match Merlin.typedtree backend ~source:buffer with
+          match Merlin.Library.typedtree backend ~source:buffer with
           | Ok None -> ()
           | Ok (Some _) -> Alcotest.fail "refused source has a typedtree"
           | Error message -> Alcotest.fail message);
-      let result = run_on ~spec:"E105" ~analyze_set:[ source ] root in
+      let result =
+        run_on
+          ~spec:(if interface then "E220" else "E105")
+          ~analyze_set:[ source ] root
+      in
       Alcotest.(check (list string))
         "the refused source is named as uncompilable" [ file ]
         result.Engine.uncompilable_files;
       Alcotest.(check (list string))
         "refused typing is not recovery" [] result.Engine.recovered_files;
       Alcotest.(check (list string))
-        "the catch-all in refused source is not linted" []
+        "the typedtree finding in refused source is not linted" []
         (List.map Rule.Run.code result.Engine.issues);
       Alcotest.(check int)
         "a typedtree rule cannot run on refused source" 0
@@ -506,16 +532,36 @@ let check_invalid_recovery ~partial () =
         "the verdict is incomplete even without lint findings"
         Merlint_doc.Exit_status.incomplete (recovery_verdict result))
 
-let test_valid_recovery_without_annotation () =
+let test_valid_recovery_without_annotation ?(interface = false) () =
   with_temp_dir (fun root ->
       let contents =
-        "let before f = try f () with _ -> 0\n\
-         let oops : int = 1\n\
-         let after n = n + 1\n"
+        if interface then
+          "module Before : module type of String\n\
+           val oops : int\n\
+           val after : int\n"
+        else
+          "let before f = try f () with _ -> 0\n\
+           let oops : int = 1\n\
+           let after n = n + 1\n"
       in
-      let source = recovery_project root contents in
+      let source = recovery_project ~interface root contents in
       let file = Fpath.to_string source in
-      let result = run_on ~spec:"E105" ~analyze_set:[ source ] root in
+      (if interface then
+         let backend = Merlin.Library.v ~root_dir:root () in
+         Fun.protect
+           ~finally:(fun () -> Merlin.Library.close backend)
+           (fun () ->
+             let buffer = Merlin.Source.v ~file ~content:(lazy contents) in
+             match Merlin.Library.typedtree backend ~source:buffer with
+             | Ok (Some (`Interface _, Merlin.Unavailable)) -> ()
+             | _ ->
+                 Alcotest.fail
+                   "valid interface recovery has no complete signature"));
+      let result =
+        run_on
+          ~spec:(if interface then "E220" else "E105")
+          ~analyze_set:[ source ] root
+      in
       Alcotest.(check (list string))
         "valid source is examined through recovery" [ file ]
         result.Engine.recovered_files;
@@ -523,7 +569,8 @@ let test_valid_recovery_without_annotation () =
         "the typedtree rule ran on the valid recovery" 1
         result.Engine.rules_applied;
       Alcotest.(check (list string))
-        "the valid recovery's catch-all is linted" [ "E105" ]
+        "valid recovery produces its typedtree finding"
+        [ (if interface then "E220" else "E105") ]
         (List.map Rule.Run.code result.Engine.issues);
       Alcotest.(check int)
         "valid recovery has findings with complete coverage"
@@ -533,12 +580,18 @@ let recovery_suite =
   ( "recovery",
     [
       Alcotest.test_case "invalid source without annotation" `Quick
-        (check_invalid_recovery ~partial:false);
+        (check_invalid_recovery ~compiled:false);
       Alcotest.test_case "invalid source with compiler partial annotation"
         `Quick
-        (check_invalid_recovery ~partial:true);
+        (check_invalid_recovery ~compiled:true);
       Alcotest.test_case "valid source without annotation" `Quick
         test_valid_recovery_without_annotation;
+      Alcotest.test_case "invalid interface without annotation" `Quick
+        (check_invalid_recovery ~interface:true ~compiled:false);
+      Alcotest.test_case "invalid interface after compiler refusal" `Quick
+        (check_invalid_recovery ~interface:true ~compiled:true);
+      Alcotest.test_case "valid interface without annotation" `Quick
+        (test_valid_recovery_without_annotation ~interface:true);
     ] )
 
 let suite =
