@@ -215,8 +215,28 @@ let test_docs_recorded_follows_the_tree () =
     "absent tree does not" false
     (Merlint.File_view.docs_recorded absent)
 
+(* A typed item's doc comment comes from a parse of the source; a rule that
+   reads only the item's name, kind and type, as E005 and E325 do, does not
+   parse the file. *)
+let test_typed_items_parse_nothing () =
+  with_eio @@ fun () ->
+  let reads = ref 0 in
+  let v =
+    Merlint.File_view.v ~filename:"typed.ml"
+      ~content:
+        (lazy
+          (incr reads;
+           ""))
+      ~typedtree:(fun () -> Ok (Some (empty_implementation, Merlin.Recorded)))
+      ()
+  in
+  ignore
+    (List.map Merlint.File_view.Item.name (Merlint.File_view.typed_items v));
+  Alcotest.(check int) "source read" 0 !reads
+
 let tests =
   [
+    ("typed_items_parse_nothing", `Quick, test_typed_items_parse_nothing);
     ("no_typedtree_load_without_access", `Quick, test_lazy_without_access);
     ("typedtree_loaded_once", `Quick, test_typedtree_loaded_once);
     ("missing_typedtree_is_empty", `Quick, test_missing_typedtree_is_empty);
