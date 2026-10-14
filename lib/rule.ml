@@ -40,7 +40,7 @@ type 'a scope =
       -> 'a scope
   | Project_files : {
       enumerate : Context.project -> 'unit list;
-      file : 'unit -> Context.path;
+      files : 'unit -> Context.path list;
       check : Context.project -> 'unit -> 'a Issue.t list;
     }
       -> 'a scope
@@ -199,9 +199,10 @@ module Run = struct
                 run = (fun () -> check ctx unit);
               })
           (enumerate ctx)
-    | Project_files { enumerate; file; check } ->
+    | Project_files { enumerate; files; check } ->
         enumerate ctx
-        |> List.filter (fun unit -> ctx.Context.in_analyze_set (file unit))
+        |> List.filter (fun unit ->
+            List.exists ctx.Context.in_analyze_set (files unit))
         |> List.map (fun unit ->
             Job
               {

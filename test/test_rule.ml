@@ -64,7 +64,7 @@ let test_project_files_scoped () =
       (Merlint.Rule.Project_files
          {
            enumerate = (fun _ -> files);
-           file = Fun.id;
+           files = (fun f -> [ f ]);
            check = (fun _ _ -> []);
          })
   in
@@ -80,9 +80,42 @@ let test_project_files_scoped () =
   Alcotest.(check int) "one touched file" 1 (jobs [ List.nth files 3 ]);
   Alcotest.(check int) "every file" 7 (jobs files)
 
+(* A rule whose units are stanzas, each reading the trees of its own files: a
+   run about one file of a project of seven files in three stanzas runs the rule
+   over the one stanza that compiles it. *)
+let test_project_files_stanza_scoped () =
+  let root = Merlint.Context.path (Sys.getcwd ()) in
+  let file i = Merlint.Context.path_under ~root (Fmt.str "m%d.ml" i) in
+  let stanzas = [ [ 0; 1 ]; [ 2; 3; 4 ]; [ 5; 6 ] ] in
+  let rule =
+    Merlint.Rule.v ~code:"E999" ~title:"t" ~category:Merlint.Rule.Testing
+      ~hint:"h" ~pp:Fmt.string
+      (Merlint.Rule.Project_files
+         {
+           enumerate = (fun _ -> stanzas);
+           files = List.map file;
+           check =
+             (fun _ stanza ->
+               List.map (fun i -> Merlint.Issue.v (string_of_int i)) stanza);
+         })
+  in
+  let checked analyze_set =
+    let ctx =
+      Merlint.Context.project ~config:Merlint.Config.default ~project_root:root
+        ~analyze_set
+        ~index:(lazy (failwith "Project_index not built in tests"))
+        ()
+    in
+    List.length (Merlint.Rule.Run.project rule ctx)
+  in
+  Alcotest.(check int) "the stanza of m3" 3 (checked [ file 3 ]);
+  Alcotest.(check int) "the stanzas of m1 and m5" 4 (checked [ file 1; file 5 ]);
+  Alcotest.(check int) "every stanza" 7 (checked (List.init 7 file))
+
 let tests =
   [
     ("project_files_scoped", `Quick, test_project_files_scoped);
+    ("project_files_stanza_scoped", `Quick, test_project_files_stanza_scoped);
     ("category_name", `Quick, test_category_name);
     ("accessors", `Quick, test_accessors);
     ("issue_creation", `Quick, test_issue_creation);

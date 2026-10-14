@@ -49,15 +49,16 @@ type 'a scope =
       -> 'a scope
   | Project_files : {
       enumerate : Context.project -> 'unit list;
-      file : 'unit -> Context.path;
+      files : 'unit -> Context.path list;
       check : Context.project -> 'unit -> 'a Issue.t list;
     }
       -> 'a scope
       (** A {!constructor-Project_units} rule whose [check] of a unit reads the
-          typed tree of the unit's [file] and no other source, and reports only
-          in that file. A run checks the units whose [file] is in its
-          {!Context.analyze_set} and no other, so a run about one file reads one
-          file's typed tree for the rule, whatever the project holds. *)
+          typed trees of the unit's [files] and no other source, and reports
+          only in them or in the stanza that compiles them. A run checks the
+          units one of whose [files] is in its {!Context.analyze_set} and no
+          other, so a run about one file reads, for the rule, the typed trees of
+          the units that hold it, whatever the project holds. *)
 
 type t
 (** Type for rules. *)

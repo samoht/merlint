@@ -119,10 +119,6 @@ let check_stanza ~note ~root ~resolve_pkg s =
             let loc = Loc.in_file (Loc.current_dir_relative s.dune) in
             Issue.v ~loc { stanza = s.name; library })
 
-let check_package ~note ~root ~resolve_pkg pkg =
-  library_stanzas pkg @ source_stanzas pkg
-  |> List.concat_map (check_stanza ~note ~root ~resolve_pkg)
-
 (* THE STANZAS ARE THE RUN'S, THE LIBRARY NAMES ARE THE TREE'S.
 
    "Is this linked entry dead" is a question about the provider: the units the
@@ -133,12 +129,10 @@ let check_package ~note ~root ~resolve_pkg pkg =
    library gives -- and the entry reads as not dead. The two scopes then
    disagree about one stanza. Resolving the entries against the project's own
    index makes the narrower scope answer for the stanzas it was given; which
-   stanzas are reported on is still the run's own package list. *)
-let check ctx =
+   stanzas are judged is the run's: those that compile one of its files. *)
+let enumerate ctx =
   let index = Context.index ctx in
   let resolution_index = Context.whole_project_index ctx in
-  let root = Context.project_root_path ctx in
-  let note = Dep_deps.resolution_note ctx ~rule:code in
   Project_index.source_package_list index
   |> List.concat_map (fun pkg ->
       let resolve_pkg =
@@ -149,7 +143,14 @@ let check ctx =
         | Some p -> p
         | None -> pkg
       in
-      check_package ~note ~root ~resolve_pkg pkg)
+      library_stanzas pkg @ source_stanzas pkg
+      |> List.map (fun s ->
+          (resolve_pkg, s, List.map (Context.resolve ctx) (s.dune :: s.files))))
+
+let check ctx (resolve_pkg, s, _) =
+  let root = Context.project_root_path ctx in
+  let note = Dep_deps.resolution_note ctx ~rule:code in
+  check_stanza ~note ~root ~resolve_pkg s
 
 let rule =
   Rule.v ~code ~title:"Dead library dependency"
@@ -164,4 +165,5 @@ let rule =
        stanzas, virtual-library implementations, and stanzas with missing, \
        stale or partial artefacts (the truncated ones a failed compilation \
        leaves) are not flagged."
-    ~category:Rule.Project_structure ~examples:[] ~pp (Project check)
+    ~category:Rule.Project_structure ~examples:[] ~pp
+    (Project_files { enumerate; files = (fun (_, _, files) -> files); check })

@@ -82,31 +82,30 @@ let library_ml_files ctx lib =
   |> List.filter (Fpath.has_ext ".ml")
   |> List.map (Context.resolve ctx)
 
-let check (ctx : Context.project) =
+(* One unit per [.ml] of a library of an I/O-free package: the file and the
+   package's opam file, where the finding is reported. *)
+type lib_file = { package : string; opam : string; ml : Context.path }
+
+let enumerate (ctx : Context.project) =
   let module P = Project_index.Package in
-  let index = Context.index ctx in
-  List.concat_map
-    (fun pkg ->
+  Project_index.source_package_list (Context.index ctx)
+  |> List.concat_map (fun pkg ->
       if not (Opam_tags.has_io_free (P.tags pkg)) then []
       else
-        let mls =
-          Project_index.package_libraries pkg
-          |> List.concat_map (library_ml_files ctx)
+        let opam =
+          match P.opam_path pkg with
+          | Some path -> Fpath.to_string (Loc.current_dir_relative path)
+          | None -> P.name pkg ^ ".opam"
         in
-        let findings =
-          List.concat_map (fun filename -> scan_file ctx ~filename) mls
-        in
-        match findings with
-        | [] -> []
-        | _ ->
-            let opam_path =
-              match P.opam_path pkg with
-              | Some path -> Fpath.to_string (Loc.current_dir_relative path)
-              | None -> P.name pkg ^ ".opam"
-            in
-            let loc = Issue_location.in_file opam_path in
-            [ Issue.v ~loc { package = P.name pkg; findings } ])
-    (Project_index.source_package_list index)
+        Project_index.package_libraries pkg
+        |> List.concat_map (library_ml_files ctx)
+        |> List.map (fun ml -> { package = P.name pkg; opam; ml }))
+
+let check ctx { package; opam; ml } =
+  match scan_file ctx ~filename:ml with
+  | [] -> []
+  | findings ->
+      [ Issue.v ~loc:(Issue_location.in_file opam) { package; findings } ]
 
 let pp_finding ppf { file; line; col; ident; suggestion } =
   Fmt.pf ppf "%s:%d:%d ambient clock [%s] in lib code: %s" file line col ident
@@ -129,4 +128,5 @@ let rule =
        attribution follows dune's [(public_name P.X)] via [Project_index] so a \
        sibling adapter package is scanned against its own tags, not its \
        I/O-free sister's."
-    ~examples:[] ~pp (Project check)
+    ~examples:[] ~pp
+    (Project_files { enumerate; files = (fun u -> [ u.ml ]); check })

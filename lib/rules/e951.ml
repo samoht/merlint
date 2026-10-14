@@ -39,6 +39,6 @@ let rule =
     (Project_files
        {
          enumerate;
-         file = (fun (m : Protocol_modules.machine_module) -> m.file);
+         files = (fun (m : Protocol_modules.machine_module) -> [ m.file ]);
          check;
        })
