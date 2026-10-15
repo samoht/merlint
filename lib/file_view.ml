@@ -70,38 +70,103 @@ let name_of_longident lid =
 let loc_of_typed_loc ~filename loc =
   if loc.Location.loc_ghost then None else Some (Loc.of_typed ~filename loc)
 
-let elt_of_name ~filename name loc =
-  { Merlin.Refs.name; location = loc_of_typed_loc ~filename loc }
+(* A source range as a view keeps it once its tree is gone: lines and columns,
+   with the file named once by the view rather than by every position. *)
+type span = { start_line : int; start_col : int; end_line : int; end_col : int }
 
-let elt_of_path ~filename path loc =
-  elt_of_name ~filename (name_of_path path) loc
+let span_of_loc (loc : Location.t) =
+  {
+    start_line = loc.loc_start.pos_lnum;
+    start_col = loc.loc_start.pos_cnum - loc.loc_start.pos_bol;
+    end_line = loc.loc_end.pos_lnum;
+    end_col = loc.loc_end.pos_cnum - loc.loc_end.pos_bol;
+  }
 
-let elt_of_ident ~filename ident loc =
-  elt_of_name ~filename (name_of_ident ident) loc
+let loc_of_span ~filename s =
+  Merlin.Location.v ~file:filename ~start_line:s.start_line
+    ~start_col:s.start_col ~end_line:s.end_line ~end_col:s.end_col
 
-let elt_of_longident ~filename (lid : Longident.t Asttypes.loc) loc =
-  elt_of_name ~filename (name_of_longident lid.txt) loc
+(* A use site, flat: a whole-tree run holds millions of them to its end, so
+   each costs its name, shared through {!site}'s table, and four ints. A ghost
+   location is no location. *)
+type reference =
+  | Unplaced of Merlin.Refs.name
+  | Placed of {
+      name : Merlin.Refs.name;
+      file : string;
+      start_line : int;
+      start_col : int;
+      end_line : int;
+      end_col : int;
+    }
+
+(* One walk's context: the file it names every location with, and the names it
+   has already recorded, so a name used a thousand times is held once. *)
+type site = {
+  filename : string;
+  names : (Merlin.Refs.name, Merlin.Refs.name) Hashtbl.t;
+}
+
+let site filename = { filename; names = Hashtbl.create 256 }
+
+let intern site name =
+  match Hashtbl.find_opt site.names name with
+  | Some name -> name
+  | None ->
+      Hashtbl.replace site.names name name;
+      name
+
+let elt_of_name ~site name (loc : Location.t) =
+  let name = intern site name in
+  if loc.loc_ghost then Unplaced name
+  else
+    let s = span_of_loc loc in
+    Placed
+      {
+        name;
+        file = site.filename;
+        start_line = s.start_line;
+        start_col = s.start_col;
+        end_line = s.end_line;
+        end_col = s.end_col;
+      }
+
+let reference_name = function Unplaced name | Placed { name; _ } -> name
+let elt_of_path ~site path loc = elt_of_name ~site (name_of_path path) loc
+let elt_of_ident ~site ident loc = elt_of_name ~site (name_of_ident ident) loc
+
+let elt_of_longident ~site (lid : Longident.t Asttypes.loc) loc =
+  elt_of_name ~site (name_of_longident lid.txt) loc
 
 let push r x = r := x :: !r
 
+(* Arrays, not lists: a view holds these to the end of the run, and an array
+   costs a word per element where a list costs three. *)
 type collected_refs = {
-  refs : Merlin.Refs.t;
-  variant_definitions : Merlin.Refs.elt list;
-  module_definitions : Merlin.Refs.elt list;
-  type_definitions : Merlin.Refs.elt list;
+  modules : reference array;
+  types : reference array;
+  exceptions : reference array;
+  variants : reference array;
+  identifiers : reference array;
+  patterns : reference array;
+  values : reference array;
+  value_sigs : Merlin.Refs.value_sig array;
+  variant_definitions : reference array;
+  module_definitions : reference array;
+  type_definitions : reference array;
 }
 
 type refs_acc = {
-  modules : Merlin.Refs.elt list ref;
-  module_definitions : Merlin.Refs.elt list ref;
-  types : Merlin.Refs.elt list ref;
-  type_definitions : Merlin.Refs.elt list ref;
-  exceptions : Merlin.Refs.elt list ref;
-  variants : Merlin.Refs.elt list ref;
-  variant_definitions : Merlin.Refs.elt list ref;
-  identifiers : Merlin.Refs.elt list ref;
-  patterns : Merlin.Refs.elt list ref;
-  values : Merlin.Refs.elt list ref;
+  modules : reference list ref;
+  module_definitions : reference list ref;
+  types : reference list ref;
+  type_definitions : reference list ref;
+  exceptions : reference list ref;
+  variants : reference list ref;
+  variant_definitions : reference list ref;
+  identifiers : reference list ref;
+  patterns : reference list ref;
+  values : reference list ref;
   value_sigs : Merlin.Refs.value_sig list ref;
 }
 
@@ -120,40 +185,36 @@ let refs_acc () =
     value_sigs = ref [];
   }
 
-let empty_refs =
+let empty_refs : collected_refs =
   {
-    refs =
-      {
-        Merlin.Refs.modules = [];
-        types = [];
-        exceptions = [];
-        variants = [];
-        identifiers = [];
-        patterns = [];
-        values = [];
-        value_sigs = [];
-      };
-    variant_definitions = [];
-    module_definitions = [];
-    type_definitions = [];
+    modules = [||];
+    types = [||];
+    exceptions = [||];
+    variants = [||];
+    identifiers = [||];
+    patterns = [||];
+    values = [||];
+    value_sigs = [||];
+    variant_definitions = [||];
+    module_definitions = [||];
+    type_definitions = [||];
   }
 
-let collected_refs_of_acc acc =
+let rev_array l = Array.of_list (List.rev l)
+
+let collected_refs_of_acc (acc : refs_acc) : collected_refs =
   {
-    refs =
-      {
-        Merlin.Refs.modules = List.rev !(acc.modules);
-        types = List.rev !(acc.types);
-        exceptions = List.rev !(acc.exceptions);
-        variants = List.rev !(acc.variants);
-        identifiers = List.rev !(acc.identifiers);
-        patterns = List.rev !(acc.patterns);
-        values = List.rev !(acc.values);
-        value_sigs = List.rev !(acc.value_sigs);
-      };
-    variant_definitions = List.rev !(acc.variant_definitions);
-    module_definitions = List.rev !(acc.module_definitions);
-    type_definitions = List.rev !(acc.type_definitions);
+    modules = rev_array !(acc.modules);
+    types = rev_array !(acc.types);
+    exceptions = rev_array !(acc.exceptions);
+    variants = rev_array !(acc.variants);
+    identifiers = rev_array !(acc.identifiers);
+    patterns = rev_array !(acc.patterns);
+    values = rev_array !(acc.values);
+    value_sigs = rev_array !(acc.value_sigs);
+    variant_definitions = rev_array !(acc.variant_definitions);
+    module_definitions = rev_array !(acc.module_definitions);
+    type_definitions = rev_array !(acc.type_definitions);
   }
 
 let add_definition target definitions elt =
@@ -161,29 +222,26 @@ let add_definition target definitions elt =
   push definitions elt
 
 let rec pattern_value_names : type k.
-    filename:string -> k Typedtree.general_pattern -> Merlin.Refs.elt list =
- fun ~filename pat ->
+    site:site -> k Typedtree.general_pattern -> reference list =
+ fun ~site pat ->
   let rest =
     match pat.pat_desc with
     | Tpat_alias (p, ident, loc, _, _) ->
-        elt_of_ident ~filename ident loc.loc :: pattern_value_names ~filename p
+        elt_of_ident ~site ident loc.loc :: pattern_value_names ~site p
     | Tpat_tuple fields ->
-        List.concat_map (fun (_, p) -> pattern_value_names ~filename p) fields
+        List.concat_map (fun (_, p) -> pattern_value_names ~site p) fields
     | Tpat_construct (_, _, args, _) ->
-        List.concat_map (pattern_value_names ~filename) args
+        List.concat_map (pattern_value_names ~site) args
     | Tpat_variant (_, arg, _) -> (
-        match arg with None -> [] | Some p -> pattern_value_names ~filename p)
+        match arg with None -> [] | Some p -> pattern_value_names ~site p)
     | Tpat_record (fields, _) ->
-        List.concat_map
-          (fun (_, _, p) -> pattern_value_names ~filename p)
-          fields
-    | Tpat_array (_, pats) ->
-        List.concat_map (pattern_value_names ~filename) pats
+        List.concat_map (fun (_, _, p) -> pattern_value_names ~site p) fields
+    | Tpat_array (_, pats) -> List.concat_map (pattern_value_names ~site) pats
     | Tpat_or (lhs, rhs, _) ->
-        pattern_value_names ~filename lhs @ pattern_value_names ~filename rhs
-    | Tpat_lazy p | Tpat_exception p -> pattern_value_names ~filename p
+        pattern_value_names ~site lhs @ pattern_value_names ~site rhs
+    | Tpat_lazy p | Tpat_exception p -> pattern_value_names ~site p
     | Tpat_value _ -> []
-    | Tpat_var (ident, loc, _) -> [ elt_of_ident ~filename ident loc.loc ]
+    | Tpat_var (ident, loc, _) -> [ elt_of_ident ~site ident loc.loc ]
     | Tpat_any | Tpat_constant _ -> []
   in
   rest
@@ -193,129 +251,134 @@ let type_path_of_core_type (ct : Typedtree.core_type) =
   | Ttyp_constr (path, _, _) -> Some (name_of_path path)
   | _ -> None
 
-let add_typed_module_ident ~filename acc id loc =
+let add_typed_module_ident ~site acc id loc =
   Option.iter
     (fun id ->
-      let elt = elt_of_ident ~filename id loc in
+      let elt = elt_of_ident ~site id loc in
       add_definition acc.modules acc.module_definitions elt)
     id
 
-let add_value_sig ~filename acc (vd : Typedtree.value_description) =
-  let name = (elt_of_ident ~filename vd.val_id vd.val_name.loc).name in
+let add_value_sig ~site acc (vd : Typedtree.value_description) =
   push acc.value_sigs
     {
-      Merlin.Refs.name;
-      location = loc_of_typed_loc ~filename vd.val_loc;
-      type_path = type_path_of_core_type vd.val_desc;
+      Merlin.Refs.name = intern site (name_of_ident vd.val_id);
+      location = loc_of_typed_loc ~filename:site.filename vd.val_loc;
+      type_path = Option.map (intern site) (type_path_of_core_type vd.val_desc);
     }
 
-let iter_typed_expr ~filename acc this (expr : Typedtree.expression) =
+let iter_typed_expr ~site acc this (expr : Typedtree.expression) =
   (match expr.exp_desc with
   | Texp_ident (path, _, _) ->
-      push acc.identifiers (elt_of_path ~filename path expr.exp_loc)
+      push acc.identifiers (elt_of_path ~site path expr.exp_loc)
   | Texp_construct (lid, _, _) ->
-      push acc.variants (elt_of_longident ~filename lid lid.loc)
+      push acc.variants (elt_of_longident ~site lid lid.loc)
   | _ -> ());
   Tast_iterator.default_iterator.expr this expr
 
-let iter_typed_pat ~filename acc (type k) this
-    (pat : k Typedtree.general_pattern) =
+let iter_typed_pat ~site acc (type k) this (pat : k Typedtree.general_pattern) =
   (match pat.pat_desc with
   | Tpat_var (ident, loc, _) ->
-      push acc.patterns (elt_of_ident ~filename ident loc.loc)
+      push acc.patterns (elt_of_ident ~site ident loc.loc)
   | Tpat_construct (lid, _, _, _) ->
-      push acc.variants (elt_of_longident ~filename lid lid.loc)
+      push acc.variants (elt_of_longident ~site lid lid.loc)
   | Tpat_variant (label, _, _) ->
       push acc.variants
-        (elt_of_name ~filename (name_of_parts [ label ]) pat.pat_loc)
+        (elt_of_name ~site (name_of_parts [ label ]) pat.pat_loc)
   | _ -> ());
   Tast_iterator.default_iterator.pat this pat
 
-let iter_typed_typ ~filename acc this (typ : Typedtree.core_type) =
+let iter_typed_typ ~site acc this (typ : Typedtree.core_type) =
   (match typ.ctyp_desc with
   | Ttyp_constr (path, _, _) ->
-      push acc.types (elt_of_path ~filename path typ.ctyp_loc)
+      push acc.types (elt_of_path ~site path typ.ctyp_loc)
   | _ -> ());
   Tast_iterator.default_iterator.typ this typ
 
-let iter_typed_module_expr ~filename acc this (mexpr : Typedtree.module_expr) =
+let iter_typed_module_expr ~site acc this (mexpr : Typedtree.module_expr) =
   (match mexpr.mod_desc with
   | Tmod_ident (path, _) ->
-      push acc.modules (elt_of_path ~filename path mexpr.mod_loc)
+      push acc.modules (elt_of_path ~site path mexpr.mod_loc)
   | _ -> ());
   Tast_iterator.default_iterator.module_expr this mexpr
 
-let iter_typed_type_declaration ~filename acc this
+let iter_typed_type_declaration ~site acc this
     (decl : Typedtree.type_declaration) =
-  let elt = elt_of_ident ~filename decl.typ_id decl.typ_name.loc in
+  let elt = elt_of_ident ~site decl.typ_id decl.typ_name.loc in
   add_definition acc.types acc.type_definitions elt;
   (match decl.typ_kind with
   | Ttype_variant constructors ->
       List.iter
         (fun (cd : Typedtree.constructor_declaration) ->
-          let elt = elt_of_ident ~filename cd.cd_id cd.cd_name.loc in
+          let elt = elt_of_ident ~site cd.cd_id cd.cd_name.loc in
           add_definition acc.variants acc.variant_definitions elt)
         constructors
   | _ -> ());
   Tast_iterator.default_iterator.type_declaration this decl
 
-let iter_typed_type_extension ~filename acc this
-    (ext : Typedtree.type_extension) =
+let iter_typed_type_extension ~site acc this (ext : Typedtree.type_extension) =
   List.iter
     (fun (ec : Typedtree.extension_constructor) ->
-      let elt = elt_of_ident ~filename ec.ext_id ec.ext_name.loc in
+      let elt = elt_of_ident ~site ec.ext_id ec.ext_name.loc in
       add_definition acc.variants acc.variant_definitions elt)
     ext.tyext_constructors;
   Tast_iterator.default_iterator.type_extension this ext
 
-let iter_typed_type_exception ~filename acc this
-    (exn : Typedtree.type_exception) =
+let iter_typed_type_exception ~site acc this (exn : Typedtree.type_exception) =
   let ec = exn.tyexn_constructor in
-  push acc.exceptions (elt_of_ident ~filename ec.ext_id ec.ext_name.loc);
+  push acc.exceptions (elt_of_ident ~site ec.ext_id ec.ext_name.loc);
   Tast_iterator.default_iterator.type_exception this exn
 
-let iter_typed_value_binding ~filename acc this (vb : Typedtree.value_binding) =
-  List.iter (push acc.values) (pattern_value_names ~filename vb.vb_pat);
+let iter_typed_value_binding ~site acc this (vb : Typedtree.value_binding) =
+  List.iter (push acc.values) (pattern_value_names ~site vb.vb_pat);
   Tast_iterator.default_iterator.value_binding this vb
 
-type application_arg = { callee : Merlin.Refs.name option; loc : Location.t }
+type application_arg = { callee : Merlin.Refs.name option; span : span }
 
 type application_site = {
   callee : Merlin.Refs.name;
-  loc : Location.t;
+  span : span;
   args : application_arg list;
 }
 
-let typed_expr_callee_name (expr : Typedtree.expression) =
+let typed_expr_callee_name ~site (expr : Typedtree.expression) =
   let rec aux (expr : Typedtree.expression) =
     match expr.exp_desc with
-    | Texp_ident (path, _, _) -> Some (name_of_path path)
+    | Texp_ident (path, _, _) -> Some (intern site (name_of_path path))
     | Texp_apply (fn, _) -> aux fn
-    | Texp_construct (lid, _, _) -> Some (name_of_longident lid.txt)
+    | Texp_construct (lid, _, _) ->
+        Some (intern site (name_of_longident lid.txt))
     | Texp_open (_, body) -> aux body
     | _ -> None
   in
   aux expr
 
-let application_args args =
+let application_args ~site args =
   List.filter_map
     (function
       | _, Typedtree.Omitted _ -> None
       | _, Typedtree.Arg (expr : Typedtree.expression) ->
-          Some { callee = typed_expr_callee_name expr; loc = expr.exp_loc })
+          Some
+            {
+              callee = typed_expr_callee_name ~site expr;
+              span = span_of_loc expr.exp_loc;
+            })
     args
 
-let push_application calls expr fn args =
+let push_application ~site calls expr fn args =
   Option.iter
     (fun callee ->
       push calls
-        { callee; loc = expr.Typedtree.exp_loc; args = application_args args })
-    (typed_expr_callee_name fn)
+        {
+          callee;
+          span = span_of_loc expr.Typedtree.exp_loc;
+          args = application_args ~site args;
+        })
+    (typed_expr_callee_name ~site fn)
 
 (* A [match] over the protocol message type whose wildcard arm silently
    accepts an unexpected message (the nqsb-tls "Messy State of the Union"
    shape). [loc] is the whole match expression. *)
-type message_match = { type_path : Merlin.Refs.name; loc : Location.t }
+type message_match = { type_path : Merlin.Refs.name; span : span }
 
 (* [true] when [pat] is a catch-all wildcard arm: [_] or a plain variable. *)
 let rec is_wildcard_pattern : type k. k Typedtree.general_pattern -> bool =
@@ -379,9 +442,9 @@ let message_type_path (expr : Typedtree.expression) =
 
 type walk_result = {
   refs : collected_refs;
-  applications : application_site list;
-  asserts : Location.t list;  (** [assert ...] expression locations. *)
-  message_matches : message_match list;
+  applications : application_site array;
+  asserts : span array;  (** [assert ...] expression locations. *)
+  message_matches : message_match array;
       (** [match] over the message type with a silent-accept catch-all arm. *)
 }
 
@@ -400,7 +463,15 @@ let message_match_of ~scrutinee value_cases =
           else None)
         value_cases
 
+let push_message_match ~site message_matches ~scrutinee cases =
+  match message_match_of ~scrutinee cases with
+  | Some (type_path, loc) ->
+      push message_matches
+        { type_path = intern site type_path; span = span_of_loc loc }
+  | None -> ()
+
 let collect_walk ~filename (tree : Merlin.typedtree) =
+  let site = site filename in
   let acc = refs_acc () in
   let calls = ref [] in
   let asserts = ref [] in
@@ -411,37 +482,34 @@ let collect_walk ~filename (tree : Merlin.typedtree) =
       expr =
         (fun this (expr : Typedtree.expression) ->
           (match expr.exp_desc with
-          | Texp_apply (fn, args) -> push_application calls expr fn args
-          | Texp_assert _ -> asserts := expr.exp_loc :: !asserts
-          | Texp_match (scrutinee, cases, _, _) -> (
+          | Texp_apply (fn, args) -> push_application ~site calls expr fn args
+          | Texp_assert _ -> asserts := span_of_loc expr.exp_loc :: !asserts
+          | Texp_match (scrutinee, cases, _, _) ->
               (* The 2nd field is the full case list; a pure value match leaves
                  the 3rd (value-only) field empty, so read the cases here. *)
-              match message_match_of ~scrutinee cases with
-              | Some (type_path, loc) ->
-                  message_matches := { type_path; loc } :: !message_matches
-              | None -> ())
+              push_message_match ~site message_matches ~scrutinee cases
           | _ -> ());
-          iter_typed_expr ~filename acc this expr);
+          iter_typed_expr ~site acc this expr);
       pat =
         (fun (type k) this (pat : k Typedtree.general_pattern) ->
-          iter_typed_pat ~filename acc this pat);
-      typ = iter_typed_typ ~filename acc;
-      module_expr = iter_typed_module_expr ~filename acc;
+          iter_typed_pat ~site acc this pat);
+      typ = iter_typed_typ ~site acc;
+      module_expr = iter_typed_module_expr ~site acc;
       module_binding =
         (fun this mb ->
-          add_typed_module_ident ~filename acc mb.mb_id mb.mb_name.loc;
+          add_typed_module_ident ~site acc mb.mb_id mb.mb_name.loc;
           Tast_iterator.default_iterator.module_binding this mb);
       module_declaration =
         (fun this md ->
-          add_typed_module_ident ~filename acc md.md_id md.md_name.loc;
+          add_typed_module_ident ~site acc md.md_id md.md_name.loc;
           Tast_iterator.default_iterator.module_declaration this md);
-      type_declaration = iter_typed_type_declaration ~filename acc;
-      type_extension = iter_typed_type_extension ~filename acc;
-      type_exception = iter_typed_type_exception ~filename acc;
-      value_binding = iter_typed_value_binding ~filename acc;
+      type_declaration = iter_typed_type_declaration ~site acc;
+      type_extension = iter_typed_type_extension ~site acc;
+      type_exception = iter_typed_type_exception ~site acc;
+      value_binding = iter_typed_value_binding ~site acc;
       value_description =
         (fun this vd ->
-          add_value_sig ~filename acc vd;
+          add_value_sig ~site acc vd;
           Tast_iterator.default_iterator.value_description this vd);
     }
   in
@@ -450,9 +518,9 @@ let collect_walk ~filename (tree : Merlin.typedtree) =
   | `Interface signature -> iterator.signature iterator signature);
   {
     refs = collected_refs_of_acc acc;
-    applications = List.rev !calls;
-    asserts = List.rev !asserts;
-    message_matches = List.rev !message_matches;
+    applications = rev_array !calls;
+    asserts = rev_array !asserts;
+    message_matches = rev_array !message_matches;
   }
 
 type file_item_kind =
@@ -469,10 +537,21 @@ type file_item_kind =
   | Method
   | Instance_variable
 
+(* Where a declaration sits: its span, and the byte offsets its doc comment is
+   found by. *)
+type place = { span : span; start_offset : int; end_offset : int }
+
+let place_of_loc (loc : Location.t) =
+  {
+    span = span_of_loc loc;
+    start_offset = loc.loc_start.pos_cnum;
+    end_offset = loc.loc_end.pos_cnum;
+  }
+
 type file_item = {
   name : string;
   kind : file_item_kind;
-  loc : Location.t;
+  place : place;
   deprecated : bool;
   deriving : string list;
   type_ : Typed_types.type_expr option;
@@ -513,12 +592,12 @@ type t = {
   typed_items : file_item list Lazy.t;
   resolved : collected_refs option Lazy.t;
   module_names : string list Lazy.t;
-  applications : application_site list Lazy.t;
-  asserts : Location.t list Lazy.t;
+  applications : application_site array Lazy.t;
+  asserts : span array Lazy.t;
       (** Cache of every typed application site whose head is a path identifier.
           One typedtree walk per file regardless of how many rules call
           {!iter_applications}. *)
-  message_matches : message_match list Lazy.t;
+  message_matches : message_match array Lazy.t;
       (** Cache of every message-type [match] with a silent-accept wildcard arm.
       *)
 }
@@ -601,19 +680,19 @@ let lazy_applications walk =
   lazy
     (match Lazy.force walk with
     | Some (walk : walk_result) -> walk.applications
-    | None -> [])
+    | None -> [||])
 
 let lazy_asserts walk =
   lazy
     (match Lazy.force walk with
     | Some (walk : walk_result) -> walk.asserts
-    | None -> [])
+    | None -> [||])
 
 let lazy_message_matches walk =
   lazy
     (match Lazy.force walk with
     | Some (walk : walk_result) -> walk.message_matches
-    | None -> [])
+    | None -> [||])
 
 let typed_has_deprecated attrs =
   List.exists
@@ -667,7 +746,7 @@ let typed_item ~name ~kind ?type_ ?(children = []) ?(deriving = [])
   {
     name;
     kind;
-    loc;
+    place = place_of_loc loc;
     deprecated;
     deriving;
     type_;
@@ -949,7 +1028,7 @@ let rec source_item (item : Outline.item) =
   {
     name = item.name;
     kind = source_kind item.kind;
-    loc = item.loc;
+    place = place_of_loc item.loc;
     deprecated = item.deprecated;
     deriving = item.deriving;
     type_ = None;
@@ -975,21 +1054,19 @@ let add_module_name acc name = if is_module_name name then name :: acc else acc
 let module_names_of_name (name : Merlin.Refs.name) acc =
   List.fold_left add_module_name (add_module_name acc name.base) name.prefix
 
-let module_names_of_ref acc (elt : Merlin.Refs.elt) =
-  module_names_of_name elt.name acc
+let module_names_of_ref acc r = module_names_of_name (reference_name r) acc
 
 let lazy_module_names reference_outline =
   lazy
-    (let outline : collected_refs = Lazy.force reference_outline in
-     let refs : Merlin.Refs.t = outline.refs in
+    (let refs : collected_refs = Lazy.force reference_outline in
      let names = [] in
-     let names = List.fold_left module_names_of_ref names refs.modules in
-     let names = List.fold_left module_names_of_ref names refs.types in
-     let names = List.fold_left module_names_of_ref names refs.exceptions in
-     let names = List.fold_left module_names_of_ref names refs.variants in
-     let names = List.fold_left module_names_of_ref names refs.identifiers in
-     let names = List.fold_left module_names_of_ref names refs.patterns in
-     let names = List.fold_left module_names_of_ref names refs.values in
+     let names = Array.fold_left module_names_of_ref names refs.modules in
+     let names = Array.fold_left module_names_of_ref names refs.types in
+     let names = Array.fold_left module_names_of_ref names refs.exceptions in
+     let names = Array.fold_left module_names_of_ref names refs.variants in
+     let names = Array.fold_left module_names_of_ref names refs.identifiers in
+     let names = Array.fold_left module_names_of_ref names refs.patterns in
+     let names = Array.fold_left module_names_of_ref names refs.values in
      List.sort_uniq String.compare names)
 
 let v ?profiling ?service ~filename ~content ~typedtree () =
@@ -1264,13 +1341,13 @@ module Item = struct
   let kind (t : t) = kind_of_item t.item.kind
   let equal_kind (a : kind) (b : kind) = a = b
   let deprecated (t : t) = t.item.deprecated
-  let loc (t : t) = Loc.of_typed ~filename:t.filename t.item.loc
+  let loc (t : t) = loc_of_span ~filename:t.filename t.item.place.span
 
   (* The declaration's own byte range is the key: both trees come from the same
      buffer, so the parser and the typechecker record the same span for it. *)
   let doc (t : t) =
-    Doc_comments.find (t.docstrings ()) ~start:t.item.loc.loc_start.pos_cnum
-      ~stop:t.item.loc.loc_end.pos_cnum
+    Doc_comments.find (t.docstrings ()) ~start:t.item.place.start_offset
+      ~stop:t.item.place.end_offset
 
   let derives (t : t) name = List.mem name t.item.deriving
   let type_sig (t : t) = t.item.type_
@@ -1286,10 +1363,15 @@ end
 (* {2 Reference} *)
 
 module Reference = struct
-  type t = Merlin.Refs.elt
+  type t = reference
 
-  let name (e : t) = e.name
-  let loc (e : t) = e.location
+  let name = reference_name
+
+  let loc = function
+    | Unplaced _ -> None
+    | Placed { file; start_line; start_col; end_line; end_col; _ } ->
+        Some (Merlin.Location.v ~file ~start_line ~start_col ~end_line ~end_col)
+
   let base e = Name.base (name e)
   let prefix e = Name.prefix (name e)
   let matches_path e path = Name.equals_path (name e) path
@@ -1310,7 +1392,7 @@ end
 module Call = struct
   type arg = {
     callee : Merlin.Refs.name option;
-    loc : Location.t;
+    span : span;
     filename : string;
   }
 
@@ -1325,7 +1407,7 @@ module Call = struct
   let loc t = t.loc
 
   module Arg = struct
-    let loc a = Loc.of_typed ~filename:a.filename a.loc
+    let loc a = loc_of_span ~filename:a.filename a.span
 
     let is_call (a : arg) ~path =
       match a.callee with
@@ -1361,63 +1443,76 @@ let typed_all_items t = flatten_items (typed_items t)
 let value_items t =
   List.filter (fun item -> Item.kind item = Item.Value) (all_items t)
 
-let outline_refs t = (force t t.reference_outline).refs
-let outline_identifiers t = (outline_refs t).identifiers
-let outline_patterns t = (outline_refs t).patterns
-let outline_variants t = (outline_refs t).variants
+let outline_refs t = force t t.reference_outline
+let outline_identifiers t = Array.to_list (outline_refs t).identifiers
+let outline_patterns t = Array.to_list (outline_refs t).patterns
+let outline_variants t = Array.to_list (outline_refs t).variants
 
 let outline_variant_definitions t =
-  (force t t.reference_outline).variant_definitions
+  Array.to_list (force t t.reference_outline).variant_definitions
 
-let outline_modules t = (outline_refs t).modules
+let outline_modules t = Array.to_list (outline_refs t).modules
 
 let outline_module_definitions t =
-  (force t t.reference_outline).module_definitions
+  Array.to_list (force t t.reference_outline).module_definitions
 
-let outline_types t = (outline_refs t).types
-let outline_type_definitions t = (force t t.reference_outline).type_definitions
-let outline_exceptions t = (outline_refs t).exceptions
-let outline_values t = (outline_refs t).values
+let outline_types t = Array.to_list (outline_refs t).types
+
+let outline_type_definitions t =
+  Array.to_list (force t t.reference_outline).type_definitions
+
+let outline_exceptions t = Array.to_list (outline_refs t).exceptions
+let outline_values t = Array.to_list (outline_refs t).values
 
 let resolved_identifiers t =
   Option.map
-    (fun (d : collected_refs) -> d.refs.identifiers)
+    (fun (d : collected_refs) -> Array.to_list d.identifiers)
     (force t t.resolved)
 
 let resolved_patterns t =
-  Option.map (fun (d : collected_refs) -> d.refs.patterns) (force t t.resolved)
+  Option.map
+    (fun (d : collected_refs) -> Array.to_list d.patterns)
+    (force t t.resolved)
 
 let resolved_variants t =
-  Option.map (fun (d : collected_refs) -> d.refs.variants) (force t t.resolved)
+  Option.map
+    (fun (d : collected_refs) -> Array.to_list d.variants)
+    (force t t.resolved)
 
 let resolved_modules t =
-  Option.map (fun (d : collected_refs) -> d.refs.modules) (force t t.resolved)
+  Option.map
+    (fun (d : collected_refs) -> Array.to_list d.modules)
+    (force t t.resolved)
 
 let resolved_types t =
-  Option.map (fun (d : collected_refs) -> d.refs.types) (force t t.resolved)
+  Option.map
+    (fun (d : collected_refs) -> Array.to_list d.types)
+    (force t t.resolved)
 
 let resolved_exceptions t =
   Option.map
-    (fun (d : collected_refs) -> d.refs.exceptions)
+    (fun (d : collected_refs) -> Array.to_list d.exceptions)
     (force t t.resolved)
 
 let resolved_values t =
-  Option.map (fun (d : collected_refs) -> d.refs.values) (force t t.resolved)
+  Option.map
+    (fun (d : collected_refs) -> Array.to_list d.values)
+    (force t t.resolved)
 
 let resolved_signatures t =
   Option.map
-    (fun (d : collected_refs) -> d.refs.value_sigs)
+    (fun (d : collected_refs) -> Array.to_list d.value_sigs)
     (force t t.resolved)
 
 let referenced_module_names t = force t t.module_names
 
 let iter_applications t f =
   force t t.applications
-  |> List.iter (fun { callee; loc; args } ->
-      let loc = Loc.of_typed ~filename:t.filename loc in
+  |> Array.iter (fun { callee; span; args } ->
+      let loc = loc_of_span ~filename:t.filename span in
       let args =
         let arg (arg : application_arg) : Call.arg =
-          { callee = arg.callee; loc = arg.loc; filename = t.filename }
+          { callee = arg.callee; span = arg.span; filename = t.filename }
         in
         List.map arg args
       in
@@ -1426,12 +1521,12 @@ let iter_applications t f =
 
 let iter_asserts t f =
   force t t.asserts
-  |> List.iter (fun loc -> f (Loc.of_typed ~filename:t.filename loc))
+  |> Array.iter (fun span -> f (loc_of_span ~filename:t.filename span))
 
 let iter_message_matches t f =
   force t t.message_matches
-  |> List.iter (fun { type_path; loc } ->
-      f { Message_match.type_path; loc = Loc.of_typed ~filename:t.filename loc })
+  |> Array.iter (fun { type_path; span } ->
+      f { Message_match.type_path; loc = loc_of_span ~filename:t.filename span })
 
 let calls_path t path =
   let found = ref false in
