@@ -266,6 +266,35 @@ let test_released_view_is_compact () =
     Alcotest.failf "%d words held for %d use sites: %d per site, above %d" words
       !sites per_site words_per_site_bound
 
+(* A view keeps its typed items to the end of the run, after its tree is
+   released. Each item's type must be merlint's own small shape, not the
+   compiler's type graph with its paths, levels and abbreviation memos. *)
+let words_per_typed_item_bound = 40
+
+(* The number of typed items [v] holds, and how many of them carry a type. *)
+let typed_item_counts v =
+  let module V = Merlint.File_view in
+  let items = V.typed_all_items v in
+  ( List.length items,
+    List.length
+      (List.filter (fun i -> Option.is_some (V.Item.type_sig i)) items) )
+
+let test_released_typed_items_are_compact () =
+  with_eio @@ fun () ->
+  let module V = Merlint.File_view in
+  let root_dir = Self_exe.dir () |> Filename.dirname in
+  let file = Filename.concat root_dir "lib/file_view.ml" in
+  let v = view file (implementation_of_cmt ~root_dir file) in
+  let count, typed = typed_item_counts v in
+  V.release v;
+  Alcotest.(check bool) "tree released" false (V.holds_tree v);
+  Alcotest.(check bool) "typed items recorded" true (typed > 100);
+  let words = words_held (ref (Some v)) in
+  let per_item = words / count in
+  if per_item > words_per_typed_item_bound then
+    Alcotest.failf "%d words held for %d typed items: %d per item, above %d"
+      words count per_item words_per_typed_item_bound
+
 (* The project rules ask [is_resolved] of thousands of files whose own rules
    are done and whose trees are released; the answer was known from the first
    load, and loading the tree again to give it held every one of them to the
@@ -300,6 +329,9 @@ let tests =
       test_typedtree_loaded_across_domains );
     ("type_rendering_across_domains", `Quick, test_type_rendering_across_domains);
     ("released_view_is_compact", `Quick, test_released_view_is_compact);
+    ( "released_typed_items_are_compact",
+      `Quick,
+      test_released_typed_items_are_compact );
     ( "resolved_after_release_loads_nothing",
       `Quick,
       test_resolved_after_release_loads_nothing );
