@@ -720,7 +720,8 @@ let log_analysing analyze_set =
         (match files_count with None -> "all" | Some n -> string_of_int n))
 
 (* The pass after the repair build, where the first left a file without a
-   typedtree: [true] beside its result when the build ran. *)
+   typedtree and the build made one readable: [true] beside its result when the
+   build ran. *)
 let analyse_repaired ~repair ~project_root analyse result =
   let {
     Merlint.Engine.unresolved_files;
@@ -735,8 +736,9 @@ let analyse_repaired ~repair ~project_root analyse result =
       ~unread:(unresolved_files @ uncompilable_files)
       ~recovered:recovered_files
   with
-  | false -> (false, result)
-  | true -> (true, analyse ())
+  | `Not_built -> (false, result)
+  | `Built_unread -> (true, result)
+  | `Built_read -> (true, analyse ())
 
 let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
     ~scopes ~index_is_partial project_root analyze_set analyze_roots
@@ -854,12 +856,14 @@ let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
    source in that pass: rebuilding what an unread file depends on would leave
    their artefacts compiled against the interfaces it replaced, and the second
    pass would refuse them as inconsistent. Refusal is what is left when the
-   build changes nothing. *)
-let repair_unread ~built ~json_output ~clock ~fs ~index mgr ~project_root
-    ~unread ~recovered =
+   build changes nothing. A build after which no unread file reads and no
+   recovered one has an artefact leaves the second pass the first one's inputs,
+   so the first pass's result stands: [`Built_unread] says so. *)
+let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index mgr
+    ~project_root ~unread ~recovered =
   match unread with
-  | [] -> false
-  | _ :: _ when built -> false
+  | [] -> `Not_built
+  | _ :: _ when built -> `Not_built
   | unread ->
       let n = List.length unread in
       if n = 1 then
@@ -880,7 +884,11 @@ let repair_unread ~built ~json_output ~clock ~fs ~index mgr ~project_root
       let scopes = List.sort_uniq Fpath.compare scopes in
       ensure_project_built ~json_output ~clock ~fs ~root:(Fpath.v project_root)
         ~scopes ~targets mgr;
-      true
+      if
+        Merlint.Engine.reads_any ~fs ~load_file ~index:(index ()) ~unread
+          ~recovered project_root
+      then `Built_read
+      else `Built_unread
 
 let is_ocaml_source path =
   Filename.check_suffix path ".ml" || Filename.check_suffix path ".mli"
@@ -1213,6 +1221,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build
     ~repair:
       (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
+         ~load_file
          ~index:(fun () -> build_index ())
          mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots

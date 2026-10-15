@@ -51,6 +51,19 @@ type result = {
     analysis did, or a rule that could not decide. Each leaves the verdict short
     by whatever the rule would have said. *)
 
+val reads_any :
+  ?fs:Eio.Fs.dir_ty Eio.Path.t ->
+  load_file:(string -> string) ->
+  index:Project_index.t ->
+  unread:string list ->
+  recovered:string list ->
+  string ->
+  bool
+(** [reads_any ~load_file ~index ~unread ~recovered project_root] is [true] iff
+    a typedtree now reads one of [unread], or a [.cmt] now describes one of
+    [recovered], which a pass typechecked from source. A repair build after
+    which it is [false] leaves a second pass every input the first one read. *)
+
 val run :
   ?domain_mgr:[> Eio.Domain_manager.ty ] Eio.Resource.t ->
   ?fs:Eio.Fs.dir_ty Eio.Path.t ->

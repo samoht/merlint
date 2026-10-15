@@ -302,17 +302,19 @@ let run_project_job ?profiling job =
 let merlin_op ?profiling filename f =
   timed_by profiling (Profiling.load ~file:filename) f
 
-let file_view ?profiling ?service ~load_file ~index ~backend filename =
-  let source_filename = Context.string_of_path filename in
+let source ~load_file ~index source_filename =
   let content = lazy (load_file source_filename) in
   let materialized_files =
     Project_index.materialized_source_files index (Fpath.v source_filename)
     |> List.map Fpath.to_string
   in
-  let source =
+  ( content,
     Merlin.Source.v ~file:source_filename ~content |> fun source ->
-    Merlin.Source.with_materialized_files source materialized_files
-  in
+    Merlin.Source.with_materialized_files source materialized_files )
+
+let file_view ?profiling ?service ~load_file ~index ~backend filename =
+  let source_filename = Context.string_of_path filename in
+  let content, source = source ~load_file ~index source_filename in
   let typedtree () =
     (* Only OCaml units have a typedtree. A grammar/lexer source (.mly/.mll) or
        any other non-.ml/.mli file has no .cmt of its own -- the generated .ml
@@ -838,6 +840,25 @@ let analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
     ~unclaimed_files
     ~unevaluated:(Context.unevaluated_questions project_ctx)
     project_results file_results files_analyzed
+
+let reads_any ?fs ~load_file ~index ~unread ~recovered project_root =
+  let backend = Merlin.v ?fs ~root_dir:project_root () in
+  Fun.protect ~finally:(fun () -> Merlin.close backend) @@ fun () ->
+  let typedtree file =
+    Merlin.typedtree backend ~source:(snd (source ~load_file ~index file))
+  in
+  List.exists
+    (fun file ->
+      match typedtree file with
+      | Ok (Some _) -> true
+      | Ok None | Error _ -> false)
+    unread
+  || List.exists
+       (fun file ->
+         match typedtree file with
+         | Ok (Some (_, Merlin.Recorded)) -> true
+         | Ok (Some (_, Merlin.Unavailable)) | Ok None | Error _ -> false)
+       recovered
 
 let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build
