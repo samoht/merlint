@@ -234,6 +234,62 @@ let test_typed_items_parse_nothing () =
     (List.map Merlint.File_view.Item.name (Merlint.File_view.typed_items v));
   Alcotest.(check int) "source read" 0 !reads
 
+(* A whole-tree run keeps every file's view to the end of the run, so what a
+   view derived from its typedtree outlives the tree by the length of the run.
+   Each use site it recorded must cost a few words of merlint's own, not the
+   compiler's locations and a fresh copy of every name. *)
+let words_per_site_bound = 12
+
+let implementation_of_cmt ~root_dir file () =
+  match Merlin.Cmt.of_source ~root_dir file with
+  | Error reason ->
+      Alcotest.failf "could not read %s's artefact: %a" file
+        Merlin.Cmt.Unusable.pp reason
+  | Ok cmt -> (
+      match cmt.Ocaml_typing.Cmt_format.cmt_annots with
+      | Ocaml_typing.Cmt_format.Implementation structure ->
+          Ok (Some (`Implementation structure, Merlin.Recorded))
+      | Interface _ | Packed _ | Partial_implementation _ | Partial_interface _
+        ->
+          Alcotest.failf "%s's artefact is not an implementation" file)
+
+let live_words () =
+  Gc.full_major ();
+  (Gc.stat ()).live_words
+
+(* The words [view] alone keeps alive: the live heap with it, less the live
+   heap once it is dropped. *)
+let words_held view =
+  let with_view = live_words () in
+  view := None;
+  with_view - live_words ()
+
+let test_released_view_is_compact () =
+  with_eio @@ fun () ->
+  let module V = Merlint.File_view in
+  let root_dir = Self_exe.dir () |> Filename.dirname in
+  let file = Filename.concat root_dir "lib/file_view.ml" in
+  let v = view file (implementation_of_cmt ~root_dir file) in
+  let count f = List.length (f v) in
+  let references =
+    count V.outline_identifiers
+    + count V.outline_patterns + count V.outline_variants
+    + count V.outline_modules + count V.outline_types
+    + count V.outline_exceptions + count V.outline_values
+  in
+  let sites = ref references in
+  V.iter_applications v (fun call ->
+      sites := !sites + 1 + List.length (V.Call.args call));
+  V.iter_asserts v (fun _ -> incr sites);
+  V.release v;
+  Alcotest.(check bool) "tree released" false (V.holds_tree v);
+  Alcotest.(check bool) "references recorded" true (references > 1000);
+  let words = words_held (ref (Some v)) in
+  let per_site = words / !sites in
+  if per_site > words_per_site_bound then
+    Alcotest.failf "%d words held for %d use sites: %d per site, above %d" words
+      !sites per_site words_per_site_bound
+
 let tests =
   [
     ("typed_items_parse_nothing", `Quick, test_typed_items_parse_nothing);
@@ -252,6 +308,7 @@ let tests =
     ( "docs_recorded_follows_the_tree",
       `Quick,
       test_docs_recorded_follows_the_tree );
+    ("released_view_is_compact", `Quick, test_released_view_is_compact);
   ]
 
 let suite = ("file_view", tests)
