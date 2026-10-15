@@ -567,10 +567,13 @@ type file_item = {
 (* The typed tree, held from its first use until {!release}; a use after that
    loads it again. What a rule derives from it is kept apart, so a released
    view answers every question already asked of it without the tree. A load
-   the artefact refused raises the same again rather than load twice. *)
+   the artefact refused raises the same again rather than load twice. Whether
+   a load found a tree outlives the release, so asking it again loads nothing.
+*)
 type tree = {
   load : unit -> (Merlin.typedtree * Merlin.docs) option;
   mutable held : ((Merlin.typedtree * Merlin.docs) option, exn) result option;
+  mutable found : bool option;
 }
 
 type t = {
@@ -643,6 +646,7 @@ let loaded tree =
       match tree.load () with
       | loaded ->
           tree.held <- Some (Ok loaded);
+          tree.found <- Some (Option.is_some loaded);
           loaded
       | exception (Analysis_error _ as exn) ->
           tree.held <- Some (Error exn);
@@ -1087,7 +1091,9 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
       | Some prof -> Profiling.parse prof ~file:filename parse
       | None -> parse ())
   in
-  let tree = { load = load_tree ~filename typedtree; held = None } in
+  let tree =
+    { load = load_tree ~filename typedtree; held = None; found = None }
+  in
   let docs = lazy_docs tree in
   let values = lazy_values tree in
   let walk = lazy_walk ~filename tree in
@@ -1118,7 +1124,12 @@ let filename t = t.filename
 let pp ppf t = Fmt.string ppf t.filename
 let typedtree t = with_lock t (fun () -> tree_of t.tree)
 let values t = force t t.values
-let is_resolved t = Option.is_some (typedtree t)
+
+let is_resolved t =
+  with_lock t (fun () ->
+      match t.tree.found with
+      | Some found -> found
+      | None -> Option.is_some (tree_of t.tree))
 
 let release t =
   with_lock t (fun () ->

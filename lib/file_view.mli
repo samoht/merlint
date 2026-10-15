@@ -38,7 +38,7 @@ val docs_recorded : t -> bool
 
 val is_resolved : t -> bool
 (** [is_resolved t] is [true] iff a fresh typedtree was loaded from [.cmt] or
-    [.cmti]. *)
+    [.cmti]. The answer outlives {!release}: asking again loads nothing. *)
 
 (** {2 Names -- qualified identifiers}
 
