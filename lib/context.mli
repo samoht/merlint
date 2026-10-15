@@ -247,12 +247,12 @@ val test_stanzas : project -> Project_index.source_stanza list
 
 val as_rule : string -> (unit -> 'a) -> 'a
 (** [as_rule code f] runs [f] as the rule [code]: each {!file_view} and
-    {!file_content} it takes is passed to the project's [on_read] with [code].
-*)
+    {!file_content} it takes is passed to the project's {!field-on_read} with
+    [code]. *)
 
 val note_read : project -> rule:string -> path -> unit
-(** [note_read project ~rule filename] tells the project's [on_read] that [rule]
-    reads [filename], for a rule that reads its file without asking
+(** [note_read project ~rule filename] tells the project's {!field-on_read} that
+    [rule] reads [filename], for a rule that reads its file without asking
     {!file_view}. *)
 
 val file_view : project -> path -> File_view.t
