@@ -15,14 +15,6 @@ type timing = { operation : operation_type; duration : float }
 type t
 (** Profiling state. *)
 
-val equal : t -> t -> bool
-(** [equal a b] returns true if [a] and [b] have equal timings. Uses polymorphic
-    equality. *)
-
-val compare : t -> t -> int
-(** [compare a b] returns a comparison result between [a] and [b]. Uses
-    polymorphic comparison. *)
-
 val pp : t Fmt.t
 (** [pp] is a pretty-printer for the profiling state. *)
 

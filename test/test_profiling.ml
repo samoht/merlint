@@ -4,13 +4,6 @@ let test_create () =
   (* The state should exist - not much else we can test without internal access *)
   Alcotest.(check bool) "state created" true true
 
-let test_equal () =
-  let state1 = Merlint.Profiling.v () in
-  let state2 = Merlint.Profiling.v () in
-  Alcotest.(check bool)
-    "empty states are equal" true
-    (Merlint.Profiling.equal state1 state2)
-
 let test_pp () =
   let state = Merlint.Profiling.v () in
   let output = Fmt.str "%a" Merlint.Profiling.pp state in
@@ -72,7 +65,6 @@ let tests =
   [
     ("load apart from the rules", `Quick, test_load_apart);
     ("create", `Quick, test_create);
-    ("equal", `Quick, test_equal);
     ("pp", `Quick, test_pp);
     ("reset", `Quick, test_reset);
   ]

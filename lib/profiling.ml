@@ -22,8 +22,6 @@ let rec add_timing t timing =
 
 let timings t = List.rev (Atomic.get t.timings)
 let reset_state t = Atomic.set t.timings []
-let equal a b = Atomic.get a.timings = Atomic.get b.timings
-let compare a b = compare (Atomic.get a.timings) (Atomic.get b.timings)
 
 let pp ppf t =
   let n = List.length (Atomic.get t.timings) in
