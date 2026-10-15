@@ -141,11 +141,59 @@ let test_typedtree_loaded_across_domains () =
   Alcotest.(check (list bool)) "all resolved" [ true; true; true; true ] results;
   Alcotest.(check int) "typedtree loaded once" 1 (Atomic.get typedtree_calls)
 
-(* Type rendering runs inside every typed whole-file rule. The analysis engine
-   sends those files to separate domains, while the compiler's type printer
-   carries process-global formatting state. Distinct renders must not overlap:
-   OCaml 5 detects that access and refuses the checks rather than returning
-   partial text. *)
+(* A typed item keeps merlint's own shape of its type, and prints it as the
+   compiler prints the type it was made from. *)
+let test_type_rendering_matches_the_compiler () =
+  with_eio @@ fun () ->
+  let root_dir = Self_exe.dir () |> Filename.dirname in
+  let file = Filename.concat root_dir "lib/file_view.mli" in
+  let signature =
+    match Merlin.Cmt.of_source ~root_dir file with
+    | Error reason ->
+        Alcotest.failf "could not read File_view's interface: %a"
+          Merlin.Cmt.Unusable.pp reason
+    | Ok cmt -> (
+        match cmt.Ocaml_typing.Cmt_format.cmt_annots with
+        | Ocaml_typing.Cmt_format.Interface signature -> signature
+        | Implementation _ | Packed _ | Partial_implementation _
+        | Partial_interface _ ->
+            Alcotest.fail "File_view's interface CMT is not an interface")
+  in
+  let compiler =
+    List.filter_map
+      (fun (item : Ocaml_typing.Typedtree.signature_item) ->
+        match item.sig_desc with
+        | Tsig_value vd ->
+            Some
+              ( vd.val_name.txt,
+                Fmt.str "%a" Ocaml_typing.Printtyp.type_expr
+                  vd.val_desc.ctyp_type )
+        | _ -> None)
+      signature.sig_items
+  in
+  let v =
+    view file (fun () -> Ok (Some (`Interface signature, Merlin.Recorded)))
+  in
+  let merlint =
+    List.filter_map
+      (fun item ->
+        match
+          ( Merlint.File_view.Item.kind item,
+            Merlint.File_view.Item.type_sig item )
+        with
+        | Merlint.File_view.Item.Value, Some ty ->
+            Some
+              ( Merlint.File_view.Item.name item,
+                Fmt.str "%a" Merlint.File_view.Type_view.pp ty )
+        | _ -> None)
+      (Merlint.File_view.typed_items v)
+  in
+  Alcotest.(check bool) "values compared" true (List.length compiler > 20);
+  Alcotest.(check (list (pair string string))) "printed types" compiler merlint
+
+(* Type rendering runs inside every typed whole-file rule, and the analysis
+   engine sends those files to separate domains. Distinct renders must not
+   overlap or share state: each renders the complete type. *)
 let test_type_rendering_across_domains () =
   Eio_main.run @@ fun env ->
   let root_dir = Self_exe.dir () |> Filename.dirname in
@@ -328,6 +376,9 @@ let tests =
       `Quick,
       test_typedtree_loaded_across_domains );
     ("type_rendering_across_domains", `Quick, test_type_rendering_across_domains);
+    ( "type_rendering_matches_the_compiler",
+      `Quick,
+      test_type_rendering_matches_the_compiler );
     ("released_view_is_compact", `Quick, test_released_view_is_compact);
     ( "released_typed_items_are_compact",
       `Quick,

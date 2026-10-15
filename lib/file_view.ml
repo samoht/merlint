@@ -548,18 +548,88 @@ let place_of_loc (loc : Location.t) =
     end_offset = loc.loc_end.pos_cnum;
   }
 
+(* A declared type in merlint's own shape: what the rules ask of a type and what
+   E333 prints of one, without the compiler's levels, scopes, paths and
+   abbreviation memos, which a view would otherwise hold for the whole run. A
+   node is shared where the compiler shares it, so a cyclic type stays cyclic.
+   A polymorphic variant, an object or a package keeps its printed form, and a
+   variant the name of the type it abbreviates. *)
+type predef = Unit | Bool | String | List | Option | Not_predef
+
+type shape = { mutable desc : shape_desc }
+
+and shape_desc =
+  | Arrow of Asttypes.arg_label * shape * shape
+  | Tuple of (string option * shape) list
+  | Constr of Merlin.Refs.name * predef * shape list
+  | Poly of shape * shape list
+  | Var of string option
+  | Row of (Merlin.Refs.name * shape list) option * string
+  | Printed of string
+
+let predef_of_path path =
+  let is p = Typed_path.same path p in
+  if is Typed_predef.path_unit then Unit
+  else if is Typed_predef.path_bool then Bool
+  else if is Typed_predef.path_string then String
+  else if is Typed_predef.path_list then List
+  else if is Typed_predef.path_option then Option
+  else Not_predef
+
+let printed_type ty =
+  let buffer = Buffer.create 64 in
+  let formatter = Format.formatter_of_buffer buffer in
+  Merlin.Cl_lock.with_state (fun () ->
+      Ocaml_typing.Printtyp.type_expr formatter ty);
+  Format.pp_print_flush formatter ();
+  Buffer.contents buffer
+
+let shape_of_type ty =
+  let seen = Hashtbl.create 16 in
+  let rec node ty =
+    let id = Typed_types.get_id ty in
+    match Hashtbl.find_opt seen id with
+    | Some shape -> shape
+    | None ->
+        let shape = { desc = Var None } in
+        Hashtbl.add seen id shape;
+        shape.desc <- desc ty;
+        shape
+  and desc ty =
+    match Typed_types.get_desc ty with
+    | Typed_types.Tarrow (label, dom, ret, _) ->
+        Arrow (label, node dom, node ret)
+    | Typed_types.Ttuple fields ->
+        Tuple (List.map (fun (label, ty) -> (label, node ty)) fields)
+    | Typed_types.Tconstr (path, args, _) ->
+        Constr (name_of_path path, predef_of_path path, List.map node args)
+    | Typed_types.Tpoly (body, vars) -> Poly (node body, List.map node vars)
+    | Typed_types.Tvar name | Typed_types.Tunivar name -> Var name
+    | Typed_types.Tvariant row ->
+        let name =
+          Option.map
+            (fun (path, args) -> (name_of_path path, List.map node args))
+            (Typed_types.row_name row)
+        in
+        Row (name, printed_type ty)
+    | Typed_types.Tobject _ | Typed_types.Tfield _ | Typed_types.Tnil
+    | Typed_types.Tlink _ | Typed_types.Tsubst _ | Typed_types.Tpackage _ ->
+        Printed (printed_type ty)
+  in
+  node ty
+
 type file_item = {
   name : string;
   kind : file_item_kind;
   place : place;
   deprecated : bool;
   deriving : string list;
-  type_ : Typed_types.type_expr option;
+  type_ : shape option;
   arg_labels : Asttypes.arg_label list;
       (** The argument labels of the declaration's type, outermost first, and
           [[]] when it takes none. A parsetree item has them from the type
-          written in the source, a typed item from the type the compiler gave
-          it, so both tiers answer for a labelled argument. *)
+          written in the source; a typed item keeps [[]] here and reads them off
+          its [type_], so both tiers answer for a labelled argument. *)
   children : file_item list;
   mutable_field : bool;  (** [true] for a [mutable] record field. *)
 }
@@ -723,15 +793,6 @@ module Type_walk = struct
     else f (Typed_btype.TypeSet.add ty visiting)
 end
 
-let typed_arg_labels ty =
-  let rec walk visiting ty =
-    Type_walk.enter visiting ty ~cycle:[] (fun visiting ->
-        match Typed_types.get_desc ty with
-        | Typed_types.Tarrow (label, _, rest, _) -> label :: walk visiting rest
-        | _ -> [])
-  in
-  walk Type_walk.root ty
-
 let typed_item ~name ~kind ?type_ ?(children = []) ?(deriving = [])
     ?(deprecated = false) ?(mutable_field = false) loc =
   {
@@ -740,9 +801,8 @@ let typed_item ~name ~kind ?type_ ?(children = []) ?(deriving = [])
     place = place_of_loc loc;
     deprecated;
     deriving;
-    type_;
-    arg_labels =
-      (match type_ with Some ty -> typed_arg_labels ty | None -> []);
+    type_ = Option.map shape_of_type type_;
+    arg_labels = [];
     children;
     mutable_field;
   }
@@ -988,12 +1048,65 @@ and typed_signature_item (item : Typedtree.signature_item) =
   | Tsig_modtypesubst _ ->
       []
 
+(* The items of one file name the same few types over and over: each name is
+   held once, and so is each type with no variable and no cycle in it, which
+   can stand for any other equal to it. A variable is never shared: a type is
+   printed by telling its variables apart. *)
+let share_shapes items =
+  let site = site "" in
+  let closed = Hashtbl.create 64 in
+  let share (t : shape) =
+    match Hashtbl.find_opt closed t.desc with
+    | Some shared -> (shared, true)
+    | None ->
+        Hashtbl.replace closed t.desc t;
+        (t, true)
+  in
+  let rec shape visiting (t : shape) =
+    if List.memq t visiting then (t, false)
+    else
+      let visiting = t :: visiting in
+      let all = List.for_all Fun.id in
+      match t.desc with
+      | Constr (name, predef, args) ->
+          let args = List.map (shape visiting) args in
+          t.desc <- Constr (intern site name, predef, List.map fst args);
+          if all (List.map snd args) then share t else (t, false)
+      | Arrow (label, dom, ret) ->
+          let dom, d = shape visiting dom and ret, r = shape visiting ret in
+          t.desc <- Arrow (label, dom, ret);
+          if d && r then share t else (t, false)
+      | Tuple fields ->
+          let fields = List.map (fun (l, f) -> (l, shape visiting f)) fields in
+          t.desc <- Tuple (List.map (fun (l, (f, _)) -> (l, f)) fields);
+          if all (List.map (fun (_, (_, c)) -> c) fields) then share t
+          else (t, false)
+      | Poly (body, vars) ->
+          t.desc <- Poly (fst (shape visiting body), vars);
+          (t, false)
+      | Row (Some (name, args), printed) ->
+          let args = List.map (shape visiting) args in
+          t.desc <- Row (Some (intern site name, List.map fst args), printed);
+          if all (List.map snd args) then share t else (t, false)
+      | Row (None, _) | Printed _ -> share t
+      | Var _ -> (t, false)
+  in
+  let rec item i =
+    {
+      i with
+      type_ = Option.map (fun t -> fst (shape [] t)) i.type_;
+      children = List.map item i.children;
+    }
+  in
+  List.map item items
+
 let lazy_typed_items tree =
   lazy
-    (match tree_of tree with
-    | Some (`Implementation structure) -> typed_structure_items structure
-    | Some (`Interface signature) -> typed_signature_items signature
-    | None -> [])
+    (share_shapes
+       (match tree_of tree with
+       | Some (`Implementation structure) -> typed_structure_items structure
+       | Some (`Interface signature) -> typed_signature_items signature
+       | None -> []))
 
 (* {2 The outline the parse gives} *)
 
@@ -1152,136 +1265,211 @@ end
 (* {2 Type_view} *)
 
 module Type_view = struct
-  type t = Typed_types.type_expr
+  type t = shape
 
-  let print_buffer = Domain.DLS.new_key (fun () -> Buffer.create 128)
+  (* Every walk carries the nodes it has open and stops on reaching one again,
+     as {!Type_walk} does over the compiler's graph. *)
+  let enter visiting (t : t) ~cycle f =
+    if List.memq t visiting then cycle else f (t :: visiting)
 
-  let arrow ct =
-    match Typed_types.get_desc ct with
-    | Typed_types.Tarrow (label, dom, ret, _) -> Some (label, dom, ret)
+  let arrow (t : t) =
+    match t.desc with
+    | Arrow (label, dom, ret) -> Some (label, dom, ret)
     | _ -> None
 
-  let is_function (ct : t) = Option.is_some (arrow ct)
+  let is_function (t : t) = Option.is_some (arrow t)
+  let is_variable (t : t) = match t.desc with Var _ -> true | _ -> false
 
-  let is_variable ct =
-    match Typed_types.get_desc ct with
-    | Typed_types.Tvar _ | Typed_types.Tunivar _ -> true
-    | _ -> false
+  let tuple (t : t) =
+    match t.desc with Tuple fields -> Some (List.map snd fields) | _ -> None
 
-  let tuple ct =
-    match Typed_types.get_desc ct with
-    | Typed_types.Ttuple fields -> Some (List.map snd fields)
-    | _ -> None
+  let constr (t : t) =
+    match t.desc with Constr (name, _, args) -> Some (name, args) | _ -> None
 
-  let constr ct =
-    match Typed_types.get_desc ct with
-    | Typed_types.Tconstr (path, args, _) -> Some (name_of_path path, args)
-    | _ -> None
-
-  let constr_path ct =
-    match Typed_types.get_desc ct with
-    | Typed_types.Tconstr (path, _, _) -> Some path
-    | _ -> None
-
-  let constrs ct =
-    let rec walk visiting ct =
-      Type_walk.enter visiting ct ~cycle:[] (fun visiting ->
-          match Typed_types.get_desc ct with
-          | Typed_types.Tconstr (path, args, _) ->
-              name_of_path path :: List.concat_map (walk visiting) args
-          | Typed_types.Ttuple fields ->
+  let constrs t =
+    let rec walk visiting t =
+      enter visiting t ~cycle:[] (fun visiting ->
+          match t.desc with
+          | Constr (name, _, args) ->
+              name :: List.concat_map (walk visiting) args
+          | Tuple fields ->
               List.concat_map (fun (_, t) -> walk visiting t) fields
-          | Typed_types.Tarrow (_, dom, ret, _) ->
-              walk visiting dom @ walk visiting ret
-          | Typed_types.Tpoly (body, args) ->
-              walk visiting body @ List.concat_map (walk visiting) args
-          | Typed_types.Tvariant row -> (
-              match Typed_types.row_name row with
-              | Some (path, args) ->
-                  name_of_path path :: List.concat_map (walk visiting) args
-              | None -> [])
-          | _ -> [])
+          | Arrow (_, dom, ret) -> walk visiting dom @ walk visiting ret
+          | Poly (body, vars) ->
+              walk visiting body @ List.concat_map (walk visiting) vars
+          | Row (Some (name, args), _) ->
+              name :: List.concat_map (walk visiting) args
+          | Row (None, _) | Var _ | Printed _ -> [])
     in
-    walk Type_walk.root ct
+    walk [] t
 
-  let is_constr ct ~path =
-    match constr ct with
+  let is_constr t ~path =
+    match constr t with
     | Some (name, _) -> Name.equals_path name path
     | None -> false
 
-  let is_predef ct path =
-    match constr_path ct with
-    | Some actual -> Typed_path.same actual path
-    | None -> false
+  let is_predef (t : t) predef =
+    match t.desc with Constr (_, p, _) -> p = predef | _ -> false
 
-  let is_unit ct =
-    is_predef ct Typed_predef.path_unit
-    || is_constr ct ~path:[ "Stdlib"; "unit" ]
+  let is_unit t = is_predef t Unit || is_constr t ~path:[ "Stdlib"; "unit" ]
+  let is_bool t = is_predef t Bool || is_constr t ~path:[ "Stdlib"; "bool" ]
 
-  let is_bool ct =
-    is_predef ct Typed_predef.path_bool
-    || is_constr ct ~path:[ "Stdlib"; "bool" ]
+  let is_string t =
+    is_predef t String || is_constr t ~path:[ "Stdlib"; "string" ]
 
-  let is_string ct =
-    is_predef ct Typed_predef.path_string
-    || is_constr ct ~path:[ "Stdlib"; "string" ]
-
-  let is_list ct ~elem =
-    match (constr_path ct, constr ct) with
-    | Some path, Some (_, [ arg ])
-      when Typed_path.same path Typed_predef.path_list ->
-        elem arg
-    | _, Some (name, [ arg ]) ->
+  let is_list (t : t) ~elem =
+    match t.desc with
+    | Constr (_, List, [ arg ]) -> elem arg
+    | Constr (name, _, [ arg ]) ->
         Name.equals_path name [ "Stdlib"; "list" ] && elem arg
     | _ -> false
 
   (* A cyclic arrow is its own return type, and that is what [~cycle] answers:
      the walk stops at the node it re-entered and hands that node back. *)
-  let return_type (ct : t) : t option =
-    let rec walk visiting ct =
-      Type_walk.enter visiting ct ~cycle:(Some ct) (fun visiting ->
-          match Typed_types.get_desc ct with
-          | Typed_types.Tarrow (_, _, ret, _) -> walk visiting ret
-          | _ -> Some ct)
+  let return_type (t : t) : t option =
+    let rec walk visiting t =
+      enter visiting t ~cycle:(Some t) (fun visiting ->
+          match t.desc with
+          | Arrow (_, _, ret) -> walk visiting ret
+          | _ -> Some t)
     in
-    walk Type_walk.root ct
+    walk [] t
 
-  let returns_option (ct : t) =
-    let rec walk visiting ct =
-      Type_walk.enter visiting ct ~cycle:false (fun visiting ->
-          match Typed_types.get_desc ct with
-          | Typed_types.Tarrow (_, _, ret, _) -> walk visiting ret
-          | Typed_types.Tconstr (path, _, _) ->
-              Typed_path.same path Typed_predef.path_option
-              || name_of_path path |> fun n ->
-                 Name.equals_path n [ "Stdlib"; "option" ]
+  let returns_option (t : t) =
+    let rec walk visiting t =
+      enter visiting t ~cycle:false (fun visiting ->
+          match t.desc with
+          | Arrow (_, _, ret) -> walk visiting ret
+          | Constr (name, predef, _) ->
+              predef = Option || Name.equals_path name [ "Stdlib"; "option" ]
           | _ -> false)
     in
-    walk Type_walk.root ct
+    walk [] t
 
-  let count_unlabelled (ct : t) ~match_ =
-    let rec aux visiting acc (ct : t) =
-      Type_walk.enter visiting ct ~cycle:acc (fun visiting ->
-          match Typed_types.get_desc ct with
-          | Typed_types.Tarrow (Asttypes.Nolabel, dom, rest, _) ->
+  let count_unlabelled (t : t) ~match_ =
+    let rec aux visiting acc (t : t) =
+      enter visiting t ~cycle:acc (fun visiting ->
+          match t.desc with
+          | Arrow (Asttypes.Nolabel, dom, rest) ->
               let acc = if match_ dom then acc + 1 else acc in
               aux visiting acc rest
-          | Typed_types.Tarrow (_, _, rest, _) -> aux visiting acc rest
+          | Arrow (_, _, rest) -> aux visiting acc rest
           | _ -> acc)
     in
-    aux Type_walk.root 0 ct
+    aux [] 0 t
 
-  let pp ppf (ct : t) =
-    let buffer = Domain.DLS.get print_buffer in
-    Buffer.clear buffer;
-    let formatter = Fmt.with_buffer buffer in
-    Merlin.Cl_lock.with_state (fun () ->
-        Ocaml_typing.Printtyp.type_expr formatter ct);
-    Fmt.flush formatter ();
-    let rendered = Buffer.contents buffer in
-    match rendered with
+  (* The printer builds the tree the compiler's own printer builds for these
+     shapes and prints it with the compiler's [Oprint], so the text and its
+     line breaks are the compiler's. An anonymous variable is named by
+     occurrence, skipping the names written in the source. *)
+  module Out = Ocaml_typing.Outcometree
+
+  let letter_of_int n =
+    let letter = String.make 1 (Char.chr (Char.code 'a' + (n mod 26))) in
+    if n / 26 = 0 then letter else letter ^ Int.to_string (n / 26)
+
+  let named_vars t =
+    let rec walk visiting acc t =
+      enter visiting t ~cycle:acc (fun visiting ->
+          match t.desc with
+          | Var (Some name) when name <> "_" -> name :: acc
+          | Var _ | Row _ | Printed _ -> acc
+          | Arrow (_, dom, ret) -> walk visiting (walk visiting acc dom) ret
+          | Tuple fields ->
+              List.fold_left (fun acc (_, t) -> walk visiting acc t) acc fields
+          | Constr (_, _, args) -> List.fold_left (walk visiting) acc args
+          | Poly (body, vars) ->
+              List.fold_left (walk visiting) (walk visiting acc body) vars)
+    in
+    walk [] [] t
+
+  let out_ident (n : Name.t) =
+    let ident s = Out.Oide_ident { Out.printed_name = s } in
+    (* The compiler prints [Stdlib.M.t] as [M.t]. *)
+    let prefix =
+      match n.prefix with "Stdlib" :: prefix -> prefix | prefix -> prefix
+    in
+    match prefix with
+    | [] -> ident n.base
+    | first :: rest ->
+        let path =
+          List.fold_left (fun id s -> Out.Oide_dot (id, s)) (ident first) rest
+        in
+        Out.Oide_dot (path, n.base)
+
+  let out_type t =
+    let reserved = named_vars t in
+    let names = ref [] in
+    let counter = ref 0 in
+    let used name =
+      List.mem name reserved || List.exists (fun (_, n) -> n = name) !names
+    in
+    let rec fresh () =
+      let name = letter_of_int !counter in
+      incr counter;
+      if used name then fresh () else name
+    in
+    let name_of (t : t) =
+      match List.assq_opt t !names with
+      | Some name -> name
+      | None ->
+          let name =
+            match t.desc with
+            | Var (Some name) ->
+                let available name =
+                  List.for_all (fun (_, n) -> n <> name) !names
+                in
+                if available name then name
+                else
+                  let rec suffixed i =
+                    let n = name ^ Int.to_string i in
+                    if available n then n else suffixed (i + 1)
+                  in
+                  suffixed 0
+            | _ -> fresh ()
+          in
+          if name <> "_" then names := (t, name) :: !names;
+          name
+    in
+    let rec tree visiting (t : t) =
+      if List.memq t visiting then Out.Otyp_var (false, name_of t)
+      else
+        let visiting = t :: visiting in
+        match t.desc with
+        | Var _ -> Out.Otyp_var (false, name_of t)
+        | Arrow (label, dom, ret) ->
+            let dom =
+              match label with
+              | Asttypes.Optional _ -> (
+                  match dom.desc with
+                  | Constr (_, Option, [ arg ]) -> tree visiting arg
+                  | _ -> Out.Otyp_stuff "<hidden>")
+              | Asttypes.Nolabel | Asttypes.Labelled _ -> tree visiting dom
+            in
+            Out.Otyp_arrow (label, dom, tree visiting ret)
+        | Tuple fields ->
+            Out.Otyp_tuple
+              (List.map (fun (label, t) -> (label, tree visiting t)) fields)
+        | Constr (name, _, args) ->
+            Out.Otyp_constr (out_ident name, List.map (tree visiting) args)
+        | Poly (body, []) -> tree visiting body
+        | Poly (body, vars) ->
+            let vars = List.map name_of vars in
+            Out.Otyp_poly (vars, tree visiting body)
+        | Row (_, printed) | Printed printed -> Out.Otyp_stuff printed
+    in
+    tree [] t
+
+  let pp ppf (t : t) =
+    let buffer = Buffer.create 64 in
+    let formatter = Format.formatter_of_buffer buffer in
+    Merlin_utils.Format_doc.compat
+      !Ocaml_typing.Oprint.out_type
+      formatter (out_type t);
+    Format.pp_print_flush formatter ();
+    match Buffer.contents buffer with
     | "" -> (
-        match constr ct with Some (name, []) -> Name.pp ppf name | _ -> ())
+        match constr t with Some (name, []) -> Name.pp ppf name | _ -> ())
     | s -> Fmt.string ppf s
 end
 
@@ -1345,7 +1533,21 @@ module Item = struct
 
   let derives (t : t) name = List.mem name t.item.deriving
   let type_sig (t : t) = t.item.type_
-  let arg_labels (t : t) = t.item.arg_labels
+
+  (* A typed item reads its labels off its type rather than keep them twice. *)
+  let arg_labels (t : t) =
+    match t.item.type_ with
+    | None -> t.item.arg_labels
+    | Some ty ->
+        let rec walk visiting (ty : shape) =
+          if List.memq ty visiting then []
+          else
+            match ty.desc with
+            | Arrow (label, _, rest) -> label :: walk (ty :: visiting) rest
+            | _ -> []
+        in
+        walk [] ty
+
   let is_mutable_field (t : t) = t.item.mutable_field
 
   let children (t : t) =
