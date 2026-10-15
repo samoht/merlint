@@ -170,7 +170,12 @@ let print_summary t =
     let lock = Merlin.Cl_lock.stats () in
     Fmt.pr
       "Compiler-libs lock: %d entries, %d blocked, %s ms waiting, %s ms held@."
-      lock.entries lock.blocked (ms lock.wait) (ms lock.hold)
+      lock.entries lock.blocked (ms lock.wait) (ms lock.hold);
+    (* The phases run at once across domains, so no phase's system time can be
+       told apart from another's; the process's totals are what can be read. *)
+    let cpu = Unix.times () in
+    Fmt.pr "Process CPU: %s ms user, %s ms system@." (ms cpu.tms_utime)
+      (ms cpu.tms_stime)
 
 let aggregate_file_timings timings =
   let file_timings =

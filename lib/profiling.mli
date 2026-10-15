@@ -56,7 +56,9 @@ val reset_state : t -> unit
 (** [reset_state t] clears all timings in the state. *)
 
 val print_summary : t -> unit
-(** [print_summary t] prints timing summary from the given state. *)
+(** [print_summary t] prints the timing summary of [t], the compiler-libs lock's
+    entries, blocked entries, wait and hold, and the process's user and system
+    time so far. *)
 
 val print_file_summary : t -> unit
 (** [print_file_summary t] prints per-file breakdown from the given state. *)
