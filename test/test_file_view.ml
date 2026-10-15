@@ -290,6 +290,24 @@ let test_released_view_is_compact () =
     Alcotest.failf "%d words held for %d use sites: %d per site, above %d" words
       !sites per_site words_per_site_bound
 
+(* The project rules ask [is_resolved] of thousands of files whose own rules
+   are done and whose trees are released; the answer was known from the first
+   load, and loading the tree again to give it held every one of them to the
+   end of the run. *)
+let test_resolved_after_release_loads_nothing () =
+  with_eio @@ fun () ->
+  let loads = ref 0 in
+  let v =
+    view "resolved.ml" (fun () ->
+        incr loads;
+        Ok (Some (empty_implementation, Merlin.Recorded)))
+  in
+  Alcotest.(check bool) "resolved" true (Merlint.File_view.is_resolved v);
+  Merlint.File_view.release v;
+  Alcotest.(check bool) "still resolved" true (Merlint.File_view.is_resolved v);
+  Alcotest.(check int) "loaded once" 1 !loads;
+  Alcotest.(check bool) "holds no tree" false (Merlint.File_view.holds_tree v)
+
 let tests =
   [
     ("typed_items_parse_nothing", `Quick, test_typed_items_parse_nothing);
@@ -309,6 +327,9 @@ let tests =
       `Quick,
       test_docs_recorded_follows_the_tree );
     ("released_view_is_compact", `Quick, test_released_view_is_compact);
+    ( "resolved_after_release_loads_nothing",
+      `Quick,
+      test_resolved_after_release_loads_nothing );
   ]
 
 let suite = ("file_view", tests)
