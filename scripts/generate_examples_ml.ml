@@ -1,4 +1,5 @@
 let read_file path =
+  let path = Fpath.to_string path in
   if Sys.file_exists path then (
     let ic = open_in path in
     let content = really_input_string ic (in_channel_length ic) in
@@ -28,12 +29,12 @@ let identifier_of_filename filename =
     filename;
   Buffer.contents buf
 
+let is_directory path = Sys.is_directory (Fpath.to_string path)
+
 let classify_entry base_dir current_path entry =
-  let entry_path =
-    if current_path = "" then entry else Filename.concat current_path entry
-  in
-  let full_entry_path = Filename.concat base_dir entry_path in
-  if Sys.is_directory full_entry_path then
+  let entry_path = Fpath.(normalize (current_path / entry)) in
+  let full_entry_path = Fpath.(base_dir // entry_path) in
+  if is_directory full_entry_path then
     if entry = "_build" then `Skip else `Recurse entry_path
   else if
     Filename.check_suffix entry ".ml" || Filename.check_suffix entry ".mli"
@@ -41,12 +42,9 @@ let classify_entry base_dir current_path entry =
   else `Skip
 
 let rec collect_files_recursively base_dir current_path =
-  let full_path =
-    if current_path = "" then base_dir
-    else Filename.concat base_dir current_path
-  in
-  if Sys.file_exists full_path && Sys.is_directory full_path then
-    let entries = Sys.readdir full_path |> Array.to_list in
+  let full_path = Fpath.(normalize (base_dir // current_path)) in
+  if Sys.file_exists (Fpath.to_string full_path) && is_directory full_path then
+    let entries = Sys.readdir (Fpath.to_string full_path) |> Array.to_list in
     List.fold_left
       (fun acc entry ->
         match classify_entry base_dir current_path entry with
@@ -55,22 +53,22 @@ let rec collect_files_recursively base_dir current_path =
             acc @ collect_files_recursively base_dir entry_path
         | `File file -> file :: acc)
       [] entries
-    |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+    |> List.sort (fun (a, _) (b, _) -> Fpath.compare a b)
   else []
 
 let test_directories cram_dir =
-  Sys.readdir cram_dir |> Array.to_list
+  Sys.readdir (Fpath.to_string cram_dir)
+  |> Array.to_list
   |> List.filter (fun e ->
-      Filename.check_suffix e ".t"
-      && Sys.is_directory (Filename.concat cram_dir e))
+      Filename.check_suffix e ".t" && is_directory Fpath.(cram_dir / e))
   |> List.sort String.compare
 
 let group_files_by_directory files =
   let by_dir = Hashtbl.create 10 in
   List.iter
     (fun (rel_path, full_path) ->
-      let dir = Filename.dirname rel_path in
-      let basename = Filename.basename rel_path in
+      let dir = Fpath.(to_string (rem_empty_seg (parent rel_path))) in
+      let basename = Fpath.basename rel_path in
       let existing = try Hashtbl.find by_dir dir with Not_found -> [] in
       Hashtbl.replace by_dir dir ((basename, full_path) :: existing))
     files;
@@ -133,10 +131,10 @@ let process_directory kind (dir, dir_files) =
     Fmt.pr "  end\n"
 
 let process_test_directory kind cram_dir dir_name =
-  let test_dir = Filename.concat cram_dir dir_name in
+  let test_dir = Fpath.(cram_dir / dir_name) in
   match extract_error_code dir_name with
   | Some error_code ->
-      let files = collect_files_recursively test_dir "" in
+      let files = collect_files_recursively test_dir (Fpath.v ".") in
       if files <> [] then (
         print_module_open kind "" error_code;
         let sorted_dirs = group_files_by_directory files in
@@ -145,7 +143,7 @@ let process_test_directory kind cram_dir dir_name =
   | None -> Fmt.epr "Warning: Invalid directory name %s\n" dir_name
 
 let generate kind =
-  let cram_dir = "test/cram" in
+  let cram_dir = Fpath.v "test/cram" in
   let test_dirs = test_directories cram_dir in
 
   Fmt.pr "(** Auto-generated examples from test/cram/*.t/\n";

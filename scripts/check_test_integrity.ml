@@ -96,13 +96,21 @@ let extract_error_code dir_name =
   else None
 
 (* Get all test directories *)
+let file_exists path = Sys.file_exists (Fpath.to_string path)
+
+let dir_exists path =
+  file_exists path && Sys.is_directory (Fpath.to_string path)
+
+let rule_dir cram_dir code = Fpath.(cram_dir / (code ^ ".t"))
+
 let test_directories cram_dir =
-  if Sys.file_exists cram_dir && Sys.is_directory cram_dir then
-    Sys.readdir cram_dir |> Array.to_list
+  if dir_exists cram_dir then
+    Sys.readdir (Fpath.to_string cram_dir)
+    |> Array.to_list
     |> List.filter (fun name ->
         String.ends_with ~suffix:".t" name
         && (not (String.length name > 0 && name.[0] = '.'))
-        && Sys.is_directory (Filename.concat cram_dir name))
+        && dir_exists Fpath.(cram_dir / name))
     |> List.filter_map extract_error_code
   else []
 
@@ -110,15 +118,11 @@ let check_dune_project_exists ~has_subdirs ~bad_dir ~good_dir ~dune_project_file
     =
   if has_subdirs then
     (* Subdirectory structure - check in subdirs and ensure NOT at root *)
-    let bad_dune_project = Filename.concat bad_dir "dune-project" in
-    let good_dune_project = Filename.concat good_dir "dune-project" in
-    Sys.file_exists bad_dune_project && Sys.file_exists good_dune_project
+    file_exists Fpath.(bad_dir / "dune-project")
+    && file_exists Fpath.(good_dir / "dune-project")
   else
     (* Regular structure - check at root *)
-    Sys.file_exists dune_project_file
-
-let file_exists path = Sys.file_exists path
-let dir_exists path = Sys.file_exists path && Sys.is_directory path
+    file_exists dune_project_file
 
 let check_dune_exists ~bad_file ~good_file ~dune_file =
   let needs_root_dune = file_exists bad_file || file_exists good_file in
@@ -128,15 +132,15 @@ let check_incorrect_root_files ~has_subdirs ~dune_project_file ~dune_file =
   has_subdirs && (file_exists dune_project_file || file_exists dune_file)
 
 let test_paths cram_dir error_code =
-  let test_dir = Filename.concat cram_dir (error_code ^ ".t") in
+  let test_dir = rule_dir cram_dir error_code in
   ( test_dir,
-    Filename.concat test_dir "bad.ml",
-    Filename.concat test_dir "good.ml",
-    Filename.concat test_dir "bad",
-    Filename.concat test_dir "good",
-    Filename.concat test_dir "run.t",
-    Filename.concat test_dir "dune-project",
-    Filename.concat test_dir "dune" )
+    Fpath.(test_dir / "bad.ml"),
+    Fpath.(test_dir / "good.ml"),
+    Fpath.(test_dir / "bad"),
+    Fpath.(test_dir / "good"),
+    Fpath.(test_dir / "run.t"),
+    Fpath.(test_dir / "dune-project"),
+    Fpath.(test_dir / "dune") )
 
 (* Check if required files exist in test directory *)
 let check_test_files cram_dir error_code =
@@ -271,15 +275,14 @@ let process_format_line line rule_code bad_test_re good_test_re state =
   }
 
 let check_run_t_format cram_dir error_code =
-  let test_dir = Filename.concat cram_dir (error_code ^ ".t") in
-  let run_file = Filename.concat test_dir "run.t" in
+  let run_file = Fpath.(rule_dir cram_dir error_code / "run.t") in
   let rule_code = String.uppercase_ascii error_code in
   let bad_test_re = bad_test_re rule_code in
   let good_test_re = good_test_re rule_code in
 
-  if not (Sys.file_exists run_file) then (false, false, [])
+  if not (file_exists run_file) then (false, false, [])
   else
-    let ic = open_in run_file in
+    let ic = open_in (Fpath.to_string run_file) in
     let rec check_lines state =
       try
         let line = input_line ic in
@@ -342,12 +345,11 @@ let process_run_t_line line state =
     { current_test = ""; in_output = false; output_lines = []; acc = new_acc }
 
 let check_run_t_output cram_dir error_code =
-  let test_dir = Filename.concat cram_dir (error_code ^ ".t") in
-  let run_file = Filename.concat test_dir "run.t" in
+  let run_file = Fpath.(rule_dir cram_dir error_code / "run.t") in
 
-  if not (Sys.file_exists run_file) then []
+  if not (file_exists run_file) then []
   else
-    let ic = open_in run_file in
+    let ic = open_in (Fpath.to_string run_file) in
     let rec parse_test state =
       try
         let line = input_line ic in
@@ -372,9 +374,9 @@ let check_missing_test_dirs cram_dir defined_rules test_dirs errors =
       if not (List.mem rule_code test_dirs) then
         errors :=
           Fmt.str
-            "Error: Rule %s is defined but missing test directory at %s/%s.t/"
+            "Error: Rule %s is defined but missing test directory at %a/%s.t/"
             (String.uppercase_ascii rule_code)
-            cram_dir rule_code
+            Fpath.pp cram_dir rule_code
           :: !errors)
     defined_rules
 
@@ -385,8 +387,8 @@ let check_undefined_rules cram_dir defined_rules test_dirs errors =
       if not (List.mem test_code defined_rules) then
         errors :=
           Fmt.str
-            "Error: Test directory %s/%s.t/ exists but rule %s is not defined"
-            cram_dir test_code
+            "Error: Test directory %a/%s.t/ exists but rule %s is not defined"
+            Fpath.pp cram_dir test_code
             (String.uppercase_ascii test_code)
           :: !errors)
     test_dirs
@@ -398,42 +400,45 @@ let check_run_t_issues cram_dir rule_code ~dune_project_exists ~dune_exists
   in
   if not has_bad_test then
     errors :=
-      Fmt.str "Error: %s/%s.t/run.t doesn't test 'merlint -r %s bad.ml'"
-        cram_dir rule_code
+      Fmt.str "Error: %a/%s.t/run.t doesn't test 'merlint -r %s bad.ml'"
+        Fpath.pp cram_dir rule_code
         (String.uppercase_ascii rule_code)
       :: !errors;
   if not has_good_test then
     errors :=
-      Fmt.str "Error: %s/%s.t/run.t doesn't test 'merlint -r %s good.ml'"
-        cram_dir rule_code
+      Fmt.str "Error: %a/%s.t/run.t doesn't test 'merlint -r %s good.ml'"
+        Fpath.pp cram_dir rule_code
         (String.uppercase_ascii rule_code)
       :: !errors;
   List.iter
     (fun msg ->
       errors :=
-        Fmt.str "Error: %s/%s.t/run.t: %s" cram_dir rule_code msg :: !errors)
+        Fmt.str "Error: %a/%s.t/run.t: %s" Fpath.pp cram_dir rule_code msg
+        :: !errors)
     wrong_formats;
   if has_incorrect_root_files then
     errors :=
       Fmt.str
-        "Error: %s/%s.t has dune or dune-project at root but uses subdirectory \
+        "Error: %a/%s.t has dune or dune-project at root but uses subdirectory \
          structure - these files should be in bad/ and good/ subdirs instead"
-        cram_dir rule_code
+        Fpath.pp cram_dir rule_code
       :: !errors;
   if not dune_project_exists then
     begin if has_subdirs then
       errors :=
-        Fmt.str "Error: %s/%s.t/{bad,good}/dune-project files are missing"
-          cram_dir rule_code
+        Fmt.str "Error: %a/%s.t/{bad,good}/dune-project files are missing"
+          Fpath.pp cram_dir rule_code
         :: !errors
     else
       errors :=
-        Fmt.str "Error: %s/%s.t/dune-project is missing" cram_dir rule_code
+        Fmt.str "Error: %a/%s.t/dune-project is missing" Fpath.pp cram_dir
+          rule_code
         :: !errors
     end;
   if (not dune_exists) && not has_subdirs then
     errors :=
-      Fmt.str "Error: %s/%s.t/dune is missing" cram_dir rule_code :: !errors
+      Fmt.str "Error: %a/%s.t/dune is missing" Fpath.pp cram_dir rule_code
+      :: !errors
 
 (* Check a single rule's test directory structure *)
 let check_rule_structure cram_dir rule_code errors =
@@ -448,13 +453,16 @@ let check_rule_structure cram_dir rule_code errors =
   in
   if not bad_exists then
     errors :=
-      Fmt.str "Error: %s/%s.t/bad.ml is missing" cram_dir rule_code :: !errors;
+      Fmt.str "Error: %a/%s.t/bad.ml is missing" Fpath.pp cram_dir rule_code
+      :: !errors;
   if not good_exists then
     errors :=
-      Fmt.str "Error: %s/%s.t/good.ml is missing" cram_dir rule_code :: !errors;
+      Fmt.str "Error: %a/%s.t/good.ml is missing" Fpath.pp cram_dir rule_code
+      :: !errors;
   if not run_exists then begin
     errors :=
-      Fmt.str "Error: %s/%s.t/run.t is missing" cram_dir rule_code :: !errors;
+      Fmt.str "Error: %a/%s.t/run.t is missing" Fpath.pp cram_dir rule_code
+      :: !errors;
     ()
   end
   else
@@ -501,35 +509,35 @@ let add_error errors msg = errors := msg :: !errors
 let check_merlint_edge_output cram_dir rule_code errors kind =
   if kind.exits_nonzero && not kind.shows_failure then
     Fmt.kstr (add_error errors)
-      "Error: %s/%s.t/run.t: merlint edge test exits non-zero without a \
+      "Error: %a/%s.t/run.t: merlint edge test exits non-zero without a \
        failing summary"
-      cram_dir rule_code
+      Fpath.pp cram_dir rule_code
   else if (not kind.exits_nonzero) && not kind.shows_zero then
     Fmt.kstr (add_error errors)
-      "Error: %s/%s.t/run.t: merlint edge test exits successfully without \
+      "Error: %a/%s.t/run.t: merlint edge test exits successfully without \
        showing 0 issues"
-      cram_dir rule_code
+      Fpath.pp cram_dir rule_code
 
 let check_bad_output cram_dir rule_code errors kind =
   if not kind.exits_nonzero then
     Fmt.kstr (add_error errors)
-      "Error: %s/%s.t/run.t: bad.ml test doesn't show a non-zero exit status - \
+      "Error: %a/%s.t/run.t: bad.ml test doesn't show a non-zero exit status - \
        should find issues"
-      cram_dir rule_code
+      Fpath.pp cram_dir rule_code
 
 let check_good_output cram_dir rule_code errors kind =
   if kind.exits_nonzero && kind.shows_zero then
     Fmt.kstr (add_error errors)
-      "Error: %s/%s.t/run.t: good.ml test exits non-zero but claims 0 issues"
-      cram_dir rule_code
+      "Error: %a/%s.t/run.t: good.ml test exits non-zero but claims 0 issues"
+      Fpath.pp cram_dir rule_code
 
 (* Check a single test output for build errors or incorrect exit behavior *)
 let check_test_output cram_dir rule_code errors (test_name, output_lines) =
   if output_has_build_error output_lines then
     Fmt.kstr (add_error errors)
-      "Error: %s/%s.t/run.t: %s test shows build errors/warnings - fix the \
-       build (debug with: dune build --root %s/%s.t)"
-      cram_dir rule_code test_name cram_dir rule_code
+      "Error: %a/%s.t/run.t: %s test shows build errors/warnings - fix the \
+       build (debug with: dune build --root %a/%s.t)"
+      Fpath.pp cram_dir rule_code test_name Fpath.pp cram_dir rule_code
   else
     let kind = test_output_kind output_lines in
     match test_name with
@@ -559,7 +567,7 @@ let report_results errors =
     exit 1)
 
 let main () =
-  let cram_dir = "test/cram" in
+  let cram_dir = Fpath.v "test/cram" in
   let errors = ref [] in
 
   (* Get all defined rules and test directories *)

@@ -1,12 +1,12 @@
 (executable
  (name generate_examples_ml)
  (modules generate_examples_ml)
- (libraries unix fmt))
+ (libraries unix fmt fpath))
 
 (executable
  (name check_test_integrity)
  (modules check_test_integrity)
- (libraries merlint unix re fmt))
+ (libraries merlint unix re fmt fpath))
 
 (mdx
  (libraries merlint re)
