@@ -377,6 +377,9 @@ let finished ctx filename =
   File_view.release (ctx.file_view_cache filename);
   List.iter File_view.release late
 
+let job ctx ?file f =
+  Fun.protect ~finally:(fun () -> Option.iter (finished ctx) file) f
+
 let release_all ctx = List.iter File_view.release (ctx.file_views ())
 
 let file_content ctx filename =

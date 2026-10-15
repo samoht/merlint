@@ -280,6 +280,12 @@ val finished : project -> path -> unit
     lets go of its typedtree, and so does every view of a finished file a rule
     asked for since the last call. *)
 
+val job : project -> ?file:path -> (unit -> 'a) -> 'a
+(** [job project ?file f] runs [f] as one unit of work: the rules of [file] when
+    given, a project rule's job otherwise. When it ends, every view [f] asked
+    for lets go of its typedtree, but for a file whose own job is under way, and
+    with [file], {!finished} says that file's rules are done. *)
+
 val release_all : project -> unit
 (** [release_all project] lets every view of [project] go of its typedtree. *)
 

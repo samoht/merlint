@@ -112,8 +112,9 @@ let test_file_view_race_reads_once () =
 (* A view holds its typed tree only while its file's rules run: the file's end
    lets it go, and so does the next file's end for a tree a rule asked of a
    file already done. *)
-let test_finished_files_hold_no_tree () =
-  Eio_main.run @@ fun _env ->
+(* Two files, [a.ml] and [b.ml], whose views load an empty typedtree, and a
+   reader forcing one view's tree. *)
+let two_files () =
   let project_root = Merlint.Context.path (Sys.getcwd ()) in
   let a = Merlint.Context.path_under ~root:project_root "a.ml" in
   let b = Merlint.Context.path_under ~root:project_root "b.ml" in
@@ -141,6 +142,11 @@ let test_finished_files_hold_no_tree () =
   let read file =
     ignore (Merlint.File_view.typedtree (Merlint.Context.file_view ctx file))
   in
+  (ctx, a, b, read)
+
+let test_finished_files_hold_no_tree () =
+  Eio_main.run @@ fun _env ->
+  let ctx, a, b, read = two_files () in
   read a;
   read b;
   Alcotest.(check int) "both under way" 2 (Merlint.Context.trees_held ctx);
@@ -150,6 +156,28 @@ let test_finished_files_hold_no_tree () =
   Merlint.Context.finished ctx b;
   Alcotest.(check int) "b done, a read late" 0 (Merlint.Context.trees_held ctx)
 
+(* A project rule's job reads the views of files it does not own; when the job
+   ends their trees go, unless the file's own job is still under way. Without
+   that, every view a project rule reads once the file jobs are done holds its
+   tree until the run ends. *)
+let test_jobs_hold_no_tree () =
+  Eio_main.run @@ fun _env ->
+  let ctx, a, b, read = two_files () in
+  let held = Merlint.Context.trees_held in
+  Merlint.Context.job ctx ~file:a (fun () -> read a);
+  Merlint.Context.job ctx ~file:b (fun () ->
+      read b;
+      Merlint.Context.job ctx (fun () ->
+          read a;
+          read b;
+          Alcotest.(check int) "project job under way" 2 (held ctx));
+      Alcotest.(check int) "b's own job keeps b" 1 (held ctx));
+  Alcotest.(check int) "file jobs done" 0 (held ctx);
+  Merlint.Context.job ctx (fun () ->
+      read a;
+      read b);
+  Alcotest.(check int) "project job done after the file jobs" 0 (held ctx)
+
 let tests =
   [
     ("create_project", `Quick, test_create_project);
@@ -158,6 +186,7 @@ let tests =
     ("file_view_cache_canonicalizes_keys", `Quick, test_cache_canonicalizes_keys);
     ("file_view_race_reads_once", `Quick, test_file_view_race_reads_once);
     ("finished_files_hold_no_tree", `Quick, test_finished_files_hold_no_tree);
+    ("jobs_hold_no_tree", `Quick, test_jobs_hold_no_tree);
   ]
 
 let suite = ("context", tests)
