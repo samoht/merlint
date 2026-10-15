@@ -42,19 +42,22 @@ let names_local locals path =
 let indexes : (string, (string, string) Hashtbl.t) Hashtbl.t = Hashtbl.create 4
 
 let rec scan tbl ~suffix dir =
-  match Sys.readdir dir with
+  match Sys.readdir (Fpath.to_string dir) with
   | exception Sys_error _ -> ()
   | entries ->
       Array.iter
         (fun entry ->
-          let path = Filename.concat dir entry in
-          if try Sys.is_directory path with Sys_error _ -> false then
-            scan tbl ~suffix path
+          let path = Fpath.(dir / entry) in
+          if
+            try Sys.is_directory (Fpath.to_string path)
+            with Sys_error _ -> false
+          then scan tbl ~suffix path
           else if Filename.check_suffix entry suffix then
             (* first writer wins: prefer the project's own install over opam,
                and a .cmti interface over a .cmt implementation *)
             let key = Filename.remove_extension entry in
-            if not (Hashtbl.mem tbl key) then Hashtbl.replace tbl key path)
+            if not (Hashtbl.mem tbl key) then
+              Hashtbl.replace tbl key (Fpath.to_string path))
         entries
 
 let cmti_index root =
@@ -63,9 +66,9 @@ let cmti_index root =
   | None ->
       let tbl = Hashtbl.create 4096 in
       let install =
-        Filename.concat (Dune.Root.build_dir root) "install/default/lib"
+        Fpath.(v (Dune.Root.build_dir root) / "install" / "default" / "lib")
       in
-      let opam = Filename.concat root "_opam/lib" in
+      let opam = Fpath.(v root / "_opam" / "lib") in
       (* .cmti interfaces take priority; .cmt implementations then fill in
          modules that ship no .mli (e.g. eio's Eio__Fs). *)
       scan tbl ~suffix:".cmti" install;

@@ -3,19 +3,20 @@
 let start_dir = Merlin.Project.start_dir
 let walk_up = Merlin.Project.walk_up
 let root = Merlin.Project.root
+let file_exists path = Sys.file_exists (Fpath.to_string path)
 
 let workspace_root_and_configs path =
   let start = start_dir path in
   walk_up start
     ~init:(Sys.getcwd (), [])
     ~f:(fun dir (ws_root, configs) ->
+      let d = Fpath.v dir in
       let ws_root =
-        if Sys.file_exists (Filename.concat dir "dune-project") then dir
-        else ws_root
+        if file_exists Fpath.(d / "dune-project") then dir else ws_root
       in
       let configs =
-        let p = Filename.concat dir "merlint.toml" in
-        if Sys.file_exists p then p :: configs else configs
+        let p = Fpath.(d / "merlint.toml") in
+        if file_exists p then Fpath.to_string p :: configs else configs
       in
       (ws_root, configs))
 
@@ -38,7 +39,10 @@ let err_not_linked ~workspace ~checkout =
      one."
     Fpath.pp workspace Fpath.pp checkout
 
-let real path = try Some (Unix.realpath path) with Unix.Unix_error _ -> None
+let real path =
+  try Some (Unix.realpath (Fpath.to_string path))
+  with Unix.Unix_error _ -> None
+
 let dir_path path = Fpath.(v path |> normalize |> to_dir_path)
 
 (* The checkout's own Dune root, as the directory the declaration is resolved
@@ -46,7 +50,7 @@ let dir_path path = Fpath.(v path |> normalize |> to_dir_path)
 let checkout_root path = dir_path (root path)
 
 let is_dune_root dir =
-  let has name = Sys.file_exists Fpath.(to_string (dir / name)) in
+  let has name = file_exists Fpath.(dir / name) in
   has "dune-workspace" || has "dune-project"
 
 (* The closest [merlint.toml] that declares a workspace wins, like every other
@@ -67,33 +71,34 @@ let declared_workspace path =
   |> function
   | [] -> None
   | (config, value) :: _ ->
-      let dir = Filename.dirname config in
-      let declared_in = Option.value ~default:dir (real dir) in
-      Some (dir_path Fpath.(to_string (v declared_in // v value)))
+      let dir = Fpath.(parent (v config)) in
+      let declared_in = Option.fold ~none:dir ~some:Fpath.v (real dir) in
+      Some (dir_path Fpath.(to_string (declared_in // v value)))
 
 (* Where [workspace] reaches [checkout]: the entry that resolves to it, tried
    under the checkout's own name first since that is what a link is normally
    called. *)
 let linked_path ~workspace ~checkout =
-  match real (Fpath.to_string checkout) with
+  match real checkout with
   | None -> None
   | Some target ->
-      let ws = Fpath.to_string workspace in
       let resolves name =
-        match real (Filename.concat ws name) with
+        match real Fpath.(workspace / name) with
         | Some path -> String.equal path target
         | None -> false
       in
       let named = Fpath.basename (Fpath.rem_empty_seg checkout) in
       if resolves named then Some Fpath.(workspace / named)
       else
-        let entries = try Sys.readdir ws with Sys_error _ -> [||] in
+        let entries =
+          try Sys.readdir (Fpath.to_string workspace) with Sys_error _ -> [||]
+        in
         Array.sort String.compare entries;
         Array.to_list entries |> List.find_opt resolves
         |> Option.map (fun entry -> Fpath.(workspace / entry))
 
 let same_dir a b =
-  match (real (Fpath.to_string a), real (Fpath.to_string b)) with
+  match (real a, real b) with
   | Some a, Some b -> String.equal a b
   | _ -> Fpath.equal a b
 

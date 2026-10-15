@@ -3,13 +3,13 @@ module String_map = Map.Make (String)
 (* Each path as one key: absolute, with its links resolved where it exists,
    so [lib/a.ml], [./lib/a.ml] and the realpath of either are one file. *)
 let canonical path =
+  let path = Fpath.v path in
   let path =
-    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path
-    else path
+    if Fpath.is_rel path then Fpath.(v (Sys.getcwd ()) // path) else path
   in
-  try Unix.realpath path
+  try Unix.realpath (Fpath.to_string path)
   with Unix.Unix_error _ ->
-    Fpath.(v path |> normalize |> rem_empty_seg |> to_string)
+    Fpath.(path |> normalize |> rem_empty_seg |> to_string)
 
 type t = string String_map.t
 

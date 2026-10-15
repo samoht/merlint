@@ -350,14 +350,11 @@ let readers watched =
 
 let setup_analysis ~filter ~analyze_set ?(watch = []) ~index
     ~whole_project_index ~index_is_partial ~file_view ~imports project_root =
-  (* Resolve a relative root (e.g. ".") against the cwd: the analyze_set paths
-     derive from it via [Context.path_under], and [Context.project] requires
-     those to be absolute so the file-view cache keys canonicalize. *)
-  let project_root_path =
-    if Filename.is_relative project_root then
-      Context.path (Filename.concat (Sys.getcwd ()) project_root)
-    else Context.path project_root
-  in
+  (* [Context.path] resolves a relative root (e.g. ".") against the cwd: the
+     analyze_set paths derive from it via [Context.path_under], and
+     [Context.project] requires those to be absolute so the file-view cache
+     keys canonicalize. *)
+  let project_root_path = Context.path project_root in
   let project_root = Context.string_of_path project_root_path in
   let config = Config.load project_root in
   let analyze_set =
@@ -441,13 +438,7 @@ let file_is_vendored index file =
 let finding_is_vendored index r =
   match Rule.Run.location r with
   | None -> false
-  | Some loc ->
-      let file = loc.Location.file in
-      let file =
-        if Filename.is_relative file then Filename.concat (Sys.getcwd ()) file
-        else file
-      in
-      file_is_vendored index (Fpath.normalize (Fpath.v file))
+  | Some loc -> file_is_vendored index (Path.fpath (Path.v loc.Location.file))
 
 let run_one_project_job ?profiling ~config_for ~keep job =
   let code = Rule.Run.project_job_code job in
