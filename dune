@@ -4,5 +4,4 @@
 
 (mdx
  (files README.md)
- (libraries merlint)
  (deps %{bin:merlint}))

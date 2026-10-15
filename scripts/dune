@@ -7,7 +7,3 @@
  (name check_test_integrity)
  (modules check_test_integrity)
  (libraries merlint unix re fmt fpath))
-
-(mdx
- (libraries merlint re)
- (files README.md))
