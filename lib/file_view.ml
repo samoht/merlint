@@ -585,11 +585,6 @@ type t = {
           artefact nor a typechecker, and the rules that read one answer for the
           file on disk. The tree itself is dropped once these are out of it. *)
   tree : tree;
-  docs : Merlin.docs Lazy.t;
-      (** Whether the typedtree carries the source's doc comments. A tree
-          typechecked from source carries none, and reading their absence as an
-          undocumented source is worse than not looking, so the rules that read
-          a doc comment consult this first. *)
   values : Function_metrics.value list Lazy.t;
   reference_outline : collected_refs Lazy.t;
   typed_items : file_item list Lazy.t;
@@ -653,14 +648,6 @@ let loaded tree =
           raise exn)
 
 let tree_of tree = Option.map fst (loaded tree)
-
-(* An absent tree has no doc comments to speak of either; saying [Unavailable]
-   keeps a doc rule from reporting on a file nothing was read for. *)
-let lazy_docs tree =
-  lazy
-    (match loaded tree with
-    | Some (_, docs) -> docs
-    | None -> Merlin.Unavailable)
 
 let lazy_walk ~filename tree =
   lazy
@@ -1094,7 +1081,6 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
   let tree =
     { load = load_tree ~filename typedtree; held = None; found = None }
   in
-  let docs = lazy_docs tree in
   let values = lazy_values tree in
   let walk = lazy_walk ~filename tree in
   let reference_outline = lazy_reference_outline walk in
@@ -1109,7 +1095,6 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
     lock = Eio.Mutex.create ();
     parsed;
     tree;
-    docs;
     values;
     reference_outline;
     typed_items;
@@ -1142,8 +1127,6 @@ let holds_tree t =
       match t.tree.held with
       | Some (Ok (Some _)) -> true
       | Some (Ok None | Error _) | None -> false)
-
-let docs_recorded t = force t t.docs = Merlin.Recorded
 
 (* {2 Name} *)
 

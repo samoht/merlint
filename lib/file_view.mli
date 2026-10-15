@@ -31,11 +31,6 @@ val v :
 val filename : t -> string
 (** [filename t] is the source file this view describes. *)
 
-val docs_recorded : t -> bool
-(** [docs_recorded t] is [true] iff the typedtree carries the source's doc
-    comments. A rule reading a doc comment must skip the file when it is
-    [false], rather than report on comments it cannot see. *)
-
 val is_resolved : t -> bool
 (** [is_resolved t] is [true] iff a fresh typedtree was loaded from [.cmt] or
     [.cmti]. The answer outlives {!release}: asking again loads nothing. *)

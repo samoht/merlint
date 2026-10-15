@@ -191,30 +191,6 @@ let test_type_rendering_across_domains () =
         (List.init (List.length rest) (Fun.const expected))
         rest
 
-(* A tree typechecked from source carries no doc comments, and a view over one
-   must say so: a rule that reads doc comments would otherwise read the absence
-   of every one of them as a source with no documentation and report on all of
-   it. An absent tree has none to speak of either. *)
-let test_docs_recorded_follows_the_tree () =
-  with_eio @@ fun () ->
-  let recorded =
-    view "recorded.mli" (fun () -> Ok (Some (empty_interface, Merlin.Recorded)))
-  in
-  Alcotest.(check bool)
-    "artefact tree records docs" true
-    (Merlint.File_view.docs_recorded recorded);
-  let typechecked =
-    view "typechecked.mli" (fun () ->
-        Ok (Some (empty_interface, Merlin.Unavailable)))
-  in
-  Alcotest.(check bool)
-    "typechecked tree does not" false
-    (Merlint.File_view.docs_recorded typechecked);
-  let absent = view "absent.mli" (fun () -> Ok None) in
-  Alcotest.(check bool)
-    "absent tree does not" false
-    (Merlint.File_view.docs_recorded absent)
-
 (* A typed item's doc comment comes from a parse of the source; a rule that
    reads only the item's name, kind and type, as E005 and E325 do, does not
    parse the file. *)
@@ -323,9 +299,6 @@ let tests =
       `Quick,
       test_typedtree_loaded_across_domains );
     ("type_rendering_across_domains", `Quick, test_type_rendering_across_domains);
-    ( "docs_recorded_follows_the_tree",
-      `Quick,
-      test_docs_recorded_follows_the_tree );
     ("released_view_is_compact", `Quick, test_released_view_is_compact);
     ( "resolved_after_release_loads_nothing",
       `Quick,
