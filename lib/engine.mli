@@ -31,8 +31,13 @@ type result = {
   recovered_files : string list;
   unclaimed_files : string list;
   failed : failure list;
+  reading : string list;
 }
 (** Analysis result.
+
+    {!field-reading} is the code of each rule that took the view or contents of
+    one of the run's [watch] files, sorted: a run reading those files with other
+    contents can answer differently for these rules and no other.
 
     {!field-files_analyzed} is the size of the file set the engine iterated.
     {!field-rules_applied} is how many distinct rules actually ran, not how many
@@ -77,6 +82,7 @@ val run :
   ?profiling:Profiling.t ->
   ?bail:bool ->
   ?build:(Fpath.t list -> unit) ->
+  ?watch:Fpath.t list ->
   ?exclude:string list ->
   ?include_vendored:bool ->
   string ->
@@ -102,6 +108,8 @@ val run :
     enabled project rule says it will read ({!Rule.reads}). A caller that builds
     the artefacts the rules read does it there, so the build covers those
     sources too and a source added while it runs was never part of the set.
+
+    [watch] names the files whose readers {!field-reading} reports.
 
     [include_vendored] keeps files under Dune [(vendored_dirs ...)] subtrees.
     [domain_mgr] shares one [Eio.Executor_pool] across the index build and every

@@ -152,6 +152,7 @@ module Json_report = struct
     passed : bool;
     issues : issue list;
     excluded : exclusion list;
+    reading : string list;
   }
 
   let position line column = { line; column }
@@ -166,7 +167,7 @@ module Json_report = struct
 
   let v project_root files_analyzed rules_applied total_issues unchecked
       unchecked_files unclaimed_files skipped_paths failed_checks build_failure
-      passed issues excluded =
+      passed issues excluded reading =
     {
       project_root;
       files_analyzed;
@@ -181,6 +182,7 @@ module Json_report = struct
       passed;
       issues;
       excluded;
+      reading;
     }
 
   let position_json =
@@ -255,6 +257,8 @@ module Json_report = struct
         t.issues)
     |> C.Object.member "excluded" (C.list exclusion_json) ~enc:(fun (t : t) ->
         t.excluded)
+    |> C.Object.member "reading" (C.list C.string) ~enc:(fun (t : t) ->
+        t.reading)
     |> C.Object.seal
 
   let position_of_location (pos : Merlint.Location.position) =
@@ -298,7 +302,7 @@ module Json_report = struct
      apart: no verdict was computed at all. [passed] is false while any has a
      member, and in every refused report. *)
   let of_analysis ~project_root ~files_analyzed ~rules_applied ~unchecked_files
-      ~unclaimed_files ~skipped ~failed ~excluded issues =
+      ~unclaimed_files ~skipped ~failed ~excluded ~reading issues =
     let issues =
       issues |> List.sort Merlint.Rule.Run.compare |> List.map issue_of_run
     in
@@ -313,21 +317,23 @@ module Json_report = struct
       (total_issues = 0 && unchecked = 0 && skipped = [] && failed = [])
       issues
       (List.map exclusion_of_engine excluded)
+      reading
 
   (* Every refused run reports the same document: no counts, and [build_failure]
      naming the instrument that failed. [kind] is the machine-readable half. *)
   let refused ~project_root ~kind ~error =
     v project_root 0 0 0 0 [] [] [] []
       (Some (build_failure kind error))
-      false [] []
+      false [] [] []
 
   let print t = Fmt.pr "%s@." (Json.to_string json t)
 end
 
 let print_json_report ~project_root ~files_analyzed ~rules_applied
-    ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded issues =
+    ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded ~reading issues
+    =
   Json_report.of_analysis ~project_root ~files_analyzed ~rules_applied
-    ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded issues
+    ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded ~reading issues
   |> Json_report.print
 
 let build_failure_kind = function
@@ -586,19 +592,20 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
   end
 
 let run_engine ?domain_mgr ~fs ~load_file ?profiling ~json_output ~bail ?build
-    ~exclude ~include_vendored ~index_is_partial rule_filter analyze_set
+    ?watch ~exclude ~include_vendored ~index_is_partial rule_filter analyze_set
     analyze_roots build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
       Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
-        ?profiling ~bail ?build ~exclude ~include_vendored project_root
+        ?profiling ~bail ?build ?watch ~exclude ~include_vendored project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
           Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
-            ?profiling ~bail ?build ~exclude ~include_vendored project_root
+            ?profiling ~bail ?build ?watch ~exclude ~include_vendored
+            project_root
       | Error msg ->
           (* An empty result would report a run that examined nothing as a clean
              one; a parse failure here is a defect in merlint, not a pass. *)
@@ -740,8 +747,8 @@ let analyse_repaired ~repair ~project_root analyse result =
   | `Built_unread -> (true, result)
   | `Built_read -> (true, analyse ())
 
-let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
-    ~scopes ~index_is_partial project_root analyze_set analyze_roots
+let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
+    ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
     ~exclude ~include_vendored =
@@ -750,7 +757,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
   in
   log_analysing analyze_set;
   let analyse () =
-    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state
+    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?watch
       ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
       ~index_is_partial analyze_set analyze_roots build_index whole_index
       project_root
@@ -771,6 +778,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
     recovered_files = _;
     unclaimed_files;
     failed;
+    reading;
   } =
     result
   in
@@ -782,7 +790,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ~repair ~skipped
   if json_output then
     print_json_report ~project_root ~files_analyzed ~rules_applied
       ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded:all_excluded
-      all_issues
+      ~reading all_issues
   else
     print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
       ~skipped ~failed ~repaired ~excluded:all_excluded
@@ -1182,7 +1190,7 @@ let project_indexes ~fs ~monorepo ~installed ~index_roots =
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
     ?(include_vendored = false) ?(json_output = false)
-    ?(overlay = Overlay.empty) files =
+    ?(overlay = Overlay.empty) ?watch files =
   let load_file = Overlay.load overlay (load_file_via_eio fs) in
   let files, project_root =
     match redirect_analysis files with
@@ -1218,7 +1226,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
         (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
     else None
   in
-  run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build
+  run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build ?watch
     ~repair:
       (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
          ~load_file
@@ -1345,6 +1353,14 @@ let parse_rule_filter rules_spec =
           (* Same refusal: no rule was selected, so no rule ran. *)
           Stdlib.exit Merlint_doc.Exit_status.refused)
 
+let reading_flag =
+  let doc =
+    "Name in the JSON report's $(b,reading) each rule that read the source \
+     $(docv) (repeatable): an $(b,--overlay) run that replaces it can answer \
+     differently for those rules and for no other."
+  in
+  Arg.(value & opt_all string [] & info [ "reading" ] ~docv:"FILE" ~doc)
+
 (* An overlay merlint cannot read is refused: a run that read the files as
    they are would answer a question the caller did not ask. *)
 let parse_overlay = function
@@ -1357,7 +1373,7 @@ let parse_overlay = function
           Stdlib.exit Merlint_doc.Exit_status.refused)
 
 let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
-    ~include_vendored ~overlay files () =
+    ~include_vendored ~overlay ~reading files () =
   check_configuration files;
   refuse_missing_paths files;
   if show_config then show_configuration files
@@ -1375,16 +1391,18 @@ let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
     let fs = Eio.Stdenv.fs env in
     let domain_mgr = Eio.Stdenv.domain_mgr env in
     analyze_files mgr clock fs domain_mgr ~exclude_patterns ?rule_filter
-      ~show_profile ~build ~bail ~include_vendored ~json_output ~overlay files
+      ~show_profile ~build ~bail ~include_vendored ~json_output ~overlay
+      ~watch:(List.map resolve_cli_path reading)
+      files
 
 let analyze_term =
   let json_log_reporter ~app:_ ~base:_ () = Observe.reporter () in
   Term.(
-    const (fun e r p bail c b vendored overlay f u ->
+    const (fun e r p bail c b vendored overlay reading f u ->
         main e r ~show_profile:p ~show_config:c ~build:b ~bail
-          ~include_vendored:vendored ~overlay f u)
+          ~include_vendored:vendored ~overlay ~reading f u)
     $ exclude_flag $ rules_flag $ profile_flag $ bail_flag $ show_config_flag
-    $ build_flag $ include_vendored_flag $ overlay_flag $ files
+    $ build_flag $ include_vendored_flag $ overlay_flag $ reading_flag $ files
     $ Observe.setup ~json_reporter:(Some json_log_reporter) "merlint")
 
 let exits = Merlint_doc.Exit_status.exits

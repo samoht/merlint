@@ -64,6 +64,7 @@ type project = {
   imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
   unevaluated : unevaluated;
   index_is_partial : bool;
+  on_read : (rule:string -> path -> unit) option;
 }
 
 let file ~analyze_set ~selected_file ~project_index ~filename ~config
@@ -224,8 +225,13 @@ let discover_test_stanzas ~index =
   |> List.concat_map Project_index.Package.test_stanzas
   |> List.sort_uniq compare
 
+(* The rule whose job the current fibre runs, bound by the engine around each
+   rule's run on the domain that runs it. *)
+let rule_key : string Eio.Fiber.key = Eio.Fiber.create_key ()
+let as_rule code f = Eio.Fiber.with_binding rule_key code f
+
 let project ?file_view ?file_content ?imports ?(index_is_partial = false)
-    ?whole_project_index ~config ~project_root ~analyze_set ~index () =
+    ?whole_project_index ?on_read ~config ~project_root ~analyze_set ~index () =
   let index_memo = memo (fun () -> Lazy.force index) in
   let whole_index_memo =
     match whole_project_index with
@@ -274,6 +280,7 @@ let project ?file_view ?file_content ?imports ?(index_is_partial = false)
               (string_of_path file));
     unevaluated = no_unevaluated ();
     index_is_partial;
+    on_read;
   }
 
 let index_is_partial ctx = ctx.index_is_partial
@@ -317,6 +324,24 @@ let lib_modules ctx = force_memo ctx.lib_modules
 let test_modules ctx = force_memo ctx.test_modules
 let executable_stanzas ctx = discover_executable_stanzas ~index:(index ctx)
 let test_stanzas ctx = discover_test_stanzas ~index:(index ctx)
-let file_view ctx filename = ctx.file_view_cache filename
-let file_content ctx filename = ctx.file_content_cache filename
+
+let note_read ctx ~rule filename =
+  match ctx.on_read with Some f -> f ~rule filename | None -> ()
+
+let noted ctx filename =
+  match ctx.on_read with
+  | None -> ()
+  | Some f -> (
+      match Eio.Fiber.get rule_key with
+      | Some rule -> f ~rule filename
+      | None -> ())
+
+let file_view ctx filename =
+  noted ctx filename;
+  ctx.file_view_cache filename
+
+let file_content ctx filename =
+  noted ctx filename;
+  ctx.file_content_cache filename
+
 let imports ctx filename = ctx.imports_of filename

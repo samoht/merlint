@@ -57,7 +57,7 @@ let read_file f = In_channel.with_open_text f In_channel.input_all
    the file-accounting cases want: no rule reading an artefact means nothing
    lands in [unchecked_files] for the unrelated reason that this fixture was
    never built. [load_file] is what the rules read a source through. *)
-let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set root =
+let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
   match Filter.parse spec with
   | Error msg -> Alcotest.failf "Failed to create filter: %s" msg
   | Ok filter ->
@@ -68,7 +68,7 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set root =
         Project_index.build ~installed:Project_index.Skip ?pool ~fs
           ~monorepo:(Fpath.v root) ()
       in
-      Engine.run ~fs ~load_file ~filter ?analyze_set ~index root
+      Engine.run ~fs ~load_file ~filter ?analyze_set ?watch ~index root
 
 (* A two-package source root whose [fuzz/] holds a private executable: the shape
    every fuzz and bench directory in a multi-package repository has. Dune
@@ -594,9 +594,25 @@ let recovery_suite =
         (test_valid_recovery_without_annotation ~interface:true);
     ] )
 
+(* A run names, of its rules, those that read a watched source: E005 reads
+   each file it checks, E724 reads only the fuzz directory's dune file. A
+   reading of that source with other bytes can differ for E005 alone. *)
+let test_names_the_rules_reading_a_file () =
+  with_temp_dir (fun root ->
+      fuzz_shape_project root;
+      let alpha = Filename.concat root "lib/alpha.ml" in
+      let reading watch =
+        (run_on ~spec:"E005+E724" ~watch:(List.map Fpath.v watch) root)
+          .Engine.reading
+      in
+      Alcotest.(check (list string)) "alpha.ml" [ "E005" ] (reading [ alpha ]);
+      Alcotest.(check (list string)) "nothing watched" [] (reading []))
+
 let suite =
   ( "engine",
     [
+      Alcotest.test_case "names the rules reading a file" `Quick
+        test_names_the_rules_reading_a_file;
       Alcotest.test_case "multi-root same-named drivers" `Quick
         test_multi_root_same_named_drivers;
       Alcotest.test_case "run with empty filter" `Quick test_run_empty_filter;

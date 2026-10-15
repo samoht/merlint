@@ -88,6 +88,9 @@ type project = {
   index_is_partial : bool;
       (** Whether {!field-index} was built over part of the tree only. See
           {!index_is_partial}. *)
+  on_read : (rule:string -> path -> unit) option;
+      (** Told each file a rule takes the view or contents of. See {!as_rule}.
+      *)
 }
 
 val file :
@@ -123,6 +126,7 @@ val project :
   ?imports:(path -> (string list, Merlin.Cmt.Unusable.t) result) ->
   ?index_is_partial:bool ->
   ?whole_project_index:Project_index.t Lazy.t ->
+  ?on_read:(rule:string -> path -> unit) ->
   config:Config.t ->
   project_root:path ->
   analyze_set:path list ->
@@ -134,7 +138,8 @@ val project :
     [merlint <args>] invocation; project-scoped rules restrict their work to it.
     [whole_project_index] defaults to [index]. [imports] reads a source's
     imports; it defaults to {!Merlin.Cmt.imports} under [project_root], one read
-    of the [.cmt] file per call. *)
+    of the [.cmt] file per call. [on_read ~rule filename] is told each file
+    whose view or contents [rule] takes, {!as_rule} naming the rule. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
@@ -239,6 +244,16 @@ val executable_stanzas : project -> Project_index.source_stanza list
 val test_stanzas : project -> Project_index.source_stanza list
 (** [test_stanzas project] returns the test stanzas discovered by the shared
     project index. *)
+
+val as_rule : string -> (unit -> 'a) -> 'a
+(** [as_rule code f] runs [f] as the rule [code]: each {!file_view} and
+    {!file_content} it takes is passed to the project's [on_read] with [code].
+*)
+
+val note_read : project -> rule:string -> path -> unit
+(** [note_read project ~rule filename] tells the project's [on_read] that [rule]
+    reads [filename], for a rule that reads its file without asking
+    {!file_view}. *)
 
 val file_view : project -> path -> File_view.t
 (** [file_view project filename] returns the shared, lazy file view for

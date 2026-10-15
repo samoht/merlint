@@ -31,3 +31,12 @@ A run about the package reads both typed trees, once each, and reports in both.
   monorepo/doc/lib/doc.ml:1
   monorepo/doc/lib/doc.ml:2
   monorepo/doc/wire/wire.ml:1
+
+A run told which source a change touches names the rules that read it:
+E955 reads `wire.ml`'s typed tree, and no rule reads `doc.ml` in a run
+about `wire.ml`.
+
+  $ merlint --json -r E953+E955 --reading monorepo/doc/wire/wire.ml monorepo/doc/wire/wire.ml | grep -o '"reading":\[[^]]*\]'
+  "reading":["E955"]
+  $ merlint --json -r E953+E955 --reading monorepo/doc/lib/doc.ml monorepo/doc/wire/wire.ml | grep -o '"reading":\[[^]]*\]'
+  "reading":[]

@@ -26,6 +26,7 @@ type result = {
   recovered_files : string list;
   unclaimed_files : string list;
   failed : failure list;
+  reading : string list;
 }
 
 (* What one unit of work produced: one analysed file, or one project-rule job.
@@ -283,7 +284,7 @@ let run_file_rule ?profiling ctx rule =
   try
     Ok
       (Probe_events.file_rule ~rule:code ~file:filename (fun () ->
-           Rule.Run.file rule ctx))
+           Context.as_rule code (fun () -> Rule.Run.file rule ctx)))
   with
   | Eio.Cancel.Cancelled _ as exn -> raise exn
   | exn -> Error (failure_of_exn ~rule:code ~file:filename exn)
@@ -294,7 +295,8 @@ let run_project_job ?profiling job =
   timed_by profiling (Profiling.project_rule ~rule:code) @@ fun () ->
   try
     Ok
-      (Probe_events.project_rule ~rule:code (fun () -> Rule.Run.project_job job))
+      (Probe_events.project_rule ~rule:code (fun () ->
+           Context.as_rule code (fun () -> Rule.Run.project_job job)))
   with
   | Eio.Cancel.Cancelled _ as exn -> raise exn
   | exn -> Error (failure_of_exn ~rule:code exn)
@@ -327,8 +329,25 @@ let file_view ?profiling ?service ~load_file ~index ~backend filename =
   File_view.v ?profiling ?service ~filename:source_filename ~content ~typedtree
     ()
 
-let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
-    ~index_is_partial ~file_view ~imports project_root =
+(* The rules that take the view or contents of one of [watched], and the
+   [on_read] that tells them, safe to call from any domain. *)
+let readers watched =
+  let watched = List.map Context.string_of_path watched in
+  let lock = Mutex.create () in
+  let codes = Hashtbl.create 8 in
+  let on_read ~rule file =
+    if List.mem (Context.string_of_path file) watched then
+      Mutex.protect lock (fun () -> Hashtbl.replace codes rule ())
+  in
+  let reading () =
+    Mutex.protect lock (fun () ->
+        Hashtbl.fold (fun c () acc -> c :: acc) codes [])
+    |> List.sort String.compare
+  in
+  (on_read, reading)
+
+let setup_analysis ~filter ~analyze_set ?(watch = []) ~index
+    ~whole_project_index ~index_is_partial ~file_view ~imports project_root =
   (* Resolve a relative root (e.g. ".") against the cwd: the analyze_set paths
      derive from it via [Context.path_under], and [Context.project] requires
      those to be absolute so the file-view cache keys canonicalize. *)
@@ -345,16 +364,23 @@ let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
         Context.path_under ~root:project_root_path (Fpath.to_string file))
       analyze_set
   in
+  let on_read, reading =
+    readers
+      (List.map
+         (fun file ->
+           Context.path_under ~root:project_root_path (Fpath.to_string file))
+         watch)
+  in
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
-      ~whole_project_index ~index_is_partial ~file_view ~imports ()
+      ~whole_project_index ~index_is_partial ~file_view ~imports ~on_read ()
   in
   let enabled_rules =
     Data.all_rules
     |> List.filter (fun rule ->
         Filter.is_enabled_by_code filter (Rule.code rule))
   in
-  (config, project_ctx, enabled_rules)
+  (config, project_ctx, enabled_rules, reading)
 
 let config_lookup () =
   let cache = Hashtbl.create 32 in
@@ -557,6 +583,10 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
     @@ fun () ->
     try
       ignore profiling;
+      List.iter
+        (fun rule ->
+          Context.note_read project_ctx ~rule:(Rule.code rule) filename)
+        (file_rules @ pass_rules);
       let view = Context.file_view project_ctx filename in
       let file_ctx =
         Context.file_with_view ~filename ~config
@@ -736,7 +766,7 @@ let run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
 
 let build_result ?(bail = false) ?(unresolved_files = [])
     ?(uncompilable_files = []) ?(recovered_files = []) ?(unclaimed_files = [])
-    ?(unevaluated = []) project file_outcomes files_analyzed =
+    ?(unevaluated = []) ?(reading = []) project file_outcomes files_analyzed =
   let outcomes = project :: file_outcomes in
   let issues =
     List.sort Rule.Run.compare (List.concat_map (fun o -> o.found) outcomes)
@@ -762,6 +792,7 @@ let build_result ?(bail = false) ?(unresolved_files = [])
       warn_failed
         (List.concat_map (fun o -> o.failed) outcomes
         @ List.map unevaluated_of unevaluated);
+    reading;
   }
 
 let build_project_reads build enabled_rules project_ctx =
@@ -786,7 +817,7 @@ let outside_cram_tests index requested_set =
    is left holding the backend's lifetime and nothing else. [requested_set] is
    the caller's [?analyze_set] as given, which the derived file set below
    shadows and the unclaimed accounting still needs. *)
-let analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
+let analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
     ~requested_set ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
     ~include_vendored ~backend project_root =
   let idx = lazy (index ?pool ()) in
@@ -800,8 +831,8 @@ let analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
       ~include_vendored idx_value
     |> drop_excluded_files ~project_root ~exclude
   in
-  let _config, project_ctx, enabled_rules =
-    setup_analysis ~filter ~analyze_set ~index:idx
+  let _config, project_ctx, enabled_rules, reading =
+    setup_analysis ~filter ~analyze_set ?watch ~index:idx
       ~whole_project_index:whole_idx ~index_is_partial
       ~file_view:
         (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
@@ -839,7 +870,7 @@ let analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
   build_result ?bail ~unresolved_files ~uncompilable_files ~recovered_files
     ~unclaimed_files
     ~unevaluated:(Context.unevaluated_questions project_ctx)
-    project_results file_results files_analyzed
+    ~reading:(reading ()) project_results file_results files_analyzed
 
 let reads_any ?fs ~load_file ~index ~unread ~recovered project_root =
   let backend = Merlin.v ?fs ~root_dir:project_root () in
@@ -861,12 +892,12 @@ let reads_any ?fs ~load_file ~index ~unread ~recovered project_root =
        recovered
 
 let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
-    ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build
+    ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build ?watch
     ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ?fs ~root_dir:project_root () in
   let analyse ?pool ?service () =
-    analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
+    analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
       ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
       ~index_is_partial ~exclude ~include_vendored ~backend project_root
   in
