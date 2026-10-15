@@ -56,7 +56,8 @@ let test_run_result () =
 let test_project_files_scoped () =
   let root = Merlint.Context.path (Sys.getcwd ()) in
   let files =
-    List.init 7 (fun i -> Merlint.Context.path_under ~root (Fmt.str "m%d.ml" i))
+    List.init 7 (fun i ->
+        Fmt.kstr (Merlint.Context.path_under ~root) "m%d.ml" i)
   in
   let rule =
     Merlint.Rule.v ~code:"E999" ~title:"t" ~category:Merlint.Rule.Testing
@@ -85,7 +86,7 @@ let test_project_files_scoped () =
    over the one stanza that compiles it. *)
 let test_project_files_stanza_scoped () =
   let root = Merlint.Context.path (Sys.getcwd ()) in
-  let file i = Merlint.Context.path_under ~root (Fmt.str "m%d.ml" i) in
+  let file i = Fmt.kstr (Merlint.Context.path_under ~root) "m%d.ml" i in
   let stanzas = [ [ 0; 1 ]; [ 2; 3; 4 ]; [ 5; 6 ] ] in
   let rule =
     Merlint.Rule.v ~code:"E999" ~title:"t" ~category:Merlint.Rule.Testing
