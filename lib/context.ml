@@ -375,7 +375,7 @@ let finished ctx filename =
         late)
   in
   File_view.release (ctx.file_view_cache filename);
-  ignore late
+  List.iter File_view.release late
 
 let release_all ctx = List.iter File_view.release (ctx.file_views ())
 

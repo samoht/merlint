@@ -238,13 +238,15 @@ let log_fs_stats () =
         m "FS stats: readdirs=%d is_directory=%d file_exists=%d file_opens=%d"
           s.readdirs s.is_directory_checks s.file_exists_checks s.file_opens)
 
-let log_backend_stats ~index ~analyzed ~unclaimed backend =
+let log_backend_stats ~index ~analyzed ~unclaimed ~project_ctx backend =
   let s = Merlin.stats backend in
   Log.info (fun m ->
       m
         "Merlin stats: cmt_hits=%d cmt_misses=%d cmt_reads=%d typechecks=%d \
-         source_parses=%d"
-        s.cmt_hits s.cmt_misses s.cmt_reads s.typechecks s.source_parses);
+         source_parses=%d cmt_kept=%d trees_held=%d"
+        s.cmt_hits s.cmt_misses s.cmt_reads s.typechecks s.source_parses
+        s.cmt_kept
+        (Context.trees_held project_ctx));
   (* Typechecking a file costs about ten times an artefact read, so a run that
      did many of them was working from a tree nobody had built. Worth saying,
      but not a warning: the files were examined. *)
@@ -598,7 +600,10 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
           ~load_content:(fun () -> Context.file_content project_ctx filename)
       in
       let all_results, applied, failed =
-        run_file_scoped_rules ?profiling ~file_rules ~pass_rules file_ctx
+        Fun.protect
+          ~finally:(fun () -> Context.finished project_ctx filename)
+          (fun () ->
+            run_file_scoped_rules ?profiling ~file_rules ~pass_rules file_ctx)
       in
       let found =
         List.filter
@@ -762,7 +767,11 @@ let run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
       analyze_files ?pool ~project_ctx ~project_root ~file_rules ~pass_rules
         ?profiling analyze_set
       |> Eio.Promise.resolve file_resolver);
-  (Eio.Promise.await project_promise, Eio.Promise.await file_promise)
+  let results =
+    (Eio.Promise.await project_promise, Eio.Promise.await file_promise)
+  in
+  Context.release_all project_ctx;
+  results
 
 let build_result ?(bail = false) ?(unresolved_files = [])
     ?(uncompilable_files = []) ?(recovered_files = []) ?(unclaimed_files = [])
@@ -865,7 +874,7 @@ let analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
   let unresolved_files, uncompilable_files, recovered_files =
     log_backend_stats ~index:idx_value ~analyzed:analyze_set
       ~unclaimed:(List.map Fpath.v unclaimed_files)
-      backend
+      ~project_ctx backend
   in
   build_result ?bail ~unresolved_files ~uncompilable_files ~recovered_files
     ~unclaimed_files
@@ -891,11 +900,17 @@ let reads_any ?fs ~load_file ~index ~unread ~recovered project_root =
          | Ok (Some (_, Merlin.Unavailable)) | Ok None | Error _ -> false)
        recovered
 
+(* Each view holds its own typedtree until the file's rules are done, and the
+   backend keeps every unit's imports, so the backend need keep no artefact
+   whole: a tree a project rule asks for after its file's rules is read
+   again. *)
+let cmt_cache = 0
+
 let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build ?watch
     ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
-  let backend = Merlin.v ?fs ~root_dir:project_root () in
+  let backend = Merlin.v ?fs ~cmt_cache ~root_dir:project_root () in
   let analyse ?pool ?service () =
     analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
       ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
