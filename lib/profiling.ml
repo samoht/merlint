@@ -164,7 +164,12 @@ let print_summary t =
       Console.Table.of_string_rows ~border:Console.Border.none summary_columns
         rows
     in
-    Console.Table.pp Format.std_formatter table
+    Console.Table.pp Format.std_formatter table;
+    (* Loads and parses that enter compiler-libs serialise on one lock, so
+       their summed time is partly domains waiting for each other. *)
+    let lock = Merlin.Cl_lock.stats () in
+    Fmt.pr "Compiler-libs lock: %d entries, %s ms waiting, %s ms held@."
+      lock.entries (ms lock.wait) (ms lock.hold)
 
 let aggregate_file_timings timings =
   let file_timings =
