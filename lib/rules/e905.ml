@@ -1,4 +1,4 @@
-type payload = { file : string; symbol : string }
+type payload = { file : Fpath.t; symbol : string }
 
 let wire_symbols = [ "struct_"; "module_"; "c_stubs"; "ml_stubs" ]
 
@@ -33,11 +33,8 @@ let exposed_symbol_issues ctx pkg_name mli_path =
       List.filter_map
         (fun sym ->
           if List.mem sym names then
-            let file =
-              Filename.concat pkg_name
-                (Filename.basename (Context.string_of_path mli_path))
-            in
-            Some (Issue.v ~loc:(Location.in_file file) { file; symbol = sym })
+            let file = Fpath.(v pkg_name / Path.basename mli_path) in
+            Some (Issue.v ~loc:(Loc.in_file file) { file; symbol = sym })
           else None)
         wire_symbols
   with File_view.Analysis_error _ -> []
@@ -69,7 +66,8 @@ let check (ctx : Context.project) =
   |> List.concat_map (check_package ctx)
 
 let pp ppf { file; symbol } =
-  Fmt.pf ppf "%s exposes Wire EverParse symbol `%s` in public API" file symbol
+  Fmt.pf ppf "%a exposes Wire EverParse symbol `%s` in public API" Fpath.pp file
+    symbol
 
 let rule =
   Rule.v ~code:"E905" ~title:"Wire struct_/module_ in public API"

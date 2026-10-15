@@ -22,7 +22,7 @@ let check_package pkg =
             let name = Project_index.Package.name pkg in
             let loc =
               match Project_index.Package.source_dir pkg with
-              | None -> Location.in_file (Filename.concat name "dune-project")
+              | None -> Loc.in_file Fpath.(v name / "dune-project")
               | Some dir ->
                   Loc.in_file
                     (Loc.current_dir_relative Fpath.(dir / "dune-project"))

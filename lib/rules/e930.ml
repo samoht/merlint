@@ -4,7 +4,7 @@ type finding =
   | Depends of { dep : string }
   | Libraries of { dune_file : string; lib : string }
 
-type payload = { package : string; opam : string; findings : finding list }
+type payload = { package : string; opam : Fpath.t; findings : finding list }
 
 let lwt_miou_mirage = [ "lwt"; "miou"; "mirage"; "mirage-clock"; "mirage-time" ]
 
@@ -38,8 +38,8 @@ module L = Project_index.Library
 
 let opam_path pkg =
   match P.opam_path pkg with
-  | Some path -> Fpath.to_string (Loc.current_dir_relative path)
-  | None -> P.name pkg ^ ".opam"
+  | Some path -> Loc.current_dir_relative path
+  | None -> Fpath.v (P.name pkg ^ ".opam")
 
 let dune_file lib =
   match L.dune_file lib with
@@ -81,7 +81,7 @@ let check_package pkg =
     | [] -> []
     | findings ->
         let opam = opam_path pkg in
-        let loc = Location.in_file opam in
+        let loc = Loc.in_file opam in
         [ Issue.v ~loc { package = name; opam; findings } ]
 
 let check (ctx : Context.project) =
@@ -94,9 +94,9 @@ let pp_finding ppf = function
 
 let pp ppf { package; opam; findings } =
   let subject =
-    if Filename.basename opam = opam then Filename.concat package opam else opam
+    match Fpath.segs opam with [ _ ] -> Fpath.(v package // opam) | _ -> opam
   in
-  Fmt.pf ppf "%s: I/O-free policy violated by %a" subject
+  Fmt.pf ppf "%a: I/O-free policy violated by %a" Fpath.pp subject
     Fmt.(list ~sep:(any "; ") pp_finding)
     findings
 

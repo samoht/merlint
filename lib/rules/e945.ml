@@ -46,15 +46,15 @@ let references_sibling_codec view =
    [codec.ml] -- the data-codec / protocol shape that fixes the codec -> AST
    order. *)
 let check (ctx : Context.file) =
-  let filename = Context.filename ctx in
-  let base = Filename.basename filename in
+  let file = Context.file_path ctx in
+  let base = Path.basename file in
   let is_ast = base = "value.ml" || base = "message.ml" in
   let has_codec_sibling () =
-    Sys.file_exists (Filename.concat (Filename.dirname filename) "codec.ml")
+    Fs.file_exists (Path.fpath Path.(parent file / "codec.ml"))
   in
   if (not is_ast) || not (has_codec_sibling ()) then []
   else if references_sibling_codec (Context.view ctx) then
-    [ Issue.v ~loc:(Location.in_file filename) () ]
+    [ Issue.v ~loc:(Location.in_file (Path.to_string file)) () ]
   else []
 
 let pp ppf () =

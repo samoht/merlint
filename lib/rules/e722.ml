@@ -1,4 +1,4 @@
-type payload = { stanza_name : string; directory : string }
+type payload = { stanza_name : string; directory : Fpath.t }
 
 (** Find test stanzas that contain files in fuzz/ directories. These should use
     (executable ...) stanzas instead. *)
@@ -12,12 +12,8 @@ let check (ctx : Context.project) =
       match fuzz_files with
       | [] -> None
       | file :: _ ->
-          let dir = Fpath.parent file |> Fpath.to_string in
-          let loc =
-            Location.v
-              ~file:(Filename.concat dir "dune")
-              ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
-          in
+          let dir = Fpath.parent file in
+          let loc = Loc.in_file Fpath.(dir / "dune") in
           Some (Issue.v ~loc { stanza_name = t.name; directory = dir }))
     (Context.test_stanzas ctx)
 
