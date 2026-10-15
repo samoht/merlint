@@ -1,7 +1,7 @@
 module Issue_location = Location
 module String_set = Set.Make (String)
 
-type payload = { module_name : string; expected_test_file : string }
+type payload = { module_name : string; expected_test_file : Fpath.t }
 
 let log_src = Logs.Src.create "merlint.rules.e605" ~doc:"E605 rule diagnostics"
 
@@ -21,30 +21,28 @@ module Log = (val Logs.src_log log_src : Logs.LOG)
     - [proj/foo/sub/bar.ml] -> [proj/test/foo/sub/test_bar.ml]
     - [proj/lib/pick.unix.ml] compiling as [pick] -> [proj/test/test_pick.ml] *)
 let expected_test_path ~module_name source_file =
-  let basename = "test_" ^ module_name ^ Filename.extension source_file in
-  let parts = String.split_on_char '/' source_file in
-  let rec find_lib_dir prefix = function
-    | [] -> None
-    | dir :: rest when dir = "lib" || dir = "src" ->
-        Some (String.concat "/" (List.rev prefix), dir, rest)
-    | part :: rest -> find_lib_dir (part :: prefix) rest
+  let test_file = "test_" ^ module_name ^ Fpath.get_ext source_file in
+  let dir = Fpath.(rem_empty_seg (parent source_file)) in
+  let root, segs =
+    match Fpath.segs dir with
+    | "" :: segs -> (Fpath.v Fpath.dir_sep, segs)
+    | segs -> (Fpath.v ".", segs)
   in
-  match find_lib_dir [] parts with
-  | Some (project_prefix, _lib_or_src, rest) ->
-      let dirname = Filename.dirname (String.concat "/" rest) in
-      let test_after =
-        if dirname = "." then basename else Filename.concat dirname basename
-      in
-      Fmt.str "%s/test/%s" project_prefix test_after
-  | None ->
-      let dir = Filename.dirname source_file in
-      Filename.concat (Filename.concat dir "test") basename
+  let add_segs = List.fold_left Fpath.add_seg in
+  let rec split prefix = function
+    | [] -> None
+    | ("lib" | "src") :: rest -> Some (List.rev prefix, rest)
+    | seg :: rest -> split (seg :: prefix) rest
+  in
+  let test_dir =
+    match split [] segs with
+    | Some (prefix, rest) -> add_segs Fpath.(add_segs root prefix / "test") rest
+    | None -> Fpath.(dir / "test")
+  in
+  Fpath.(normalize (test_dir / test_file))
 
 let missing_test_issue module_name source_file =
-  let loc =
-    Issue_location.v ~file:source_file ~start_line:1 ~start_col:0 ~end_line:1
-      ~end_col:0
-  in
+  let loc = Loc.in_file source_file in
   Issue.v ~loc
     {
       module_name;
@@ -112,7 +110,7 @@ let check (ctx : Context.project) =
          stem unless a stanza compiles it as something else: every branch of one
          [(select ...)] is a body of the target, so the gap is the target's. *)
       let m = Project_index.module_name_of_file idx file in
-      if exempt_module file path m then None else Some (m, path)
+      if exempt_module file path m then None else Some (m, file)
   in
   Project_index.public_library_source_files idx
   |> List.filter_map untested_module
@@ -121,8 +119,8 @@ let check (ctx : Context.project) =
 let pp ppf { module_name; expected_test_file } =
   Fmt.pf ppf
     "Module '%s' has no tests yet — write thoughtful, adversarial tests \
-     against it. Expected file: %s"
-    module_name expected_test_file
+     against it. Expected file: %a"
+    module_name Fpath.pp expected_test_file
 
 let rule =
   Rule.v ~code:"E605" ~title:"Untested module — write tests for it"

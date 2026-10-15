@@ -34,15 +34,14 @@ let expected_lib_path test_file =
   (* Find "test/" in the path and extract what comes after *)
   match test_prefix path with
   | Some idx ->
-      let after_test = String.sub path idx (String.length path - idx) in
+      let after_test =
+        Fpath.v (String.sub path idx (String.length path - idx))
+      in
       (* Replace test_x.ml with x.ml *)
-      let basename = Filename.basename after_test in
-      let dirname = Filename.dirname after_test in
+      let basename = Fpath.basename after_test in
       if String.starts_with ~prefix:"test_" basename then
         let lib_basename = String.sub basename 5 (String.length basename - 5) in
-        Some
-          (if dirname = "." then lib_basename
-           else Filename.concat dirname lib_basename)
+        Some Fpath.(to_string (normalize (parent after_test / lib_basename)))
       else None
   | None ->
       (* Fallback: just use basename *)
