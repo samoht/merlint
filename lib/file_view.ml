@@ -485,6 +485,15 @@ type file_item = {
   mutable_field : bool;  (** [true] for a [mutable] record field. *)
 }
 
+(* The typed tree, held from its first use until {!release}; a use after that
+   loads it again. What a rule derives from it is kept apart, so a released
+   view answers every question already asked of it without the tree. A load
+   the artefact refused raises the same again rather than load twice. *)
+type tree = {
+  load : unit -> (Merlin.typedtree * Merlin.docs) option;
+  mutable held : ((Merlin.typedtree * Merlin.docs) option, exn) result option;
+}
+
 type t = {
   filename : string;
   lock : Eio.Mutex.t;
@@ -493,7 +502,7 @@ type t = {
           outline. Both are in the parsetree, so reading them needs neither an
           artefact nor a typechecker, and the rules that read one answer for the
           file on disk. The tree itself is dropped once these are out of it. *)
-  typedtree : Merlin.typedtree option Lazy.t;
+  tree : tree;
   docs : Merlin.docs Lazy.t;
       (** Whether the typedtree carries the source's doc comments. A tree
           typechecked from source carries none, and reading their absence as an
@@ -514,53 +523,65 @@ type t = {
       *)
 }
 
-let force t lazy_value =
+let with_lock t f =
   Eio.Mutex.lock t.lock;
-  Fun.protect
-    ~finally:(fun () -> Eio.Mutex.unlock t.lock)
-    (fun () -> Lazy.force lazy_value)
+  Fun.protect ~finally:(fun () -> Eio.Mutex.unlock t.lock) f
 
-let lazy_loaded ~filename typedtree =
-  lazy
-    (match typedtree () with
-    | Ok (Some _ as loaded) -> loaded
-    | Ok None -> None
-    | Error msg ->
-        Log.warn (fun m ->
-            m
-              "Failed to load typedtree for %s: %s; typedtree-backed rules are \
-               skipped for this file. Run dune build @check before merlint so \
-               the .cmt/.cmti artefact exists and is up to date."
-              filename msg);
-        fail "%s" msg
-    (* Loading a typedtree runs the OCaml frontend, which reports a good deal
-       through exceptions -- [Persistent_env] raises [Not_found] for a [.cmi] it
-       expected to find, and does it from inside a lazy, so it surfaces here
-       rather than at the call that started the load. One file the frontend
-       cannot read is a file this run did not examine, which is a thing merlint
-       reports; it is not a reason to abandon the other ten thousand. *)
-    | exception (Eio.Cancel.Cancelled _ as exn) -> raise exn
-    | exception exn ->
-        Log.warn (fun m ->
-            m
-              "Failed to load typedtree for %s: %s; typedtree-backed rules are \
-               skipped for this file."
-              filename (Printexc.to_string exn));
-        None)
+let force t lazy_value = with_lock t (fun () -> Lazy.force lazy_value)
 
-let lazy_typedtree loaded = lazy (Option.map fst (Lazy.force loaded))
+let load_tree ~filename typedtree () =
+  match typedtree () with
+  | Ok (Some _ as loaded) -> loaded
+  | Ok None -> None
+  | Error msg ->
+      Log.warn (fun m ->
+          m
+            "Failed to load typedtree for %s: %s; typedtree-backed rules are \
+             skipped for this file. Run dune build @check before merlint so \
+             the .cmt/.cmti artefact exists and is up to date."
+            filename msg);
+      fail "%s" msg
+  (* Loading a typedtree runs the OCaml frontend, which reports a good deal
+     through exceptions -- [Persistent_env] raises [Not_found] for a [.cmi] it
+     expected to find, and does it from inside a lazy, so it surfaces here
+     rather than at the call that started the load. One file the frontend
+     cannot read is a file this run did not examine, which is a thing merlint
+     reports; it is not a reason to abandon the other ten thousand. *)
+  | exception (Eio.Cancel.Cancelled _ as exn) -> raise exn
+  | exception exn ->
+      Log.warn (fun m ->
+          m
+            "Failed to load typedtree for %s: %s; typedtree-backed rules are \
+             skipped for this file."
+            filename (Printexc.to_string exn));
+      None
+
+let loaded tree =
+  match tree.held with
+  | Some (Ok loaded) -> loaded
+  | Some (Error exn) -> raise exn
+  | None -> (
+      match tree.load () with
+      | loaded ->
+          tree.held <- Some (Ok loaded);
+          loaded
+      | exception (Analysis_error _ as exn) ->
+          tree.held <- Some (Error exn);
+          raise exn)
+
+let tree_of tree = Option.map fst (loaded tree)
 
 (* An absent tree has no doc comments to speak of either; saying [Unavailable]
    keeps a doc rule from reporting on a file nothing was read for. *)
-let lazy_docs loaded =
+let lazy_docs tree =
   lazy
-    (match Lazy.force loaded with
+    (match loaded tree with
     | Some (_, docs) -> docs
     | None -> Merlin.Unavailable)
 
-let lazy_walk ~filename ~typedtree =
+let lazy_walk ~filename tree =
   lazy
-    (match Lazy.force typedtree with
+    (match tree_of tree with
     | Some tree -> Some (collect_walk ~filename tree)
     | None -> None)
 
@@ -897,9 +918,9 @@ and typed_signature_item (item : Typedtree.signature_item) =
   | Tsig_modtypesubst _ ->
       []
 
-let lazy_typed_items typedtree =
+let lazy_typed_items tree =
   lazy
-    (match Lazy.force typedtree with
+    (match tree_of tree with
     | Some (`Implementation structure) -> typed_structure_items structure
     | Some (`Interface signature) -> typed_signature_items signature
     | None -> [])
@@ -937,9 +958,9 @@ let rec source_item (item : Outline.item) =
     mutable_field = item.mutable_field;
   }
 
-let lazy_values typedtree =
+let lazy_values tree =
   lazy
-    (match Lazy.force typedtree with
+    (match tree_of tree with
     | Some (`Implementation structure) ->
         Function_metrics.of_structure structure
     | Some (`Interface _) | None -> [])
@@ -989,13 +1010,12 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
       | Some prof -> Profiling.parse prof ~file:filename parse
       | None -> parse ())
   in
-  let loaded = lazy_loaded ~filename typedtree in
-  let docs = lazy_docs loaded in
-  let typedtree = lazy_typedtree loaded in
-  let values = lazy_values typedtree in
-  let walk = lazy_walk ~filename ~typedtree in
+  let tree = { load = load_tree ~filename typedtree; held = None } in
+  let docs = lazy_docs tree in
+  let values = lazy_values tree in
+  let walk = lazy_walk ~filename tree in
   let reference_outline = lazy_reference_outline walk in
-  let typed_items = lazy_typed_items typedtree in
+  let typed_items = lazy_typed_items tree in
   let resolved = lazy_resolved walk in
   let module_names = lazy_module_names reference_outline in
   let applications = lazy_applications walk in
@@ -1005,7 +1025,7 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
     filename;
     lock = Eio.Mutex.create ();
     parsed;
-    typedtree;
+    tree;
     docs;
     values;
     reference_outline;
@@ -1019,9 +1039,22 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
 
 let filename t = t.filename
 let pp ppf t = Fmt.string ppf t.filename
-let typedtree t = force t t.typedtree
+let typedtree t = with_lock t (fun () -> tree_of t.tree)
 let values t = force t t.values
-let is_resolved t = Option.is_some (force t t.typedtree)
+let is_resolved t = Option.is_some (typedtree t)
+
+let release t =
+  with_lock t (fun () ->
+      match t.tree.held with
+      | Some (Ok (Some _)) -> t.tree.held <- None
+      | Some (Ok None | Error _) | None -> ())
+
+let holds_tree t =
+  with_lock t (fun () ->
+      match t.tree.held with
+      | Some (Ok (Some _)) -> true
+      | Some (Ok None | Error _) | None -> false)
+
 let docs_recorded t = force t t.docs = Merlin.Recorded
 
 (* {2 Name} *)

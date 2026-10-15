@@ -407,7 +407,15 @@ val outline_values : t -> Reference.t list
 
 val typedtree : t -> Merlin.typedtree option
 (** [typedtree t] is the typedtree for the file, when a fresh [.cmt] made it
-    available. *)
+    available. [t] holds it until {!release}. *)
+
+val release : t -> unit
+(** [release t] lets go of [t]'s typedtree. What [t] already derived from it
+    stays; a later question that needs the tree itself loads it again. *)
+
+val holds_tree : t -> bool
+(** [holds_tree t] is [true] while [t] holds a typedtree: from its first use to
+    {!release}. *)
 
 val values : t -> Function_metrics.value list
 (** [values t] is the file's top-level value bindings with typedtree-derived

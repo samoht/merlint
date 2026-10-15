@@ -109,6 +109,47 @@ let test_file_view_race_reads_once () =
   let _ = Eio.Fiber.pair read read in
   Alcotest.(check int) "typed tree reads" 1 !reads
 
+(* A view holds its typed tree only while its file's rules run: the file's end
+   lets it go, and so does the next file's end for a tree a rule asked of a
+   file already done. *)
+let test_finished_files_hold_no_tree () =
+  Eio_main.run @@ fun _env ->
+  let project_root = Merlint.Context.path (Sys.getcwd ()) in
+  let a = Merlint.Context.path_under ~root:project_root "a.ml" in
+  let b = Merlint.Context.path_under ~root:project_root "b.ml" in
+  let tree =
+    `Implementation
+      {
+        Ocaml_typing.Typedtree.str_items = [];
+        str_type = [];
+        str_final_env = Ocaml_typing.Env.empty;
+      }
+  in
+  let file_view filename =
+    Merlint.File_view.v
+      ~filename:(Merlint.Context.string_of_path filename)
+      ~content:(lazy "")
+      ~typedtree:(fun () -> Ok (Some (tree, Merlin.Recorded)))
+      ()
+  in
+  let ctx =
+    Merlint.Context.project ~config:Merlint.Config.default ~project_root
+      ~analyze_set:[ a; b ]
+      ~index:(lazy (failwith "no index"))
+      ~file_view ()
+  in
+  let read file =
+    ignore (Merlint.File_view.typedtree (Merlint.Context.file_view ctx file))
+  in
+  read a;
+  read b;
+  Alcotest.(check int) "both under way" 2 (Merlint.Context.trees_held ctx);
+  Merlint.Context.finished ctx a;
+  Alcotest.(check int) "a done" 1 (Merlint.Context.trees_held ctx);
+  read a;
+  Merlint.Context.finished ctx b;
+  Alcotest.(check int) "b done, a read late" 0 (Merlint.Context.trees_held ctx)
+
 let tests =
   [
     ("create_project", `Quick, test_create_project);
@@ -116,6 +157,7 @@ let tests =
     ("analysis_error", `Quick, test_analysis_error);
     ("file_view_cache_canonicalizes_keys", `Quick, test_cache_canonicalizes_keys);
     ("file_view_race_reads_once", `Quick, test_file_view_race_reads_once);
+    ("finished_files_hold_no_tree", `Quick, test_finished_files_hold_no_tree);
   ]
 
 let suite = ("context", tests)

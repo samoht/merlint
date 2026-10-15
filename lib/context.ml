@@ -60,11 +60,21 @@ type project = {
           when the caller narrowed nothing, and is forced only by a rule that
           reads it. *)
   file_view_cache : path -> File_view.t;
+  file_views : unit -> File_view.t list;
+  released : released;
   file_content_cache : path -> string;
   imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
   unevaluated : unevaluated;
   index_is_partial : bool;
   on_read : (rule:string -> path -> unit) option;
+}
+
+(* The files whose own rules are done, and the views of those files a rule has
+   asked for since, to let go of at the next file's end. Guarded by [lock]. *)
+and released = {
+  lock : Mutex.t;
+  finished : (string, unit) Hashtbl.t;
+  mutable late : File_view.t list;
 }
 
 let file ~analyze_set ~selected_file ~project_index ~filename ~config
@@ -142,9 +152,16 @@ let memoize_file_view make =
             Hashtbl.replace cache key v;
             v)
   in
-  fun filename ->
-    let key = string_of_path filename in
-    match find key with Some view -> view | None -> store key (make filename)
+  let views () =
+    Eio.Mutex.use_ro lock (fun () ->
+        Hashtbl.fold (fun _ view acc -> view :: acc) cache [])
+  in
+  ( (fun filename ->
+      let key = string_of_path filename in
+      match find key with
+      | Some view -> view
+      | None -> store key (make filename)),
+    views )
 
 let resolve (ctx : project) filename =
   path_under ~root:ctx.project_root (Fpath.to_string filename)
@@ -241,7 +258,7 @@ let project ?file_view ?file_content ?imports ?(index_is_partial = false)
   let analyze_set_tbl = Hashtbl.create (List.length analyze_set) in
   List.iter (fun file -> Hashtbl.replace analyze_set_tbl file ()) analyze_set;
   let in_analyze_set file = Hashtbl.mem analyze_set_tbl file in
-  let file_view_cache =
+  let file_view_cache, file_views =
     let make =
       Option.value file_view ~default:(fun filename ->
           default_file_view (string_of_path filename))
@@ -269,6 +286,9 @@ let project ?file_view ?file_content ?imports ?(index_is_partial = false)
     index = index_memo;
     whole_project_index = whole_index_memo;
     file_view_cache;
+    file_views;
+    released =
+      { lock = Mutex.create (); finished = Hashtbl.create 128; late = [] };
     file_content_cache;
     imports_of =
       (match imports with
@@ -338,10 +358,32 @@ let noted ctx filename =
 
 let file_view ctx filename =
   noted ctx filename;
-  ctx.file_view_cache filename
+  let view = ctx.file_view_cache filename in
+  let r = ctx.released in
+  Mutex.protect r.lock (fun () ->
+      if Hashtbl.mem r.finished (string_of_path filename) then
+        r.late <- view :: r.late);
+  view
+
+let finished ctx filename =
+  let r = ctx.released in
+  let late =
+    Mutex.protect r.lock (fun () ->
+        Hashtbl.replace r.finished (string_of_path filename) ();
+        let late = r.late in
+        r.late <- [];
+        late)
+  in
+  File_view.release (ctx.file_view_cache filename);
+  ignore late
+
+let release_all ctx = List.iter File_view.release (ctx.file_views ())
 
 let file_content ctx filename =
   noted ctx filename;
   ctx.file_content_cache filename
 
 let imports ctx filename = ctx.imports_of filename
+
+let trees_held ctx =
+  List.length (List.filter File_view.holds_tree (ctx.file_views ()))

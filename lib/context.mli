@@ -53,6 +53,10 @@ type file = {
           {!view}. *)
 }
 
+type released
+(** The type for the files whose own rules are done, and the views of them asked
+    for since. *)
+
 type project = {
   config : Config.t;  (** The merlint configuration. *)
   project_root : path;  (** The project root directory. *)
@@ -77,6 +81,9 @@ type project = {
   file_view_cache : path -> File_view.t;
       (** Project-wide memoized file views, shared by project-scoped and
           file-scoped rules. *)
+  file_views : unit -> File_view.t list;
+      (** Every view {!field-file_view_cache} has made so far. *)
+  released : released;
   file_content_cache : path -> string;
       (** Project-wide memoized raw file bytes for text-format rules. *)
   imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
@@ -267,3 +274,16 @@ val imports : project -> path -> (string list, Merlin.Cmt.Unusable.t) result
 (** [imports project filename] is the object names [filename]'s compilation unit
     imported, as {!Merlin.Cmt.imports} answers them, read through the reader the
     project was built with. *)
+
+val finished : project -> path -> unit
+(** [finished project filename] says [filename]'s own rules are done: its view
+    lets go of its typedtree, and so does every view of a finished file a rule
+    asked for since the last call. *)
+
+val release_all : project -> unit
+(** [release_all project] lets every view of [project] go of its typedtree. *)
+
+val trees_held : project -> int
+(** [trees_held project] is how many of [project]'s file views hold a typedtree
+    now: those whose file's rules are under way, and those a rule asked of
+    another file since that file's own rules were done. *)
