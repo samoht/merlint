@@ -440,9 +440,9 @@ let finding_is_vendored index r =
   | None -> false
   | Some loc -> file_is_vendored index (Path.fpath (Path.v loc.Location.file))
 
-let run_one_project_job ?profiling ~config_for ~keep job =
+let run_one_project_job ?profiling ~project_ctx ~config_for ~keep job =
   let code = Rule.Run.project_job_code job in
-  match run_project_job ?profiling job with
+  match Context.job project_ctx (fun () -> run_project_job ?profiling job) with
   | Error failure -> { no_outcome with failed = [ failure ] }
   | Ok issues ->
       let issues = List.filter keep issues in
@@ -519,7 +519,7 @@ let run_project_rules ?pool ?profiling ~include_vendored enabled_rules
   let jobs =
     List.concat_map (fun rule -> Rule.Run.project_jobs rule project_ctx) rules
   in
-  let run = run_one_project_job ?profiling ~config_for ~keep in
+  let run = run_one_project_job ?profiling ~project_ctx ~config_for ~keep in
   Probe_events.project_rules ~rules:(List.length rules) ~jobs:(List.length jobs)
   @@ fun () ->
   let results =
@@ -580,6 +580,7 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
         (fun rule ->
           Context.note_read project_ctx ~rule:(Rule.code rule) filename)
         (file_rules @ pass_rules);
+      Context.job project_ctx ~file:filename @@ fun () ->
       let view = Context.file_view project_ctx filename in
       let file_ctx =
         Context.file_with_view ~filename ~config
@@ -591,10 +592,7 @@ let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
           ~load_content:(fun () -> Context.file_content project_ctx filename)
       in
       let all_results, applied, failed =
-        Fun.protect
-          ~finally:(fun () -> Context.finished project_ctx filename)
-          (fun () ->
-            run_file_scoped_rules ?profiling ~file_rules ~pass_rules file_ctx)
+        run_file_scoped_rules ?profiling ~file_rules ~pass_rules file_ctx
       in
       let found =
         List.filter

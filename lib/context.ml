@@ -69,11 +69,13 @@ type project = {
   on_read : (rule:string -> path -> unit) option;
 }
 
-(* The files whose own rules are done, and the views of those files a rule has
-   asked for since, to let go of at the next file's end. Guarded by [lock]. *)
+(* The files whose own rules are done, those whose own job is under way, and
+   the views of finished files asked for outside any job since, to let go of at
+   the next file's end. Guarded by [lock]. *)
 and released = {
   lock : Mutex.t;
   finished : (string, unit) Hashtbl.t;
+  running : (string, unit) Hashtbl.t;
   mutable late : File_view.t list;
 }
 
@@ -288,7 +290,12 @@ let project ?file_view ?file_content ?imports ?(index_is_partial = false)
     file_view_cache;
     file_views;
     released =
-      { lock = Mutex.create (); finished = Hashtbl.create 128; late = [] };
+      {
+        lock = Mutex.create ();
+        finished = Hashtbl.create 128;
+        running = Hashtbl.create 32;
+        late = [];
+      };
     file_content_cache;
     imports_of =
       (match imports with
@@ -356,13 +363,20 @@ let noted ctx filename =
       | Some rule -> f ~rule filename
       | None -> ())
 
+(* The views the current fibre's job asked for, bound by {!job}. *)
+let borrowed_key : (string * File_view.t) list ref Eio.Fiber.key =
+  Eio.Fiber.create_key ()
+
 let file_view ctx filename =
   noted ctx filename;
   let view = ctx.file_view_cache filename in
-  let r = ctx.released in
-  Mutex.protect r.lock (fun () ->
-      if Hashtbl.mem r.finished (string_of_path filename) then
-        r.late <- view :: r.late);
+  let key = string_of_path filename in
+  (match Eio.Fiber.get borrowed_key with
+  | Some borrowed -> borrowed := (key, view) :: !borrowed
+  | None ->
+      let r = ctx.released in
+      Mutex.protect r.lock (fun () ->
+          if Hashtbl.mem r.finished key then r.late <- view :: r.late));
   view
 
 let finished ctx filename =
@@ -377,8 +391,30 @@ let finished ctx filename =
   File_view.release (ctx.file_view_cache filename);
   List.iter File_view.release late
 
+(* A view stays loaded while its own file's job runs; any other job that read
+   it lets go of it at its end, so a project rule reading every unit holds one
+   tree per job under way rather than one per unit read. *)
 let job ctx ?file f =
-  Fun.protect ~finally:(fun () -> Option.iter (finished ctx) file) f
+  let r = ctx.released in
+  let own = Option.map string_of_path file in
+  Option.iter
+    (fun key ->
+      Mutex.protect r.lock (fun () -> Hashtbl.replace r.running key ()))
+    own;
+  let borrowed = ref [] in
+  let release () =
+    let others =
+      Mutex.protect r.lock (fun () ->
+          Option.iter (Hashtbl.remove r.running) own;
+          List.filter
+            (fun (key, _) -> not (Hashtbl.mem r.running key))
+            !borrowed)
+    in
+    List.iter (fun (_, view) -> File_view.release view) others;
+    Option.iter (finished ctx) file
+  in
+  Fun.protect ~finally:release (fun () ->
+      Eio.Fiber.with_binding borrowed_key borrowed f)
 
 let release_all ctx = List.iter File_view.release (ctx.file_views ())
 
