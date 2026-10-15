@@ -40,27 +40,27 @@ let stats () : stats =
 
 let readdir dir =
   stats_record.readdirs <- stats_record.readdirs + 1;
-  Sys.readdir dir
+  Sys.readdir (Fpath.to_string dir)
 
 let readdir_or_empty dir =
   try readdir dir |> Array.to_list with Sys_error _ -> []
 
 let is_directory path =
   stats_record.is_directory_checks <- stats_record.is_directory_checks + 1;
-  try Sys.is_directory path with Sys_error _ -> false
+  try Sys.is_directory (Fpath.to_string path) with Sys_error _ -> false
 
 let file_exists path =
   stats_record.file_exists_checks <- stats_record.file_exists_checks + 1;
-  Sys.file_exists path
+  Sys.file_exists (Fpath.to_string path)
 
 let with_open_in_bin path f =
   stats_record.file_opens <- stats_record.file_opens + 1;
-  let ic = open_in_bin path in
+  let ic = open_in_bin (Fpath.to_string path) in
   Fun.protect ~finally:(fun () -> close_in ic) (fun () -> f ic)
 
 let with_open_in path f =
   stats_record.file_opens <- stats_record.file_opens + 1;
-  let ic = open_in path in
+  let ic = open_in (Fpath.to_string path) in
   Fun.protect ~finally:(fun () -> close_in ic) (fun () -> f ic)
 
 let read_file path =

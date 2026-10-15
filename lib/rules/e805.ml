@@ -4,20 +4,14 @@ let check (ctx : Context.project) =
   let dirs = Interop.oracle_dirs_for ctx in
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
-      let scripts = Path.(d.path / "scripts") |> Context.string_of_path in
+      let scripts = Path.fpath Path.(d.path / "scripts") in
       let has_python =
-        try
-          Fs.readdir scripts |> Array.to_list
-          |> List.exists (fun f -> Filename.check_suffix f ".py")
-        with Sys_error _ -> false
+        Fs.readdir_or_empty scripts
+        |> List.exists (fun f -> Filename.check_suffix f ".py")
       in
-      let has_requirements =
-        Fs.file_exists (Filename.concat scripts "requirements.txt")
-      in
-      if has_python && not has_requirements then
-        let loc =
-          Location.in_file (Filename.concat scripts "requirements.txt")
-        in
+      let requirements = Fpath.(scripts / "requirements.txt") in
+      if has_python && not (Fs.file_exists requirements) then
+        let loc = Loc.in_file requirements in
         Some (Issue.v ~loc { dir = Interop.display d })
       else None)
     dirs

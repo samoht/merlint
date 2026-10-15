@@ -1,7 +1,4 @@
-type payload = { package : string; file : string }
-
-let try_readdir d = try Fs.readdir d |> Array.to_list with Sys_error _ -> []
-let is_dir p = try Fs.is_directory p with Sys_error _ -> false
+type payload = { package : string; file : Fpath.t }
 
 let modules_explicitly_claimed ctx dune_path =
   try
@@ -30,33 +27,35 @@ let issue_for_module pkg claimed prefix name =
     let mod_name = String.lowercase_ascii (Filename.chop_suffix name ".ml") in
     if List.mem mod_name claimed then None
     else
-      let path = Filename.concat (Filename.concat pkg "lib") name in
-      let loc = Location.in_file path in
+      let path = Fpath.(v pkg / "lib" / name) in
+      let loc = Loc.in_file path in
       Some (Issue.v ~loc { package = pkg; file = path })
   else None
 
 let package_issues ctx root pkg =
-  let pkg_dir = Filename.concat root pkg in
-  let lib_dir = Filename.concat pkg_dir "lib" in
-  if pkg = "_build" || pkg = "_opam" || pkg = ".git" || not (is_dir lib_dir)
+  let lib_dir = Fpath.(root / pkg / "lib") in
+  if
+    pkg = "_build" || pkg = "_opam" || pkg = ".git"
+    || not (Fs.is_directory lib_dir)
   then []
   else
     let claimed =
       modules_explicitly_claimed ctx
-        (Context.resolve ctx (Fpath.v (Filename.concat lib_dir "dune")))
+        (Context.resolve ctx Fpath.(lib_dir / "dune"))
     in
     let prefix = package_prefix pkg in
-    try_readdir lib_dir |> List.filter_map (issue_for_module pkg claimed prefix)
+    Fs.readdir_or_empty lib_dir
+    |> List.filter_map (issue_for_module pkg claimed prefix)
 
 let check (ctx : Context.project) =
-  let root = Context.project_root_path ctx in
-  try_readdir root |> List.concat_map (package_issues ctx root)
+  let root = Context.fpath_of_path (Context.project_root ctx) in
+  Fs.readdir_or_empty root |> List.concat_map (package_issues ctx root)
 
 let pp ppf { package = _; file } =
   Fmt.pf ppf
-    "%s uses package-prefixed module name; drop the prefix and let dune's \
+    "%a uses package-prefixed module name; drop the prefix and let dune's \
      wrapping expose it as a submodule, or move it into a sublib directory"
-    file
+    Fpath.pp file
 
 let rule =
   Rule.v ~code:"E522"

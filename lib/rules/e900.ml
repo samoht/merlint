@@ -22,10 +22,7 @@ let library_uses_wire ctx lib =
       && file_uses_wire ctx file)
 
 let c_dir pkg_dir = Fpath.add_seg pkg_dir "c"
-
-let has_c_dir pkg_dir =
-  try Fs.is_directory (Fpath.to_string (c_dir pkg_dir))
-  with Sys_error _ -> false
+let has_c_dir pkg_dir = Fs.is_directory (c_dir pkg_dir)
 
 (* A c/ directory is wired into the build when it carries the generator
    ([gen.ml]), the [dune] that compiles it, and the generated rules it includes
@@ -34,9 +31,7 @@ let wiring_files = [ "gen.ml"; "dune"; "dune.inc" ]
 
 let missing_wiring pkg_dir =
   let c = c_dir pkg_dir in
-  List.filter
-    (fun n -> not (Fs.file_exists (Fpath.to_string (Fpath.add_seg c n))))
-    wiring_files
+  List.filter (fun n -> not (Fs.file_exists (Fpath.add_seg c n))) wiring_files
 
 let is_wire_provider pkg = Project_index.Package.name pkg = "wire"
 
@@ -59,10 +54,10 @@ let check_package ctx pkg =
           else
             let file =
               match reason with
-              | Missing -> "dune-project"
-              | Unwired _ -> "c/dune"
+              | Missing -> Fpath.(v name / "dune-project")
+              | Unwired _ -> Fpath.(v name / "c" / "dune")
             in
-            let loc = Location.in_file (Filename.concat name file) in
+            let loc = Loc.in_file file in
             [ Issue.v ~loc { package = name; reason } ])
 
 let check (ctx : Context.project) =

@@ -1,36 +1,34 @@
-type payload = { package : string; path : string }
+type payload = { package : string; path : Fpath.t }
 
 let check (ctx : Context.project) =
-  let root = Context.project_root_path ctx in
-  let try_readdir d =
-    try Fs.readdir d |> Array.to_list with Sys_error _ -> []
-  in
+  let root = Context.fpath_of_path (Context.project_root ctx) in
   let issues = ref [] in
-  let packages = try_readdir root in
+  let packages = Fs.readdir_or_empty root in
   List.iter
     (fun pkg ->
-      let test_dir = Filename.concat (Filename.concat root pkg) "test" in
+      let test_dir = Fpath.(root / pkg / "test") in
       let is_cram name full =
         Filename.check_suffix name ".t"
         && ((not (Fs.is_directory full && Fs.file_exists full))
-           || Fs.file_exists (Filename.concat full "run.t"))
+           || Fs.file_exists Fpath.(full / "run.t"))
       in
       if pkg <> "_build" && pkg <> "_opam" && Fs.file_exists test_dir then
-        let entries = try_readdir test_dir in
+        let entries = Fs.readdir_or_empty test_dir in
         List.iter
           (fun name ->
-            let full = Filename.concat test_dir name in
+            let full = Fpath.(test_dir / name) in
             let ok = try is_cram name full with Sys_error _ -> false in
             if ok then
-              let path = Filename.concat "test" name in
-              let loc = Location.in_file (Filename.concat pkg path) in
+              let path = Fpath.(v "test" / name) in
+              let loc = Loc.in_file Fpath.(v pkg // path) in
               issues := Issue.v ~loc { package = pkg; path } :: !issues)
           entries)
     packages;
   !issues
 
 let pp ppf { package; path } =
-  Fmt.pf ppf "%s/%s should live under %s/test/cram/" package path package
+  Fmt.pf ppf "%s/%a should live under %s/test/cram/" package Fpath.pp path
+    package
 
 let rule =
   Rule.v ~code:"E521" ~title:"Cram test outside test/cram/"

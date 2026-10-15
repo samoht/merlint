@@ -2,7 +2,7 @@
 
 type oracle_dir = {
   path : Context.path;
-  display : string;
+  display : Fpath.t;
   package : string;
   tool : string;
   has_scripts : bool;
@@ -27,6 +27,6 @@ val oracle_dirs : Project_index.t -> oracle_dir list
 val oracle_dirs_for : Context.project -> oracle_dir list
 (** [oracle_dirs_for ctx] returns the in-scope package interop directories. *)
 
-val script_contains : dir:string -> file:string -> affix:string -> bool
+val script_contains : dir:Fpath.t -> file:string -> affix:string -> bool
 (** [script_contains ~dir ~file ~affix] is [true] when [dir/file] is a script
     file whose text contains [affix]. Missing files count as [false]. *)

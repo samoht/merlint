@@ -9,7 +9,7 @@ let min_major = 3
 let min_minor = 21
 
 let content ctx path =
-  try Some (Context.file_content ctx (Context.resolve ctx (Fpath.v path)))
+  try Some (Context.file_content ctx (Context.resolve ctx path))
   with Sys_error _ | File_view.Analysis_error _ -> None
 
 let version_too_old v =
@@ -21,7 +21,7 @@ let version_too_old v =
   | _ -> false
 
 let dune_issue ctx name dune_path =
-  let loc = Loc.in_file (Loc.current_dir_relative (Fpath.v dune_path)) in
+  let loc = Loc.in_file (Loc.current_dir_relative dune_path) in
   if not (Fs.file_exists dune_path) then
     [ Issue.v ~loc { package = name; kind = Missing_dune } ]
   else
@@ -44,8 +44,7 @@ let lang_issue ctx name dp_path =
           | Some version when version_too_old version ->
               [
                 Issue.v
-                  ~loc:
-                    (Loc.in_file (Loc.current_dir_relative (Fpath.v dp_path)))
+                  ~loc:(Loc.in_file (Loc.current_dir_relative dp_path))
                   { package = name; kind = Lang_too_old { version } };
               ]
           | _ -> []))
@@ -58,10 +57,8 @@ let check_package ctx pkg =
     | None -> []
     | Some dir ->
         let name = Project_index.Package.name pkg in
-        let pkg_dir = Fpath.to_string dir in
-        let dune_path = Filename.concat pkg_dir "dune" in
-        let dp_path = Filename.concat pkg_dir "dune-project" in
-        dune_issue ctx name dune_path @ lang_issue ctx name dp_path
+        dune_issue ctx name Fpath.(dir / "dune")
+        @ lang_issue ctx name Fpath.(dir / "dune-project")
 
 let check (ctx : Context.project) =
   Context.index ctx |> Project_index.source_package_list

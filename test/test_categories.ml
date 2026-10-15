@@ -12,12 +12,14 @@ let load_in_tmp ~contents =
     ~finally:(fun () ->
       Sys.remove path;
       Unix.rmdir dir)
-    (fun () -> Categories.load dir)
+    (fun () -> Categories.load (Fpath.v dir))
 
 let test_missing_file () =
   let dir = Filename.temp_file "categories_missing" "" in
   Sys.remove dir;
-  Alcotest.(check (list string)) "absent file is empty" [] (Categories.load dir)
+  Alcotest.(check (list string))
+    "absent file is empty" []
+    (Categories.load (Fpath.v dir))
 
 let test_top_level_headers () =
   let slugs = load_in_tmp ~contents:"[codec]\n[crypto]\n[network]\n" in

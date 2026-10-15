@@ -4,25 +4,20 @@ let check (ctx : Context.project) =
   let dirs = Interop.oracle_dirs_for ctx in
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
-      let scripts = Path.(d.path / "scripts") |> Context.string_of_path in
-      let has_rust =
-        try
-          let files = Fs.readdir scripts |> Array.to_list in
-          List.exists (fun f -> Filename.check_suffix f ".rs") files
-          ||
-          let src = Filename.concat scripts "src" in
-          Fs.file_exists src && Fs.is_directory src
-          &&
-            try
-              Fs.readdir src |> Array.to_list
-              |> List.exists (fun f -> Filename.check_suffix f ".rs")
-            with Sys_error _ -> false
-        with Sys_error _ -> false
+      let scripts = Path.fpath Path.(d.path / "scripts") in
+      let has_rs dir =
+        Fs.readdir_or_empty dir
+        |> List.exists (fun f -> Filename.check_suffix f ".rs")
       in
-      let cargo = Filename.concat scripts "Cargo.toml" in
-      let has_cargo = Fs.file_exists cargo in
-      if has_rust && not has_cargo then
-        Some (Issue.v ~loc:(Location.in_file cargo) { dir = Interop.display d })
+      let has_rust =
+        has_rs scripts
+        ||
+        let src = Fpath.(scripts / "src") in
+        Fs.is_directory src && has_rs src
+      in
+      let cargo = Fpath.(scripts / "Cargo.toml") in
+      if has_rust && not (Fs.file_exists cargo) then
+        Some (Issue.v ~loc:(Loc.in_file cargo) { dir = Interop.display d })
       else None)
     dirs
 

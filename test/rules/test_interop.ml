@@ -35,15 +35,15 @@ let test_script_contains () =
   write_file (Filename.concat root "notes.txt") "--break-system-packages\n";
   Alcotest.(check bool)
     "script hit" true
-    (Merlint.Interop.script_contains ~dir:root ~file:"setup.sh"
+    (Merlint.Interop.script_contains ~dir:(Fpath.v root) ~file:"setup.sh"
        ~affix:"--break-system-packages");
   Alcotest.(check bool)
     "non-script ignored" false
-    (Merlint.Interop.script_contains ~dir:root ~file:"notes.txt"
+    (Merlint.Interop.script_contains ~dir:(Fpath.v root) ~file:"notes.txt"
        ~affix:"--break-system-packages");
   Alcotest.(check bool)
     "missing ignored" false
-    (Merlint.Interop.script_contains ~dir:root ~file:"missing.sh"
+    (Merlint.Interop.script_contains ~dir:(Fpath.v root) ~file:"missing.sh"
        ~affix:"--break-system-packages")
 
 let test_oracle_dirs () =

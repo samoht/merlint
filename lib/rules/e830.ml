@@ -64,12 +64,10 @@ let check (ctx : Context.project) =
   let dirs = Interop.oracle_dirs_for ctx in
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
-      let scripts = Path.(d.path / "scripts") |> Context.string_of_path in
+      let scripts = Path.fpath Path.(d.path / "scripts") in
       if not (Fs.file_exists scripts) then None
       else
-        let files =
-          try Fs.readdir scripts |> Array.to_list with Sys_error _ -> []
-        in
+        let files = Fs.readdir_or_empty scripts in
         let generator_files =
           List.filter
             (fun f ->

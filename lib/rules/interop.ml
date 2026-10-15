@@ -2,7 +2,7 @@
 
 type oracle_dir = {
   path : Context.path;
-  display : string;
+  display : Fpath.t;
   package : string;
   tool : string;
   has_scripts : bool;
@@ -11,30 +11,27 @@ type oracle_dir = {
   has_dune : bool;
 }
 
-let display dir = dir.display
-let display_child dir name = Filename.concat dir.display name
+let display dir = Fpath.to_string dir.display
+let display_child dir name = Fpath.(dir.display // v name) |> Fpath.to_string
 
 let oracle_of_tool pkg interop tool =
-  let path = Filename.concat interop tool in
+  let path = Fpath.(interop / tool) in
   if not (Fs.is_directory path) then None
   else
-    let display_path =
-      Loc.current_dir_relative (Fpath.v path) |> Fpath.to_string
-    in
     Some
       {
-        path = Path.v path;
-        display = display_path;
+        path = Path.of_fpath path;
+        display = Loc.current_dir_relative path;
         package = pkg;
         tool;
-        has_scripts = Fs.file_exists (Filename.concat path "scripts");
-        has_traces = Fs.file_exists (Filename.concat path "traces");
-        has_test_ml = Fs.file_exists (Filename.concat path "test.ml");
-        has_dune = Fs.file_exists (Filename.concat path "dune");
+        has_scripts = Fs.file_exists Fpath.(path / "scripts");
+        has_traces = Fs.file_exists Fpath.(path / "traces");
+        has_test_ml = Fs.file_exists Fpath.(path / "test.ml");
+        has_dune = Fs.file_exists Fpath.(path / "dune");
       }
 
 let package_oracles pkg pkg_dir =
-  let interop = Filename.concat pkg_dir "test/interop" in
+  let interop = Fpath.(pkg_dir / "test" / "interop") in
   if not (Fs.is_directory interop) then []
   else
     Fs.readdir_or_empty interop |> List.filter_map (oracle_of_tool pkg interop)
@@ -47,7 +44,7 @@ let oracle_dirs_uncached index =
     Project_index.source_package_list index
     |> List.filter_map (fun pkg ->
         Option.map
-          (fun dir -> (Project_index.Package.name pkg, Fpath.to_string dir))
+          (fun dir -> (Project_index.Package.name pkg, dir))
           (Project_index.Package.source_dir pkg))
   in
   let package_oracles =
@@ -73,7 +70,7 @@ let oracle_dirs_for ctx = oracle_dirs (Context.index ctx)
 let script_contains ~dir ~file ~affix =
   if Filename.check_suffix file ".sh" || Filename.check_suffix file ".py" then
     try
-      let content = Fs.read_file (Filename.concat dir file) in
+      let content = Fs.read_file Fpath.(dir / file) in
       Astring.String.is_infix ~affix content
     with Sys_error _ -> false
   else false

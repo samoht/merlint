@@ -40,8 +40,7 @@ let entries ctx root names =
          (fun n -> String.starts_with ~prefix:(n ^ ".") file_name)
          names
   in
-  Fs.readdir_or_empty (Fpath.to_string dir)
-  |> List.filter selects
+  Fs.readdir_or_empty dir |> List.filter selects
   |> List.filter_map (fun file_name ->
       match read ctx (Context.resolve ctx Fpath.(dir / file_name)) with
       | None -> None
@@ -55,7 +54,7 @@ let entries ctx root names =
 
 let check (ctx : Context.project) =
   let root = Fpath.v (Context.project_root_path ctx) in
-  if not (Fs.is_directory (Fpath.to_string Fpath.(root / "dune.lock"))) then []
+  if not (Fs.is_directory Fpath.(root / "dune.lock")) then []
   else
     let dune_project = Context.resolve ctx Fpath.(root / "dune-project") in
     match pins ctx dune_project with

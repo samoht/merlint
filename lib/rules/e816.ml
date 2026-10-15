@@ -8,11 +8,11 @@ let takes_output_dir scripts =
   || Interop.script_contains ~dir:scripts ~file:"generate.sh" ~affix:"${1"
 
 let issue_for_oracle (d : Interop.oracle_dir) =
-  let scripts = Path.(d.path / "scripts") |> Context.string_of_path in
-  let gen = Filename.concat scripts "generate.sh" in
+  let scripts = Path.fpath Path.(d.path / "scripts") in
+  let gen = Fpath.(scripts / "generate.sh") in
   if (not (Fs.file_exists gen)) || takes_output_dir scripts then None
   else
-    let loc = Location.in_file gen in
+    let loc = Loc.in_file gen in
     Some (Issue.v ~loc { dir = Interop.display d })
 
 let check (ctx : Context.project) =

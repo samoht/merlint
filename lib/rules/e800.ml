@@ -6,8 +6,7 @@ let check (ctx : Context.project) =
     (fun (d : Interop.oracle_dir) ->
       if d.has_scripts then
         let generate_sh = Path.(d.path / "scripts" / "generate.sh") in
-        let generate_sh_s = Context.string_of_path generate_sh in
-        if not (Fs.file_exists generate_sh_s) then
+        if not (Fs.file_exists (Path.fpath generate_sh)) then
           let loc =
             Location.in_file (Interop.display_child d "scripts/generate.sh")
           in

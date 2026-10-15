@@ -21,7 +21,7 @@ let check (ctx : Context.project) =
       if Hashtbl.mem seen key then None
       else begin
         Hashtbl.add seen key ();
-        if Fs.file_exists key then None
+        if Fs.file_exists ocamlformat then None
         else
           let loc = Loc.in_file (Loc.current_dir_relative ocamlformat) in
           Some (Issue.v ~loc ())

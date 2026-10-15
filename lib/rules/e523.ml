@@ -15,14 +15,12 @@ let content ctx path =
     [(select target from (cond -> branch.ml) ...)]. Skip them here so they don't
     trip the uncovered check. *)
 let ml_modules_in_dir dir =
-  let entries = try Fs.readdir dir |> Array.to_list with Sys_error _ -> [] in
-  List.filter_map
-    (fun name ->
+  Fs.readdir_or_empty dir
+  |> List.filter_map (fun name ->
       if Filename.check_suffix name ".ml" then
         let stem = Filename.chop_suffix name ".ml" in
         if String.contains stem '.' then None else Some stem
       else None)
-    entries
 
 let has_explicit_modules (stanza : Dune.File.module_stanza) =
   match stanza.modules with
@@ -54,8 +52,7 @@ let uncovered_modules path dune =
   let generated =
     Dune.File.generated_modules dune |> List.map String.lowercase_ascii
   in
-  Fpath.to_string (Fpath.parent path)
-  |> ml_modules_in_dir
+  ml_modules_in_dir (Fpath.parent path)
   |> List.filter (fun m ->
       let ml = String.lowercase_ascii m in
       not (List.mem ml covered || List.mem ml generated))
@@ -64,8 +61,7 @@ let redundant_issue path issue = function
   | [ stanza ] when has_explicit_modules stanza ->
       let explicit = explicit_modules stanza in
       let discovered =
-        Fpath.to_string (Fpath.parent path)
-        |> ml_modules_in_dir
+        ml_modules_in_dir (Fpath.parent path)
         |> List.map String.lowercase_ascii
         |> List.sort_uniq String.compare
       in

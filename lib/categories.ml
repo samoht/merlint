@@ -18,7 +18,7 @@ let read_lines path =
   loop []
 
 let load project_root =
-  let path = Filename.concat project_root filename in
+  let path = Fpath.add_seg project_root filename in
   try
     read_lines path |> List.map String.trim
     |> List.filter is_section_header

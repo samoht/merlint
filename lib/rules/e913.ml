@@ -15,7 +15,7 @@ let has_file entries names =
   List.exists (fun e -> List.mem (basename_stem e) names) entries
 
 let missing_kinds dir =
-  let entries = Fs.readdir_or_empty (Fpath.to_string dir) in
+  let entries = Fs.readdir_or_empty dir in
   let add present kind acc = if present then acc else kind :: acc in
   []
   |> add (has_file entries license_names) License

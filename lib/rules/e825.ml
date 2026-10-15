@@ -23,12 +23,10 @@ let check (ctx : Context.project) =
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
       if d.has_traces && d.has_dune then
-        let traces = Path.(d.path / "traces") |> Context.string_of_path in
+        let traces = Path.fpath Path.(d.path / "traces") in
         let has_csv =
-          try
-            Fs.readdir traces |> Array.to_list
-            |> List.exists (fun f -> Filename.check_suffix f ".csv")
-          with Sys_error _ -> false
+          Fs.readdir_or_empty traces
+          |> List.exists (fun f -> Filename.check_suffix f ".csv")
         in
         if has_csv then
           match dune_file ctx d with

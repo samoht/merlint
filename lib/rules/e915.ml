@@ -33,8 +33,8 @@ let check_tags ~topics ~has_tags tags =
 
    Either one is enough; absent both, the rule stays silent. *)
 let opted_in root =
-  Fs.file_exists (Filename.concat root "sources.toml")
-  || Fs.file_exists (Filename.concat root "categories.toml")
+  Fs.file_exists Fpath.(root / "sources.toml")
+  || Fs.file_exists Fpath.(root / "categories.toml")
 
 let loc_in_project path = Loc.current_dir_relative path |> Loc.in_file
 
@@ -54,7 +54,7 @@ let issue_for_package ~topics pkg =
       Some (Issue.v ~loc { package = name; opam; findings })
 
 let check (ctx : Context.project) =
-  let root = Context.project_root_path ctx in
+  let root = Context.fpath_of_path (Context.project_root ctx) in
   if not (opted_in root) then []
   else
     let topics =

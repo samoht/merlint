@@ -1,4 +1,8 @@
-(** Thin counted wrappers around [Sys] / [Stdlib] filesystem primitives. *)
+(** Counted filesystem primitives.
+
+    [Fs] wraps the [Sys] and [Stdlib] calls the rules make, counting each call
+    by I/O class. Paths are {!Fpath.t}; they become strings here, at the call
+    into [Sys]. *)
 
 type stats = {
   readdirs : int;
@@ -14,30 +18,31 @@ val stats : unit -> stats
 val reset_stats : unit -> unit
 (** [reset_stats ()] zeroes every counter. Call once at the start of a run. *)
 
-val readdir : string -> string array
+val readdir : Fpath.t -> string array
 (** [readdir dir] is [Sys.readdir dir] with the call counted. *)
 
-val readdir_or_empty : string -> string list
-(** [readdir_or_empty dir] is [readdir dir |> Array.to_list], returning the
-    empty list on [Sys_error _]. *)
+val readdir_or_empty : Fpath.t -> string list
+(** [readdir_or_empty dir] is [readdir dir |> Array.to_list], or [[]] when
+    [readdir dir] raises [Sys_error]. *)
 
-val is_directory : string -> bool
-(** [is_directory p] is [Sys.is_directory p] with the call counted; returns
-    [false] when [p] doesn't exist or isn't accessible. *)
+val is_directory : Fpath.t -> bool
+(** [is_directory p] is [Sys.is_directory p] with the call counted. This is
+    [false] when [p] does not exist or cannot be accessed. *)
 
-val file_exists : string -> bool
+val file_exists : Fpath.t -> bool
 (** [file_exists p] is [Sys.file_exists p] with the call counted. *)
 
-val with_open_in : string -> (in_channel -> 'a) -> 'a
-(** [with_open_in p f] opens [p] for text reading, runs [f], closes the channel
-    on the way out. The open is counted. *)
+val with_open_in : Fpath.t -> (in_channel -> 'a) -> 'a
+(** [with_open_in p f] is [f ic] with [ic] the text channel on [p], closed when
+    [f] returns or raises. The open is counted. *)
 
-val with_open_in_bin : string -> (in_channel -> 'a) -> 'a
+val with_open_in_bin : Fpath.t -> (in_channel -> 'a) -> 'a
 (** [with_open_in_bin p f] is {!with_open_in} for binary mode. *)
 
-val read_file : string -> string
-(** [read_file p] slurps the file as a string via {!with_open_in}. Raises
-    [Sys_error] if the file can't be opened. *)
+val read_file : Fpath.t -> string
+(** [read_file p] is the contents of [p], read through {!with_open_in}.
+
+    @raise Sys_error if [p] cannot be opened. *)
 
 val parallel_map : Eio.Executor_pool.t -> 'a list -> ('a -> 'b) -> 'b list
 (** [parallel_map pool xs f] applies [f] to every [xs] element on [pool].

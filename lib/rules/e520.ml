@@ -1,25 +1,22 @@
 type payload = { package : string }
 
 let check (ctx : Context.project) =
-  let root = Context.project_root_path ctx in
-  let try_readdir d =
-    try Fs.readdir d |> Array.to_list with Sys_error _ -> []
-  in
+  let root = Context.fpath_of_path (Context.project_root ctx) in
   let issues = ref [] in
-  let packages = try_readdir root in
+  let packages = Fs.readdir_or_empty root in
   List.iter
     (fun pkg ->
-      let pkg_dir = Filename.concat root pkg in
+      let pkg_dir = Fpath.(root / pkg) in
       if
         Fs.file_exists pkg_dir && Fs.is_directory pkg_dir && pkg <> "_build"
         && pkg <> ".git" && pkg <> "_opam"
       then
-        let src_dir = Filename.concat pkg_dir "src" in
+        let src_dir = Fpath.(pkg_dir / "src") in
         let has_ml f = Filename.check_suffix f ".ml" in
         if Fs.file_exists src_dir && Fs.is_directory src_dir then
-          let src_has_ml = List.exists has_ml (try_readdir src_dir) in
+          let src_has_ml = List.exists has_ml (Fs.readdir_or_empty src_dir) in
           if src_has_ml then
-            let loc = Location.in_file (Filename.concat pkg "dune-project") in
+            let loc = Loc.in_file Fpath.(v pkg / "dune-project") in
             issues := Issue.v ~loc { package = pkg } :: !issues)
     packages;
   !issues
