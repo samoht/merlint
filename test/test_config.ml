@@ -62,46 +62,51 @@ let test_unknown_key_refused () =
   check_mentions msg "not-a-setting";
   check_mentions msg "merlint.toml"
 
-(* The dangerous shape: a near miss of a real key. [disallowed-modules] typed
-   [disalowed-modules] leaves E221's ban list empty, so the rule the author
+(* The dangerous shape: a near miss of a real key. [disallowed_modules] typed
+   [disalowed_modules] leaves E221's ban list empty, so the rule the author
    configured never fires and every run is green for the wrong reason. The
    refusal names the key as written and points at the one meant. *)
 let test_misspelled_key_refused () =
-  let msg = refusal "disalowed-modules = [\"Stdlib.Printf\"]\n" in
-  check_mentions msg "disalowed-modules";
-  check_mentions msg "disallowed-modules"
+  let msg = refusal "disalowed_modules = [\"Stdlib.Printf\"]\n" in
+  check_mentions msg "disalowed_modules";
+  check_mentions msg "disallowed_modules"
 
 (* A misspelt toggle is the same defect in the other direction: the author
    believes a rule is off for this tree and it is on, or believes a threshold
    is raised and it is the default. *)
 let test_misspelled_toggle_refused () =
-  let msg = refusal "max-complexty = 30\n" in
-  check_mentions msg "max-complexty";
-  check_mentions msg "max-complexity"
+  let msg = refusal "max_complexty = 30\n" in
+  check_mentions msg "max_complexty";
+  check_mentions msg "max_complexity"
 
-(* Every key merlint documents stays accepted -- including [workspace], which
-   is read by {!Project} rather than {!Config}, and [acronyms], the alias for
-   [allowed_words]. Refusing one of these would break real configs in the
-   tree. *)
+(* A key has one spelling. The kebab-case form of a real key is unknown like
+   any other, and the refusal names the spelling merlint reads. *)
+let test_other_spelling_refused () =
+  let msg = refusal "max-complexity = 30\n" in
+  check_mentions msg "unknown key \"max-complexity\"";
+  check_mentions msg "did you mean \"max_complexity\""
+
+(* Every key merlint documents is accepted -- including [workspace], which is
+   read by {!Project} rather than {!Config}. Refusing one of these would break
+   real configs in the tree. *)
 let all_keys =
-  "max-complexity = 15\n\
-   max-function-length = 100\n\
-   max-nesting = 5\n\
-   exempt-data-definitions = true\n\
-   max-underscores-in-name = 2\n\
-   min-name-length-underscore = 5\n\
-   allowed_words = [\"EdDSA\"]\n\
-   acronyms = [\"ECDSA\"]\n\
+  "max_complexity = 15\n\
+   max_function_length = 100\n\
+   max_nesting = 5\n\
+   exempt_data_definitions = true\n\
+   max_underscores_in_name = 2\n\
+   min_name_length_underscore = 5\n\
+   allowed_words = [\"EdDSA\", \"ECDSA\"]\n\
    topics = [\"org:blacksun\"]\n\
    allowed_states = [\"Sender\"]\n\
-   allowed-names = [\"object'\"]\n\
+   allowed_names = [\"object'\"]\n\
    disallowed_modules = [\"Stdlib.Printf\"]\n\
    disallowed_libraries = [\"fmt\"]\n\
-   allow-obj-magic = false\n\
-   allow-str-module = false\n\
-   allow-catch-all-exceptions = false\n\
-   require-ocamlformat-file = true\n\
-   require-mli-files = true\n\
+   allow_obj_magic = false\n\
+   allow_str_module = false\n\
+   allow_catch_all_exceptions = false\n\
+   require_ocamlformat_file = true\n\
+   require_mli_files = true\n\
    workspace = \".\"\n\n\
    [[rules]]\n\
    files = \"lib/*.ml\"\n\
@@ -110,11 +115,11 @@ let all_keys =
 let test_documented_keys_accepted () =
   with_config all_keys @@ fun dir ->
   let loaded = Config.load dir in
-  Alcotest.check Alcotest.int "max-complexity applied" 15 loaded.max_complexity;
-  Alcotest.check Alcotest.int "max-nesting applied" 5 loaded.max_nesting;
+  Alcotest.check Alcotest.int "max_complexity applied" 15 loaded.max_complexity;
+  Alcotest.check Alcotest.int "max_nesting applied" 5 loaded.max_nesting;
   Alcotest.check
     Alcotest.(list string)
-    "allowed_words and acronyms both land" [ "ECDSA"; "EdDSA" ]
+    "allowed_words applied" [ "ECDSA"; "EdDSA" ]
     (List.sort String.compare loaded.allowed_words);
   Alcotest.check
     Alcotest.(list string)
@@ -143,6 +148,8 @@ let tests =
       test_misspelled_key_refused;
     Alcotest.test_case "misspelled toggle refused" `Quick
       test_misspelled_toggle_refused;
+    Alcotest.test_case "other spelling refused" `Quick
+      test_other_spelling_refused;
     Alcotest.test_case "documented keys accepted" `Quick
       test_documented_keys_accepted;
     Alcotest.test_case "documented examples load" `Quick

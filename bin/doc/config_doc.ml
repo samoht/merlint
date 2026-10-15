@@ -8,17 +8,17 @@
    source of truth for both the man page and the test fixture. *)
 
 let example_settings =
-  "max-complexity = 15              # cyclomatic complexity (default 10)\n\
-   max-function-length = 100        # function length in lines (default 50)\n\
-   max-nesting = 5                  # max nesting depth (default 4)\n\
-   exempt-data-definitions = true   # don't measure pure-data length\n\n\
-   max-underscores-in-name = 2      # max underscores in identifiers\n\
-   min-name-length-underscore = 5\n\n\
-   allow-obj-magic = false\n\
-   allow-str-module = false\n\
-   allow-catch-all-exceptions = false\n\n\
-   require-ocamlformat-file = true\n\
-   require-mli-files = true"
+  "max_complexity = 15              # cyclomatic complexity (default 10)\n\
+   max_function_length = 100        # function length in lines (default 50)\n\
+   max_nesting = 5                  # max nesting depth (default 4)\n\
+   exempt_data_definitions = true   # don't measure pure-data length\n\n\
+   max_underscores_in_name = 2      # max underscores in identifiers\n\
+   min_name_length_underscore = 5\n\n\
+   allow_obj_magic = false\n\
+   allow_str_module = false\n\
+   allow_catch_all_exceptions = false\n\n\
+   require_ocamlformat_file = true\n\
+   require_mli_files = true"
 
 let example_allowed_words =
   "allowed_words = [\"create_table\", \"EdDSA\", \"ECDSA\"]"
@@ -68,13 +68,12 @@ let man_settings =
     `S "SETTINGS";
     `P
       "Top-level keys override default thresholds and toggles. All names use \
-       kebab-case.";
+       snake_case; a key in any other spelling is unknown.";
     `Pre example_settings;
     `P
       "$(b,allowed_words) lists names accepted as-is by naming rules (E300, \
-       E331, etc.). $(b,acronyms) is an alias for the same allowlist. For \
-       example $(b,create_table) would normally trigger E331 (redundant \
-       prefix) but can be exempted:";
+       E331, etc.). For example $(b,create_table) would normally trigger E331 \
+       (redundant prefix) but can be exempted:";
     `Pre example_allowed_words;
     `P
       "A key $(mname) does not know stops the run, naming the key, the file it \

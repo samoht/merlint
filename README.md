@@ -226,8 +226,8 @@ the pattern syntax. The test suite passes every example it shows through
 the parser, so the reference and the implementation cannot disagree.
 
 ```toml
-max-complexity = 15
-max-function-length = 100
+max_complexity = 15
+max_function_length = 100
 
 [[rules]]
 files = ["lib/color.ml*", "lib/margin.ml*", "lib/padding.ml*"]

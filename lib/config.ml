@@ -67,11 +67,8 @@ let parse_int value =
   try int_of_string value
   with Failure _ -> Fmt.failwith "Invalid integer value: %s" value
 
-(** Normalize config key from kebab-case to snake_case *)
-let normalize_key key = String.map (function '-' -> '_' | c -> c) key
-
-(* Every key a [merlint.toml] may set, normalized, used to suggest the key a
-   rejected one is a near miss of. *)
+(* Every key a [merlint.toml] may set, used to suggest the key a rejected one
+   is a near miss of. *)
 let known_keys =
   [
     "max_complexity";
@@ -81,7 +78,6 @@ let known_keys =
     "max_underscores_in_name";
     "min_name_length_underscore";
     "allowed_words";
-    "acronyms";
     "topics";
     "allowed_states";
     "allowed_names";
@@ -109,20 +105,14 @@ let distance a b =
   done;
   prev.(lb)
 
-(* The known key [normalized] is closest to, when close enough that a typo is
-   the likely explanation. Rendered with the separator the author used, so the
-   suggestion can be pasted straight back into the file. *)
-let nearest_key ~raw normalized =
-  let render key =
-    if String.contains raw '-' then
-      String.map (function '_' -> '-' | c -> c) key
-    else key
-  in
+(* The known key [key] is closest to, when close enough that a typo is the
+   likely explanation. *)
+let nearest_key key =
   let near =
     List.filter_map
       (fun known ->
-        let d = distance normalized known in
-        if d <= 2 then Some (d, render known) else None)
+        let d = distance key known in
+        if d <= 2 then Some (d, known) else None)
       known_keys
   in
   match List.stable_sort (fun (a, _) (b, _) -> Int.compare a b) near with
@@ -132,16 +122,16 @@ let nearest_key ~raw normalized =
 (* A key merlint has no case for is a typo or a renamed key. Reading past it
    leaves the file looking like configuration that is in force when none of it
    is, so refuse and name the closest key merlint knows. *)
-let err_unknown_key ~file ~raw normalized =
-  match nearest_key ~raw normalized with
+let err_unknown_key ~file key =
+  match nearest_key key with
   | Some closest ->
       Fmt.failwith "merlint config: %s: unknown key %S -- did you mean %S?" file
-        raw closest
+        key closest
   | None ->
       Fmt.failwith
         "merlint config: %s: unknown key %S. Run `merlint help config` for the \
          keys merlint accepts."
-        file raw
+        file key
 
 (** Parse comma or space separated list, optionally wrapped in [...] *)
 let parse_list value =
@@ -157,7 +147,7 @@ let parse_list value =
 
 (** Apply a configuration key-value pair to the config *)
 let apply_config ~file config key value : t =
-  match normalize_key key with
+  match key with
   | "max_complexity" -> { config with max_complexity = parse_int value }
   | "max_function_length" ->
       { config with max_function_length = parse_int value }
@@ -168,7 +158,7 @@ let apply_config ~file config key value : t =
       { config with max_underscores_in_name = parse_int value }
   | "min_name_length_underscore" ->
       { config with min_name_length_underscore = parse_int value }
-  | "allowed_words" | "acronyms" ->
+  | "allowed_words" ->
       (* Accumulate across nested configs: a closer merlint.toml extends the
          outer allowlist rather than replacing it. *)
       { config with allowed_words = config.allowed_words @ parse_list value }
@@ -177,8 +167,7 @@ let apply_config ~file config key value : t =
       (* Accumulate across nested configs, like [allowed_words]. *)
       { config with allowed_states = config.allowed_states @ parse_list value }
   | "allowed_names" ->
-      (* The config-file key is [allowed-names]; [normalize_key] maps the dash
-         to an underscore before this match. Accumulate like [allowed_words]. *)
+      (* Accumulate like [allowed_words]. *)
       { config with allowed_names = config.allowed_names @ parse_list value }
   | "disallowed_modules" ->
       (* Accumulate so a closer merlint.toml extends the ban list rather than
@@ -202,7 +191,7 @@ let apply_config ~file config key value : t =
   (* Read by {!Project}, which resolves the path against the file that declares
      it; nothing here consumes it. *)
   | "workspace" -> config
-  | normalized -> err_unknown_key ~file ~raw:key normalized
+  | _ -> err_unknown_key ~file key
 
 let load path =
   let config_files = Project.config_files path in

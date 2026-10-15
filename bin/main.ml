@@ -1328,17 +1328,17 @@ let show_configuration files =
       Fmt.pr "Config files:@.";
       List.iter (fun f -> Fmt.pr "  %s@." f) files);
   Fmt.pr "@.Settings:@.";
-  Fmt.pr "  max-complexity: %d@." config.max_complexity;
-  Fmt.pr "  max-function-length: %d@." config.max_function_length;
-  Fmt.pr "  max-nesting: %d@." config.max_nesting;
-  Fmt.pr "  exempt-data-definitions: %b@." config.exempt_data_definitions;
-  Fmt.pr "  max-underscores-in-name: %d@." config.max_underscores_in_name;
-  Fmt.pr "  min-name-length-underscore: %d@." config.min_name_length_underscore;
-  Fmt.pr "  allow-obj-magic: %b@." config.allow_obj_magic;
-  Fmt.pr "  allow-str-module: %b@." config.allow_str_module;
-  Fmt.pr "  allow-catch-all-exceptions: %b@." config.allow_catch_all_exceptions;
-  Fmt.pr "  require-ocamlformat-file: %b@." config.require_ocamlformat_file;
-  Fmt.pr "  require-mli-files: %b@." config.require_mli_files;
+  Fmt.pr "  max_complexity: %d@." config.max_complexity;
+  Fmt.pr "  max_function_length: %d@." config.max_function_length;
+  Fmt.pr "  max_nesting: %d@." config.max_nesting;
+  Fmt.pr "  exempt_data_definitions: %b@." config.exempt_data_definitions;
+  Fmt.pr "  max_underscores_in_name: %d@." config.max_underscores_in_name;
+  Fmt.pr "  min_name_length_underscore: %d@." config.min_name_length_underscore;
+  Fmt.pr "  allow_obj_magic: %b@." config.allow_obj_magic;
+  Fmt.pr "  allow_str_module: %b@." config.allow_str_module;
+  Fmt.pr "  allow_catch_all_exceptions: %b@." config.allow_catch_all_exceptions;
+  Fmt.pr "  require_ocamlformat_file: %b@." config.require_ocamlformat_file;
+  Fmt.pr "  require_mli_files: %b@." config.require_mli_files;
   Fmt.pr "@.Exclusions:@.";
   if Merlint.Rule_config.equal config.exclusions Merlint.Rule_config.empty then
     Fmt.pr "  (none)@."

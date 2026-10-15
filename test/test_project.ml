@@ -49,7 +49,7 @@ let test_config_files_empty () =
 let test_config_files_single () =
   with_temp_tree @@ fun tmp ->
   write_file (Filename.concat tmp "dune-project") "(lang dune 3.0)";
-  write_file (Filename.concat tmp "merlint.toml") "max-complexity = 5";
+  write_file (Filename.concat tmp "merlint.toml") "max_complexity = 5";
   let configs = Project.config_files tmp in
   Alcotest.(check int) "one config" 1 (List.length configs);
   Alcotest.(check bool)
@@ -65,7 +65,7 @@ let test_config_files_nested () =
     (Filename.concat tmp "merlint.toml")
     "[[rules]]\nfiles = \"sub/bad.ml\"\nexclude = [\"E100\"]";
   write_file (Filename.concat sub "dune-project") "(lang dune 3.0)";
-  write_file (Filename.concat sub "merlint.toml") "max-complexity = 15";
+  write_file (Filename.concat sub "merlint.toml") "max_complexity = 15";
   let configs = Project.config_files sub in
   Alcotest.(check int) "two configs" 2 (List.length configs);
   Alcotest.(check bool)
@@ -89,9 +89,9 @@ let test_config_merge_settings () =
   let sub = Filename.concat tmp "sub" in
   Unix.mkdir sub 0o755;
   write_file (Filename.concat tmp "dune-project") "(lang dune 3.0)";
-  write_file (Filename.concat tmp "merlint.toml") "max-complexity = 20";
+  write_file (Filename.concat tmp "merlint.toml") "max_complexity = 20";
   write_file (Filename.concat sub "dune-project") "(lang dune 3.0)";
-  write_file (Filename.concat sub "merlint.toml") "max-complexity = 5";
+  write_file (Filename.concat sub "merlint.toml") "max_complexity = 5";
   let config = Config.load sub in
   (* Closer config (sub) should override outer (root) *)
   Alcotest.(check int) "closer overrides" 5 config.max_complexity

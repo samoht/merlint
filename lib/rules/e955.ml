@@ -9,7 +9,7 @@ let is_codec_pkg pkg =
 
 (* Names a codec package documents as exempt from this rule (a format-native
    keyword escape such as [object'], or a [pp]/[pp'] configuration-variant
-   pair), declared as [allowed-names] in its [merlint.toml]. There are no
+   pair), declared as [allowed_names] in its [merlint.toml]. There are no
    built-in exceptions: a ['] name is rejected unless it is listed here. *)
 let allowed_names pkg =
   match P.source_dir pkg with
@@ -67,7 +67,7 @@ let pp ppf { module_; name } =
     "%s.%s uses a ' suffix. A raising variant is named with the _exn suffix, \
      not '; the ' suffix is only for a format-native keyword escape (object') \
      or a pp / pp' configuration-variant pair, and those must be listed in \
-     allowed-names in merlint.toml."
+     allowed_names in merlint.toml."
     (String.capitalize_ascii module_)
     name
 
@@ -80,7 +80,7 @@ let rule =
        reserved for a format-native keyword escape (object', the JSON object \
        sort) or a pp / pp' configuration-variant pair; there are no built-in \
        exceptions, so any ' name a codec package keeps must be documented in \
-       allowed-names in its merlint.toml. See E953 for the encoding verb \
+       allowed_names in its merlint.toml. See E953 for the encoding verb \
        vocabulary."
     ~examples:[] ~pp
     (Project_files

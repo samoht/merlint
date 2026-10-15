@@ -7,14 +7,14 @@ running at its default.
   > (lang dune 3.0)
   > EOF
 
-A near miss of a real key is refused with the key that was meant, in the
-separator style it was written in, so the fix is one edit:
+A near miss of a real key is refused with the key that was meant, so the fix
+is one edit:
 
   $ cat > merlint.toml <<EOF
-  > disalowed-modules = ["Stdlib.Printf"]
+  > disalowed_modules = ["Stdlib.Printf"]
   > EOF
   $ merlint .
-  merlint config: ./merlint.toml: unknown key "disalowed-modules" -- did you mean "disallowed-modules"?
+  merlint config: ./merlint.toml: unknown key "disalowed_modules" -- did you mean "disallowed_modules"?
   [4]
 
   $ cat > merlint.toml <<EOF
@@ -33,18 +33,26 @@ A key close to nothing merlint knows is refused without a guess:
   merlint config: ./merlint.toml: unknown key "banana". Run `merlint help config` for the keys merlint accepts.
   [4]
 
-Every documented key stays accepted, including [workspace], which Project reads
+A key has one spelling, snake_case; its kebab-case form is unknown:
+
+  $ cat > merlint.toml <<EOF
+  > require-mli-files = false
+  > EOF
+  $ merlint .
+  merlint config: ./merlint.toml: unknown key "require-mli-files" -- did you mean "require_mli_files"?
+  [4]
+
+Every documented key is accepted, including [workspace], which Project reads
 rather than Config:
 
   $ cat > merlint.toml <<EOF
-  > max-complexity = 15
-  > allowed_words = ["EdDSA"]
-  > acronyms = ["ECDSA"]
+  > max_complexity = 15
+  > allowed_words = ["EdDSA", "ECDSA"]
   > disallowed_libraries = ["fmt"]
-  > require-mli-files = true
+  > require_mli_files = true
   > workspace = "."
   > EOF
   $ merlint --show-config . | sed -n '6,8p'
   Settings:
-    max-complexity: 15
-    max-function-length: 50
+    max_complexity: 15
+    max_function_length: 50

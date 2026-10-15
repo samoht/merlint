@@ -11,17 +11,17 @@ let test_parse_empty () =
     (Rule_config.equal result.exclusions Rule_config.empty)
 
 let test_parse_settings_only () =
-  let input = {|max-complexity = 15
-max-function-length = 100
+  let input = {|max_complexity = 15
+max_function_length = 100
 |} in
   let config = Config_parser.parse input in
   Alcotest.(check int) "settings count" 2 (List.length config.settings);
   Alcotest.(check bool)
-    "has max-complexity" true
-    (List.mem_assoc "max-complexity" config.settings);
+    "has max_complexity" true
+    (List.mem_assoc "max_complexity" config.settings);
   Alcotest.(check string)
-    "max-complexity value" "15"
-    (List.assoc "max-complexity" config.settings);
+    "max_complexity value" "15"
+    (List.assoc "max_complexity" config.settings);
   Alcotest.(check bool)
     "no exclusions" true
     (Rule_config.equal config.exclusions Rule_config.empty)
@@ -40,8 +40,8 @@ exclude = ["E100", "E200"]
 let test_parse_full_config () =
   let input =
     {|# Full configuration example
-max-complexity = 20
-allow-obj-magic = true
+max_complexity = 20
+allow_obj_magic = true
 
 [[rules]]
 files = "test/**/*.ml"
@@ -59,7 +59,7 @@ exclude = ["E100", "E200", "E300"]
     (Rule_config.equal config.exclusions Rule_config.empty)
 
 let test_parse_invalid_toml () =
-  let input = {|max-complexity 10
+  let input = {|max_complexity 10
 |} in
   match Config_parser.parse input with
   | _ -> Alcotest.fail "expected Failure on malformed TOML"
@@ -74,19 +74,19 @@ let test_parse_with_comments () =
   let input =
     {|# This is a comment
 # Another comment
-max-complexity = 8  # inline comment
+max_complexity = 8  # inline comment
 |}
   in
   let config = Config_parser.parse input in
   Alcotest.(check int) "settings count" 1 (List.length config.settings);
   Alcotest.(check string)
-    "max-complexity value" "8"
-    (List.assoc "max-complexity" config.settings)
+    "max_complexity value" "8"
+    (List.assoc "max_complexity" config.settings)
 
 let test_parse_file () =
   let temp_file = Filename.temp_file "test_config" ".toml" in
   let content =
-    {|max-complexity = 25
+    {|max_complexity = 25
 
 [[rules]]
 files = "*.generated.ml"
