@@ -45,7 +45,7 @@ let issue_of_item ~config ~metrics item =
         if length <= threshold then None
         else
           Some
-            (Issue.v ~loc ~severity:(length - threshold)
+            (Issue.v ~loc ~severity:(length - threshold) ~measure:length
                { name; length; threshold })
   | _ -> None
 

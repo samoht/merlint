@@ -208,6 +208,10 @@ module Run : sig
   val location : result -> Location.t option
   (** [location result] returns location. *)
 
+  val measure : result -> int option
+  (** [measure result] is the quantity the rule bounds, if it bounds one: E005's
+      line count. *)
+
   val compare : result -> result -> int
   (** [compare r1 r2] compares results. *)
 end

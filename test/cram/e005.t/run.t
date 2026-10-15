@@ -37,6 +37,10 @@ Test bad example - should find function length issues:
     Run `merlint help E005` for the rule's description, hint, and good/bad examples.
   [1]
 
+The JSON report carries the finding's measure, the function's line count:
+  $ merlint --build -r E005 --json bad.ml | grep -o '"measure":[0-9]*'
+  "measure":55
+
 Test pattern matching example - should handle additional allowance:
   $ merlint --build -r E005 pattern_match.ml
   Dune root: $TESTCASE_ROOT/

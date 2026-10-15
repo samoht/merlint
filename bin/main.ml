@@ -125,6 +125,7 @@ module Json_report = struct
     category : string;
     message : string;
     location : location option;
+    measure : int option;
   }
 
   type exclusion = { rule : string; file : string }
@@ -158,8 +159,8 @@ module Json_report = struct
   let position line column = { line; column }
   let location file start end_ = ({ file; start; end_ } : location)
 
-  let issue code title category message location =
-    { code; title; category; message; location }
+  let issue code title category message location measure =
+    { code; title; category; message; location; measure }
 
   let exclusion rule file = ({ rule; file } : exclusion)
   let failure rule file kind error = ({ rule; file; kind; error } : failure)
@@ -207,6 +208,7 @@ module Json_report = struct
     |> C.Object.member "message" C.string ~enc:(fun (t : issue) -> t.message)
     |> C.Object.member "location" (C.option location_json)
          ~enc:(fun (t : issue) -> t.location)
+    |> C.Object.opt_member "measure" C.int ~enc:(fun (t : issue) -> t.measure)
     |> C.Object.seal
 
   let exclusion_json =
@@ -279,6 +281,7 @@ module Json_report = struct
       (rule_category_name code)
       (Merlint.Rule.Run.message run)
       (Option.map location_of_merlint (Merlint.Rule.Run.location run))
+      (Merlint.Rule.Run.measure run)
 
   let exclusion_of_engine (e : Merlint.Engine.exclusion_stats) =
     exclusion e.rule e.file

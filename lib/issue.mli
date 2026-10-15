@@ -3,9 +3,11 @@
 type 'a t
 (** Issue with a specific payload type. *)
 
-val v : ?loc:Location.t -> ?severity:int -> 'a -> 'a t
-(** [v ?loc ?severity payload] creates a new issue. Severity defaults to 0;
-    higher values indicate more severe issues. *)
+val v : ?loc:Location.t -> ?severity:int -> ?measure:int -> 'a -> 'a t
+(** [v ?loc ?severity ?measure payload] creates a new issue. Severity defaults
+    to 0; higher values indicate more severe issues. [measure] is the quantity
+    the rule bounds, for a rule that bounds one: a gate that compares two
+    readings counts a finding whose measure grew as new. *)
 
 val payload : 'a t -> 'a
 (** [payload issue] returns the payload of an issue. *)
@@ -24,3 +26,6 @@ val location : 'a t -> Location.t option
 
 val severity : 'a t -> int
 (** [severity issue] returns the severity of an issue. *)
+
+val measure : 'a t -> int option
+(** [measure issue] is the quantity the rule bounds, if it bounds one. *)

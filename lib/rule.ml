@@ -234,6 +234,7 @@ module Run = struct
   let pp ppf (Result (_, _, fmt, issue)) = Issue.pp fmt ppf issue
   let message (Result (_, _, fmt, issue)) = Issue.message fmt issue
   let location (Result (_, _, _, issue)) = Issue.location issue
+  let measure (Result (_, _, _, issue)) = Issue.measure issue
 
   let compare (Result (_, _, _, a)) (Result (_, _, _, b)) =
     match Int.compare (Issue.severity b) (Issue.severity a) with
