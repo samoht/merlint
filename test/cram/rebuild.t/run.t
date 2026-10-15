@@ -293,3 +293,23 @@ artefact is in the build, so the second pass reads each from one:
     - v/app/app.ml:2:11: Consider using Fmt module instead of Printf for better formatting
     - v/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
   Summary: ✗ 2 total issues (applied 1 rule)
+
+A build cannot give every file a typedtree. A source a plain [(copy_files ...)]
+imports is compiled only as its copy, whose typedtree names the copy, so it
+stays unread whatever merlint builds. The repair build runs once and makes
+nothing readable, so the first pass's result stands and the file is reported
+unread once, not once per pass:
+
+  $ mkdir -p t/bench/one
+  $ cat > t/bench/main.ml <<'EOF'
+  > let () = print_endline "x"
+  > EOF
+  $ cat > t/bench/one/dune <<'EOF'
+  > (copy_files ../main.ml)
+  > (executable
+  >  (name main))
+  > EOF
+  $ merlint -r E205 t/bench/main.ml 2>&1 | grep -E 'typedtree|Building|Summary'
+  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  Building the file above, then analysing it again.
+  Summary: ✗ 0 total issues (applied 1 rule, 1 file unchecked)
