@@ -19,7 +19,7 @@ type level = Debug | Info | Error
 |}
 
 let docs_of ~filename ~content =
-  Merlint.Doc_comments.v ~filename (Merlint.Ast.v ~filename ~content)
+  Merlint.Doc_comments.v ~filename (Merlint.Ast.v ~filename ~content ())
 
 let docs = lazy (docs_of ~filename:"lib.mli" ~content:interface)
 

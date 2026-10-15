@@ -13,14 +13,19 @@ let pp ppf = function
 
 let empty ~interface = if interface then Interface [] else Implementation []
 
-let v ~filename ~content =
+let v ?service ~filename ~content () =
   let interface = File_kind.is_mli filename in
   let lexbuf = Lexing.from_string content in
   lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = filename };
   (* The lexer and the docstring collector are process-global, so a parse runs
      under the mutex every entry into compiler-libs runs under and starts from a
      reset state. *)
-  Merlin.Cl_lock.with_lock (fun () ->
+  let section =
+    match service with
+    | Some service -> Merlin.Cl_lock.Service.run service
+    | None -> Merlin.Cl_lock.with_lock
+  in
+  section (fun () ->
       Lexer.init ();
       Docstrings.init ();
       (* Source that does not parse declares nothing this run can say anything

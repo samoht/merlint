@@ -165,11 +165,12 @@ let print_summary t =
         rows
     in
     Console.Table.pp Format.std_formatter table;
-    (* Loads and parses that enter compiler-libs serialise on one lock, so
-       their summed time is partly domains waiting for each other. *)
+    (* Sections that enter compiler-libs serialise on one lock; [blocked]
+       counts the entries that stopped a domain until another released it. *)
     let lock = Merlin.Cl_lock.stats () in
-    Fmt.pr "Compiler-libs lock: %d entries, %s ms waiting, %s ms held@."
-      lock.entries (ms lock.wait) (ms lock.hold)
+    Fmt.pr
+      "Compiler-libs lock: %d entries, %d blocked, %s ms waiting, %s ms held@."
+      lock.entries lock.blocked (ms lock.wait) (ms lock.hold)
 
 let aggregate_file_timings timings =
   let file_timings =

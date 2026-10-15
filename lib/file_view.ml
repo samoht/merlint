@@ -971,15 +971,15 @@ let lazy_module_names reference_outline =
      let names = List.fold_left module_names_of_ref names refs.values in
      List.sort_uniq String.compare names)
 
-let v ?profiling ~filename ~content ~typedtree () =
+let v ?profiling ?service ~filename ~content ~typedtree () =
   let parse () =
     let ast =
       match Lazy.force content with
-      | content -> Ast.v ~filename ~content
+      | content -> Ast.v ?service ~filename ~content ()
       | exception Analysis_error msg ->
           Log.warn (fun m ->
               m "Failed to read %s for its declarations: %s" filename msg);
-          Ast.v ~filename ~content:""
+          Ast.v ?service ~filename ~content:"" ()
     in
     (Doc_comments.v ~filename ast, List.map source_item (Outline.v ast))
   in

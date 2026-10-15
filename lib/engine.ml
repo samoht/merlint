@@ -302,7 +302,7 @@ let run_project_job ?profiling job =
 let merlin_op ?profiling filename f =
   timed_by profiling (Profiling.load ~file:filename) f
 
-let file_view ?profiling ~load_file ~index ~backend filename =
+let file_view ?profiling ?service ~load_file ~index ~backend filename =
   let source_filename = Context.string_of_path filename in
   let content = lazy (load_file source_filename) in
   let materialized_files =
@@ -322,7 +322,8 @@ let file_view ?profiling ~load_file ~index ~backend filename =
       merlin_op ?profiling source_filename (fun () ->
           Merlin.typedtree backend ~source)
   in
-  File_view.v ?profiling ~filename:source_filename ~content ~typedtree ()
+  File_view.v ?profiling ?service ~filename:source_filename ~content ~typedtree
+    ()
 
 let setup_analysis ~filter ~analyze_set ~index ~whole_project_index
     ~index_is_partial ~file_view ~imports project_root =
@@ -778,13 +779,13 @@ let outside_cram_tests index requested_set =
     (List.filter (fun file -> not (Project_index.in_cram_test index file)))
     requested_set
 
-(* One whole analysis pass over [backend], optionally on [pool]. It returns the
-   finished result, so the caller is left holding the backend's lifetime and
-   nothing else. [requested_set] is the caller's [?analyze_set] as given, which
-   the derived file set below shadows and the unclaimed accounting still needs.
-*)
-let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
-    ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
+(* One whole analysis pass over [backend], optionally on [pool] with its source
+   parses on [service]'s domain. It returns the finished result, so the caller
+   is left holding the backend's lifetime and nothing else. [requested_set] is
+   the caller's [?analyze_set] as given, which the derived file set below
+   shadows and the unclaimed accounting still needs. *)
+let analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
+    ~requested_set ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
     ~include_vendored ~backend project_root =
   let idx = lazy (index ?pool ()) in
   let idx_value = Lazy.force idx in
@@ -797,10 +798,11 @@ let analyse ?pool ?profiling ?bail ?build ~load_file ~filter ~requested_set
       ~include_vendored idx_value
     |> drop_excluded_files ~project_root ~exclude
   in
-  let file_view = file_view ?profiling ~load_file ~index:idx_value ~backend in
   let _config, project_ctx, enabled_rules =
     setup_analysis ~filter ~analyze_set ~index:idx
-      ~whole_project_index:whole_idx ~index_is_partial ~file_view
+      ~whole_project_index:whole_idx ~index_is_partial
+      ~file_view:
+        (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
       ~imports:(fun file ->
         Merlin.imports backend (Context.string_of_path file))
       project_root
@@ -842,8 +844,8 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ?fs ~root_dir:project_root () in
-  let analyse ?pool () =
-    analyse ?pool ?profiling ?bail ?build ~load_file ~filter
+  let analyse ?pool ?service () =
+    analyse ?pool ?service ?profiling ?bail ?build ~load_file ~filter
       ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
       ~index_is_partial ~exclude ~include_vendored ~backend project_root
   in
@@ -854,4 +856,11 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     (fun () ->
       match domain_mgr with
       | None -> analyse ()
-      | Some dm -> Fs.with_pool dm (fun pool -> analyse ~pool ()))
+      | Some dm ->
+          (* The pool's domains run the rules; the source parses they force
+             run on one more domain, so a parse waiting for the compiler-libs
+             lock suspends its fiber rather than stopping a rule domain. *)
+          Fs.with_pool dm (fun pool ->
+              Eio.Switch.run @@ fun sw ->
+              let service = Merlin.Cl_lock.Service.v ~sw dm in
+              analyse ~pool ~service ()))

@@ -3,7 +3,7 @@
 open Alcotest
 
 let outline ~filename ~content =
-  Merlint.Outline.v (Merlint.Ast.v ~filename ~content)
+  Merlint.Outline.v (Merlint.Ast.v ~filename ~content ())
 
 let names items = List.map (fun (i : Merlint.Outline.item) -> i.name) items
 

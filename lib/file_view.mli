@@ -15,6 +15,7 @@ val pp : t Fmt.t
 
 val v :
   ?profiling:Profiling.t ->
+  ?service:Merlin.Cl_lock.Service.t ->
   filename:string ->
   content:string Lazy.t ->
   typedtree:(unit -> ((Merlin.typedtree * Merlin.docs) option, string) result) ->
@@ -24,7 +25,8 @@ val v :
     The [typedtree] thunk is called on first access and never twice; [content]
     is forced only if something asks for a declaration or a doc comment, both of
     which are read from a parse of the source rather than from the typedtree.
-    The parse is timed in [profiling] when one is given. *)
+    The parse is timed in [profiling] when one is given, and runs on [service]'s
+    domain when one is given (see {!Ast.v}). *)
 
 val filename : t -> string
 (** [filename t] is the source file this view describes. *)

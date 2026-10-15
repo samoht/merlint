@@ -16,11 +16,11 @@ let implementation = {|let answer = 42
    wrong is not a parse error but a wrong tree: an implementation parsed as an
    interface would report every binding missing. *)
 let test_kind_follows_the_extension () =
-  (match Merlint.Ast.v ~filename:"lib.mli" ~content:interface with
+  (match Merlint.Ast.v ~filename:"lib.mli" ~content:interface () with
   | Merlint.Ast.Interface items ->
       check int "interface items" 2 (List.length items)
   | Merlint.Ast.Implementation _ -> fail "an .mli parsed as an implementation");
-  match Merlint.Ast.v ~filename:"lib.ml" ~content:implementation with
+  match Merlint.Ast.v ~filename:"lib.ml" ~content:implementation () with
   | Merlint.Ast.Implementation items ->
       check int "implementation items" 1 (List.length items)
   | Merlint.Ast.Interface _ -> fail "an .ml parsed as an interface"
@@ -30,11 +30,11 @@ let test_kind_follows_the_extension () =
    down with it. *)
 let test_unparseable_source_is_empty () =
   (match
-     Merlint.Ast.v ~filename:"broken.mli" ~content:"val v : (** oops *) let"
+     Merlint.Ast.v ~filename:"broken.mli" ~content:"val v : (** oops *) let" ()
    with
   | Merlint.Ast.Interface items -> check int "no items" 0 (List.length items)
   | Merlint.Ast.Implementation _ -> fail "an .mli parsed as an implementation");
-  match Merlint.Ast.v ~filename:"broken.ml" ~content:"let = = =" with
+  match Merlint.Ast.v ~filename:"broken.ml" ~content:"let = = =" () with
   | Merlint.Ast.Implementation items ->
       check int "no items" 0 (List.length items)
   | Merlint.Ast.Interface _ -> fail "an .ml parsed as an interface"
@@ -42,7 +42,7 @@ let test_unparseable_source_is_empty () =
 (* A location taken from the tree has to name the file it came from, or a
    finding reported against it points nowhere. *)
 let test_positions_name_the_file () =
-  match Merlint.Ast.v ~filename:"lib.mli" ~content:interface with
+  match Merlint.Ast.v ~filename:"lib.mli" ~content:interface () with
   | Merlint.Ast.Implementation _ -> fail "an .mli parsed as an implementation"
   | Merlint.Ast.Interface (item :: _) ->
       check string "file" "lib.mli" item.psig_loc.loc_start.pos_fname;
@@ -54,7 +54,7 @@ let test_positions_name_the_file () =
 let test_pp_renders_the_source () =
   let printed =
     Fmt.str "%a" Merlint.Ast.pp
-      (Merlint.Ast.v ~filename:"lib.ml" ~content:implementation)
+      (Merlint.Ast.v ~filename:"lib.ml" ~content:implementation ())
   in
   check bool "names the binding" true
     (Astring.String.is_infix ~affix:"answer" printed);
@@ -70,7 +70,7 @@ let test_concurrent_parses_agree () =
   let wrong = Atomic.make 0 in
   let run () =
     for _ = 1 to 200 do
-      match Merlint.Ast.v ~filename:"lib.mli" ~content:interface with
+      match Merlint.Ast.v ~filename:"lib.mli" ~content:interface () with
       | Merlint.Ast.Interface items when List.length items = 2 -> ()
       | Merlint.Ast.Interface _ | Merlint.Ast.Implementation _ ->
           Atomic.incr wrong
