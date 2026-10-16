@@ -76,7 +76,7 @@ val run :
   filter:Filter.t ->
   ?analyze_set:Fpath.t list ->
   ?analyze_roots:Fpath.t list ->
-  index:(?pool:Eio.Executor_pool.t -> unit -> Project_index.t) ->
+  index:(unit -> Project_index.t) ->
   ?whole_index:(unit -> Project_index.t) ->
   ?index_is_partial:bool ->
   ?profiling:Profiling.t ->
@@ -112,5 +112,7 @@ val run :
     [watch] names the files whose readers {!field-reading} reports.
 
     [include_vendored] keeps files under Dune [(vendored_dirs ...)] subtrees.
-    [domain_mgr] shares one [Eio.Executor_pool] across the index build and every
-    rule phase. *)
+    [domain_mgr] runs the rules on one [Eio.Executor_pool] with a domain per
+    analysed file, at most {!Fs.default_domain_count}, created once [index] and
+    the file set are derived on the calling domain; a run over one file spawns
+    no domain. *)

@@ -7,10 +7,7 @@ let test_run_empty_filter () =
   | Ok filter ->
       Eio_main.run @@ fun env ->
       let fs = Eio.Stdenv.fs env in
-      let index ?pool () =
-        ignore pool;
-        Project_index.build ~fs ~monorepo:(Fpath.v ".") ()
-      in
+      let index () = Project_index.build ~fs ~monorepo:(Fpath.v ".") () in
       let result =
         Engine.run ~fs
           ~load_file:(fun f -> In_channel.with_open_text f In_channel.input_all)
@@ -63,9 +60,8 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
   | Ok filter ->
       Eio_main.run @@ fun env ->
       let fs = Eio.Stdenv.fs env in
-      let index ?pool () =
-        ignore pool;
-        Project_index.build ~installed:Project_index.Skip ?pool ~fs
+      let index () =
+        Project_index.build ~installed:Project_index.Skip ~fs
           ~monorepo:(Fpath.v root) ()
       in
       Engine.run ~fs ~load_file ~filter ?analyze_set ?watch ~index root
@@ -645,8 +641,8 @@ let domains_asked root analyze_set =
             },
             Eio.Domain_manager.Pi.mgr (module Counting_mgr) )
       in
-      let index ?pool () =
-        Project_index.build ~installed:Project_index.Skip ?pool ~fs
+      let index () =
+        Project_index.build ~installed:Project_index.Skip ~fs
           ~monorepo:(Fpath.v root) ()
       in
       ignore
