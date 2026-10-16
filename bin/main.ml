@@ -1192,15 +1192,26 @@ let index_roots_of_files = function
   | [] -> None
   | xs -> Some (List.map resolve_index_root xs)
 
-let build_project_index ~fs ~monorepo ?roots ?installed ?switch_root () =
+(* The run's index and the whole tree's, from one scan: the whole one is
+   assembled from the same partials on first demand. *)
+let build_project_views ~fs ~monorepo ?roots ?installed ?switch_root () =
   let t0 = Unix.gettimeofday () in
-  let idx =
-    Project_index.build ~cache:true ?roots ?installed ?switch_root ~fs ~monorepo
-      ()
+  let scoped, whole =
+    Project_index.build_views ~cache:Project_index_code.digest ?roots ?installed
+      ?switch_root ~fs ~monorepo ()
   in
   Log.info (fun m ->
       m "Project_index.build: %.0f ms" ((Unix.gettimeofday () -. t0) *. 1000.0));
-  idx
+  let whole =
+    lazy
+      (let t0 = Unix.gettimeofday () in
+       let whole = Lazy.force whole in
+       Log.info (fun m ->
+           m "Project_index.whole: %.0f ms"
+             ((Unix.gettimeofday () -. t0) *. 1000.0));
+       whole)
+  in
+  (scoped, whole)
 
 (* The installed-package roots ([_opam/lib], [_build/install]) are scanned only
    to resolve external library uses to their providing package, which only the
@@ -1216,47 +1227,26 @@ let installed_index_mode rule_filter =
   in
   if dep_rule_enabled then Project_index.Referenced else Project_index.Skip
 
-(* The two indexes a run reads, each built at most once.
+(* The two indexes a run reads, from one scan made on first access.
 
-   The first is scoped to what this run was asked about, which keeps a one-file
-   run from walking every package. Every rule reads it, and the ones that answer
-   "I cannot tell" rather than guess when it is partial go on doing that.
+   The first is scoped to what this run was asked about. Every rule reads it,
+   and the ones that answer "I cannot tell" rather than guess when it is
+   partial go on doing that.
 
    The second is the whole source tree, for a rule whose question is about the
    project and cannot be answered from a scope: over a one-file scope a module a
-   sibling package provides reads as a module nobody provides.
-
-   The whole index is built on first access and only if such a rule reads it, and
-   a caller that narrowed nothing gets the first one back, so there is one
-   scan. *)
+   sibling package provides reads as a module nobody provides. It is assembled
+   from the partials the first one's scan made, only if such a rule reads it,
+   and a caller that narrowed nothing gets the first one back. *)
 let project_indexes ~fs ~monorepo ~installed ~index_roots =
   let switch_root = Option.map Fpath.v (Sys.getenv_opt "OPAM_SWITCH_PREFIX") in
-  let scoped = ref None in
-  let build_index () =
-    match !scoped with
-    | Some index -> index
-    | None ->
-        let index =
-          build_project_index ~fs ~monorepo ?roots:index_roots ~installed
-            ?switch_root ()
-        in
-        scoped := Some index;
-        index
+  let views =
+    lazy
+      (build_project_views ~fs ~monorepo ?roots:index_roots ~installed
+         ?switch_root ())
   in
-  let whole = ref None in
-  let whole_index () =
-    match !whole with
-    | Some index -> index
-    | None ->
-        let index =
-          match index_roots with
-          | None -> build_index ()
-          | Some _ ->
-              build_project_index ~fs ~monorepo ~installed ?switch_root ()
-        in
-        whole := Some index;
-        index
-  in
+  let build_index () = fst (Lazy.force views) in
+  let whole_index () = Lazy.force (snd (Lazy.force views)) in
   (build_index, whole_index)
 
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter

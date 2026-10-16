@@ -16,4 +16,5 @@
   console
   console-eio
   version
-  project-index))
+  project-index
+  project-index.code))
