@@ -82,6 +82,21 @@ let check_build ~name files path expected () =
     path expected
     (tag (Merlint.Type_kind.classify ~root ~path ()))
 
+(* A test's runtime output under the default context can hold a directory
+   symlink back to an ancestor ([_build/_tests/latest] is one, and a loop is
+   easy to leave behind). Following it would meet the unit again under a
+   second path, read as two libraries defining one name. *)
+let check_symlink ~name () =
+  let root =
+    build_root name
+      [ ("_build/default/pkg/lib/.fix.objs/byte/colour.cmti", colour) ]
+  in
+  let link = Filename.concat root "_build/default/pkg/lib/loop" in
+  if not (Sys.file_exists link) then Unix.symlink ".." link;
+  Alcotest.(check string)
+    "Colour.t" "transparent"
+    (tag (Merlint.Type_kind.classify ~root ~path:"Colour.t" ()))
+
 let check_library_of ?enclosing path expected () =
   Alcotest.(check string)
     path expected
@@ -151,6 +166,9 @@ let tests =
           ("_build/install/default/lib/a/twin.cmti", colour);
         ]
         "Twin.t" "unknown" );
+    ( "a symlinked directory is not walked",
+      `Quick,
+      check_symlink ~name:"tk_default_symlink" );
     ( "executable units are not indexed",
       `Quick,
       check_build ~name:"tk_default_exe"
