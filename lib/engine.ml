@@ -812,15 +812,48 @@ let outside_cram_tests index requested_set =
     (List.filter (fun file -> not (Project_index.in_cram_test index file)))
     requested_set
 
-(* One whole analysis pass over [backend], optionally on [pool] with its source
-   parses on [service]'s domain. It returns the finished result, so the caller
-   is left holding the backend's lifetime and nothing else. [requested_set] is
-   the caller's [?analyze_set] as given, which the derived file set below
-   shadows and the unclaimed accounting still needs. *)
-let analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
+(* The rules over [analyze_set], once [build] has made what they read: the
+   set is fixed and nothing has read a typed tree yet, so what the caller
+   builds here is what the rules will read, the set's own files and what each
+   enabled project rule says it reads beyond them. *)
+let run_rules ?pool ?profiling ?build ~include_vendored ~project_ctx
+    ~project_root ~enabled_rules analyze_set =
+  build_project_reads build enabled_rules project_ctx;
+  Fs.reset_stats ();
+  Probe_events.analysis ~project_root ~files:(List.length analyze_set)
+    ~rules:(List.length enabled_rules)
+  @@ fun () ->
+  run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
+    ~project_root ~enabled_rules analyze_set
+
+(* [k pool service], with the pool a run over [files] files spreads its rules
+   on and the domain its source parses run on. Each domain of a pool takes part
+   in every stop-the-world minor collection while it lives, so the pool is as
+   wide as the files, at most {!Fs.default_domain_count}, and absent when there
+   is one file or no [domain_mgr]: then the rules and the parses run on the
+   calling domain. *)
+let with_pool ?domain_mgr ~files k =
+  match domain_mgr with
+  | Some dm when files > 1 ->
+      let domain_count = min files (Fs.default_domain_count ()) in
+      Fs.with_pool dm ~domain_count (fun pool ->
+          Eio.Switch.run @@ fun sw ->
+          (* The pool's domains run the rules; the source parses they force
+             run on one more domain, so a parse waiting for the compiler-libs
+             lock suspends its fiber rather than stopping a rule domain. *)
+          k (Some pool) (Some (Merlin.Cl_lock.Service.v ~sw dm)))
+  | Some _ | None -> k None None
+
+(* One whole analysis pass over [backend]. The index and the file set are
+   derived on the calling domain; the rules then run on a pool as wide as that
+   set ({!with_pool}). It returns the finished result, so the caller is left
+   holding the backend's lifetime and nothing else. [requested_set] is the
+   caller's [?analyze_set] as given, which the derived file set below shadows
+   and the unclaimed accounting still needs. *)
+let analyse ?domain_mgr ?profiling ?bail ?build ?watch ~load_file ~filter
     ~requested_set ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
     ~include_vendored ~backend project_root =
-  let idx = lazy (index ?pool ()) in
+  let idx = lazy (index ()) in
   let idx_value = Lazy.force idx in
   let requested_set = outside_cram_tests idx_value requested_set in
   let whole_idx =
@@ -831,6 +864,7 @@ let analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
       ~include_vendored idx_value
     |> drop_excluded_files ~project_root ~exclude
   in
+  with_pool ?domain_mgr ~files:(List.length analyze_set) @@ fun pool service ->
   let _config, project_ctx, enabled_rules, reading =
     setup_analysis ~filter ~analyze_set ?watch ~index:idx
       ~whole_project_index:whole_idx ~index_is_partial
@@ -840,17 +874,9 @@ let analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
         Merlin.imports backend (Context.string_of_path file))
       project_root
   in
-  (* The set is fixed above and nothing has read a typed tree yet, so what the
-     caller builds here is what the rules will read: the set's own files, and
-     what each enabled project rule says it reads beyond them. *)
-  build_project_reads build enabled_rules project_ctx;
-  Fs.reset_stats ();
   let files_analyzed = List.length analyze_set in
   let project_results, file_results =
-    Probe_events.analysis ~project_root ~files:files_analyzed
-      ~rules:(List.length enabled_rules)
-    @@ fun () ->
-    run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
+    run_rules ?pool ?profiling ?build ~include_vendored ~project_ctx
       ~project_root ~enabled_rules analyze_set
   in
   log_index_stats idx_value;
@@ -902,23 +928,11 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ?fs ~cmt_cache ~root_dir:project_root () in
-  let analyse ?pool ?service () =
-    analyse ?pool ?service ?profiling ?bail ?build ?watch ~load_file ~filter
-      ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
-      ~index_is_partial ~exclude ~include_vendored ~backend project_root
-  in
   Fun.protect
     ~finally:(fun () ->
       log_fs_stats ();
       Merlin.close backend)
     (fun () ->
-      match domain_mgr with
-      | None -> analyse ()
-      | Some dm ->
-          (* The pool's domains run the rules; the source parses they force
-             run on one more domain, so a parse waiting for the compiler-libs
-             lock suspends its fiber rather than stopping a rule domain. *)
-          Fs.with_pool dm (fun pool ->
-              Eio.Switch.run @@ fun sw ->
-              let service = Merlin.Cl_lock.Service.v ~sw dm in
-              analyse ~pool ~service ()))
+      analyse ?domain_mgr ?profiling ?bail ?build ?watch ~load_file ~filter
+        ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
+        ~index_is_partial ~exclude ~include_vendored ~backend project_root)

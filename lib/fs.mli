@@ -51,6 +51,10 @@ val parallel_map : Eio.Executor_pool.t -> 'a list -> ('a -> 'b) -> 'b list
     with no global mutable state, which qualifies; rules that mutate shared
     accumulators must serialise on their own. *)
 
+val default_domain_count : unit -> int
+(** [default_domain_count ()] is the runtime's recommended domain count, minus
+    the calling domain, with a floor of one. *)
+
 val with_pool :
   _ Eio.Domain_manager.t ->
   ?domain_count:int ->
@@ -59,6 +63,5 @@ val with_pool :
 (** [with_pool dm ?domain_count k] creates a fresh [Eio.Executor_pool] in a
     scoped [Eio.Switch] and runs [k] with it; the pool is torn down when [k]
     returns. Use this once at the top of a pipeline so every downstream
-    {!val-parallel_map} shares the same pool. [domain_count] defaults to the
-    runtime's recommended count, minus the calling domain, with a floor of one.
-*)
+    {!val-parallel_map} shares the same pool. [domain_count] defaults to
+    {!default_domain_count}. *)

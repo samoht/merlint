@@ -38,8 +38,8 @@ let run_e605 root =
       let result =
         Eio_main.run @@ fun env ->
         let fs = Eio.Stdenv.fs env in
-        let index ?pool () =
-          Project_index.build ~installed:Project_index.Skip ?pool ~fs
+        let index () =
+          Project_index.build ~installed:Project_index.Skip ~fs
             ~monorepo:(Fpath.v root) ()
         in
         Engine.run ~fs

@@ -752,7 +752,7 @@ let analyse_repaired ~repair ~project_root analyse result =
 
 let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
-    (build_index : ?pool:Eio.Executor_pool.t -> unit -> Project_index.t)
+    (build_index : unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
     ~exclude ~include_vendored =
   let profiling_state =
@@ -1123,11 +1123,11 @@ let index_roots_of_files = function
   | [] -> None
   | xs -> Some (List.map resolve_index_root xs)
 
-let build_project_index ~fs ~monorepo ?roots ?pool ?installed ?switch_root () =
+let build_project_index ~fs ~monorepo ?roots ?installed ?switch_root () =
   let t0 = Unix.gettimeofday () in
   let idx =
-    Project_index.build ?pool ~cache:true ?roots ?installed ?switch_root ~fs
-      ~monorepo ()
+    Project_index.build ~cache:true ?roots ?installed ?switch_root ~fs ~monorepo
+      ()
   in
   Log.info (fun m ->
       m "Project_index.build: %.0f ms" ((Unix.gettimeofday () -. t0) *. 1000.0));
@@ -1163,12 +1163,12 @@ let installed_index_mode rule_filter =
 let project_indexes ~fs ~monorepo ~installed ~index_roots =
   let switch_root = Option.map Fpath.v (Sys.getenv_opt "OPAM_SWITCH_PREFIX") in
   let scoped = ref None in
-  let build_index ?pool () =
+  let build_index () =
     match !scoped with
     | Some index -> index
     | None ->
         let index =
-          build_project_index ~fs ~monorepo ?roots:index_roots ~installed ?pool
+          build_project_index ~fs ~monorepo ?roots:index_roots ~installed
             ?switch_root ()
         in
         scoped := Some index;

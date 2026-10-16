@@ -7,10 +7,7 @@ let test_run_empty_filter () =
   | Ok filter ->
       Eio_main.run @@ fun env ->
       let fs = Eio.Stdenv.fs env in
-      let index ?pool () =
-        ignore pool;
-        Project_index.build ~fs ~monorepo:(Fpath.v ".") ()
-      in
+      let index () = Project_index.build ~fs ~monorepo:(Fpath.v ".") () in
       let result =
         Engine.run ~fs
           ~load_file:(fun f -> In_channel.with_open_text f In_channel.input_all)
@@ -63,9 +60,8 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
   | Ok filter ->
       Eio_main.run @@ fun env ->
       let fs = Eio.Stdenv.fs env in
-      let index ?pool () =
-        ignore pool;
-        Project_index.build ~installed:Project_index.Skip ?pool ~fs
+      let index () =
+        Project_index.build ~installed:Project_index.Skip ~fs
           ~monorepo:(Fpath.v root) ()
       in
       Engine.run ~fs ~load_file ~filter ?analyze_set ?watch ~index root
@@ -608,9 +604,77 @@ let test_names_the_rules_reading_a_file () =
       Alcotest.(check (list string)) "alpha.ml" [ "E005" ] (reading [ alpha ]);
       Alcotest.(check (list string)) "nothing watched" [] (reading []))
 
+(* A domain manager that counts the domains asked of it and runs each one on
+   [inner]. *)
+module Counting_mgr = struct
+  type t = {
+    inner : Eio.Domain_manager.ty Eio.Resource.t;
+    asked : int Atomic.t;
+  }
+
+  let run t fn =
+    Atomic.incr t.asked;
+    let (Eio.Resource.T (inner, ops)) = t.inner in
+    let module M = (val Eio.Resource.get ops Eio.Domain_manager.Pi.Mgr) in
+    M.run inner fn
+
+  let run_raw t fn =
+    Atomic.incr t.asked;
+    Eio.Domain_manager.run_raw t.inner fn
+end
+
+(* The domains a run over [analyze_set] asks for, every rule enabled. *)
+let domains_asked root analyze_set =
+  match Filter.parse "all" with
+  | Error msg -> Alcotest.failf "Failed to create filter: %s" msg
+  | Ok filter ->
+      Eio_main.run @@ fun env ->
+      let fs = Eio.Stdenv.fs env in
+      let asked = Atomic.make 0 in
+      let domain_mgr =
+        Eio.Resource.T
+          ( {
+              Counting_mgr.inner =
+                (Eio.Stdenv.domain_mgr env
+                  :> Eio.Domain_manager.ty Eio.Resource.t);
+              asked;
+            },
+            Eio.Domain_manager.Pi.mgr (module Counting_mgr) )
+      in
+      let index () =
+        Project_index.build ~installed:Project_index.Skip ~fs
+          ~monorepo:(Fpath.v root) ()
+      in
+      ignore
+        (Engine.run ~domain_mgr ~fs ~load_file:read_file ~filter
+           ~analyze_set:(List.map Fpath.v analyze_set)
+           ~index root);
+      Atomic.get asked
+
+(* A pool's domains take part in every stop-the-world minor collection of the
+   run, the sequential index build's included: on a host at load 75 a one-file
+   lint spent 4.6 to 45 s with the machine-wide pool and 3.1 to 8.2 s without
+   one, for the same findings. A run asks for no more domains than it has files
+   to spread over them, beside the one that parses for them, and a run over a
+   single file asks for none. A pool sized by the machine instead of by the
+   work fails both. *)
+let test_a_pool_is_as_wide_as_the_files () =
+  with_temp_dir (fun root ->
+      fuzz_shape_project root;
+      let alpha = Filename.concat root "lib/alpha.ml" in
+      let fuzz = Filename.concat root "fuzz/fuzz.ml" in
+      Alcotest.(check int)
+        "one file, no domain" 0
+        (domains_asked root [ alpha ]);
+      Alcotest.(check bool)
+        "two files, at most two domains and the parse domain" true
+        (domains_asked root [ alpha; fuzz ] <= 3))
+
 let suite =
   ( "engine",
     [
+      Alcotest.test_case "a pool is as wide as the files" `Quick
+        test_a_pool_is_as_wide_as_the_files;
       Alcotest.test_case "names the rules reading a file" `Quick
         test_names_the_rules_reading_a_file;
       Alcotest.test_case "multi-root same-named drivers" `Quick
