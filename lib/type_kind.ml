@@ -64,23 +64,35 @@ let rec scan tbl ~suffix dir =
               Hashtbl.replace tbl key (Fpath.to_string path))
         entries
 
-let byte_units ~suffix acc dir =
+let byte_units acc dir =
   match Sys.readdir (Fpath.to_string dir) with
   | exception Sys_error _ -> acc
   | entries ->
       Array.fold_left
         (fun acc entry ->
-          if Filename.check_suffix entry suffix then
-            (Filename.remove_extension entry, Fpath.(to_string (dir / entry)))
-            :: acc
-          else acc)
+          match Filename.extension entry with
+          | (".cmti" | ".cmt") as ext ->
+              ( ext,
+                Filename.remove_extension entry,
+                Fpath.(to_string (dir / entry)) )
+              :: acc
+          | _ -> acc)
         acc entries
 
-(* The units of the default context's libraries, as [(name, path)] for files
-   ending in [suffix]. They sit in [.<lib>.objs/byte]; every other dot
+(* A directory itself, not a symlink to one: a test's runtime output in the
+   build tree can link back to an ancestor. *)
+let is_real_dir path =
+  match Unix.lstat (Fpath.to_string path) with
+  | { Unix.st_kind = Unix.S_DIR; _ } -> true
+  | _ -> false
+  | exception Unix.Unix_error _ -> false
+
+(* The units of the default context's libraries, as [(extension, name, path)]
+   for their [.cmti] and [.cmt] files, in one walk. They sit in [.<lib>.objs/byte]; every other dot
    directory is skipped, among them an executable's [.<exe>.eobjs], which no
-   other unit can name. *)
-let rec default_units ~suffix acc dir =
+   other unit can name, and so is every [_] directory, which dune never builds
+   into (a test's [_build/_tests] output). *)
+let rec default_units acc dir =
   match Sys.readdir (Fpath.to_string dir) with
   | exception Sys_error _ -> acc
   | entries ->
@@ -89,9 +101,10 @@ let rec default_units ~suffix acc dir =
           let path = Fpath.(dir / entry) in
           if String.starts_with ~prefix:"." entry then
             if Filename.check_suffix entry ".objs" then
-              byte_units ~suffix acc Fpath.(path / "byte")
+              byte_units acc Fpath.(path / "byte")
             else acc
-          else if is_dir path then default_units ~suffix acc path
+          else if String.starts_with ~prefix:"_" entry then acc
+          else if is_real_dir path then default_units acc path
           else acc)
         acc entries
 
@@ -124,9 +137,14 @@ let cmti_index root =
       let opam = Fpath.(v root / "_opam" / "lib") in
       (* Within a root, .cmti interfaces take priority; .cmt implementations
          then fill in modules that ship no .mli (e.g. eio's Eio__Fs). *)
+      let units = default_units [] default in
       List.iter
         (fun suffix ->
-          add_default tbl ambiguous (default_units ~suffix [] default))
+          add_default tbl ambiguous
+            (List.filter_map
+               (fun (ext, key, path) ->
+                 if String.equal ext suffix then Some (key, path) else None)
+               units))
         [ ".cmti"; ".cmt" ];
       List.iter
         (fun dir ->
