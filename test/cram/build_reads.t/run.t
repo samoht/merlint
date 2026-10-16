@@ -34,6 +34,20 @@ scoped one.
   $ merlint -v --build -r E610 app/lib/screen.ml 2>&1 | grep -c '^Project_index.build'
   1
 
+E610 over a test file and E956 over any library stanza ask the whole
+project's index, while every rule reports over the run's own. Both come from
+one scan of the tree: the run's index is a view of the same partials, so the
+log prints one build,
+
+  $ merlint -v -r E610+E956 app/test/test_nowhere.ml 2>&1 | grep -c '^Project_index.build'
+  1
+
+and a rule that reports over the run's packages finds what it found over a
+scan of its own:
+
+  $ merlint -r E718 app/test/test_nowhere.ml 2>&1 | grep -e '^  - '
+    - app/fuzz/dune:1:0: Fuzz directory 'app/fuzz/' is missing --gen-corpus in fuzz dune rule
+
 `test_gauge.ml` names `gauge.ml`, which the sibling package provides, so the
 index settles it: the run asks dune for the test's own directory and reads no
 typed tree at all.
