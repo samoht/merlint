@@ -98,6 +98,7 @@ let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
         None
     | Some lib ->
         if Project_index.Library.is_virtual_implementation lib then None
+        else if Project_index.Library.linked_whole lib then None
         else if stubs_stanza && Project_index.Library.has_foreign_stubs lib then
           None
         else
@@ -161,7 +162,8 @@ let rule =
        [wire.ml] of library [spy] is [Spy__Wire], never [Wire]), so doc \
        comments and source-basename collisions cannot mask a dead entry. \
        Remove the entry or use the library. [(re_export ...)] entries, stanzas \
-       with [-linkall], C-shipping libraries under [(foreign_stubs ...)] \
+       with [-linkall], libraries built with [-linkall] in their \
+       [(library_flags ...)], C-shipping libraries under [(foreign_stubs ...)] \
        stanzas, virtual-library implementations, and stanzas with missing, \
        stale or partial artefacts (the truncated ones a failed compilation \
        leaves) are not flagged."
