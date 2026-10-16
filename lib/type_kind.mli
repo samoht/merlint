@@ -61,13 +61,17 @@ val library_of : ?enclosing:string -> string -> string
 val classify :
   root:string -> ?locals:locals -> ?lib:string -> path:string -> unit -> t
 (** [classify ~root ~path ()] resolves the fully qualified type [path] against
-    the project's built interfaces under [root], memoised. Follows module
-    aliases, reads a type re-exported via [include module type of], and reads a
-    [.cmt] implementation for modules with no [.mli]. [?lib] retries a short
-    sibling reference as a sub-unit of library [lib]; [?locals] resolves a path
-    headed by one of the citing unit's own modules from the typechecker's
-    recorded module type. Reads cmt files purely; never touches [Env] /
-    [Load_path]. *)
+    the project's built interfaces under [root], memoised. The interfaces are
+    read from [root]'s default build context first (what [dune build @check]
+    leaves for an in-tree package), then its install layout, then the opam
+    switch, and the first that holds a unit is the one read. A unit name that
+    two libraries of the default context both define resolves to
+    {!constructor-Unknown}. Follows module aliases, reads a type re-exported via
+    [include module type of], and reads a [.cmt] implementation for modules with
+    no [.mli]. [?lib] retries a short sibling reference as a sub-unit of library
+    [lib]; [?locals] resolves a path headed by one of the citing unit's own
+    modules from the typechecker's recorded module type. Reads cmt files purely;
+    never touches [Env] / [Load_path]. *)
 
 val has_value : root:string -> ?locals:locals -> path:string -> unit -> bool
 (** [has_value ~root ~path ()] checks that a value is exported by the resolved

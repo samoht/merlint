@@ -36,10 +36,17 @@ let names_local locals path =
   | None -> false
   | Some l -> Hashtbl.mem l.modules (head path)
 
-(* [.cmti] basename without extension (e.g. "x509__Key_type") -> path, scanned
-   once per project root from both the project's install layout and the opam
-   switch, so external (e.g. eio, bytesrw, cmarkit) types resolve too. *)
+(* [.cmti] basename without extension (e.g. "x509__Key_type") -> path, built
+   once per project root from three roots in precedence order: the default
+   build context, which a plain [dune build @check] keeps current for every
+   in-tree package; the project's install layout; and the opam switch, so
+   external (e.g. eio, bytesrw, cmarkit) types resolve too. A root's own
+   interfaces win over any later root's, so a stale install never overrides a
+   freshly built unit. *)
 let indexes : (string, (string, string) Hashtbl.t) Hashtbl.t = Hashtbl.create 4
+
+let is_dir path =
+  try Sys.is_directory (Fpath.to_string path) with Sys_error _ -> false
 
 let rec scan tbl ~suffix dir =
   match Sys.readdir (Fpath.to_string dir) with
@@ -48,33 +55,103 @@ let rec scan tbl ~suffix dir =
       Array.iter
         (fun entry ->
           let path = Fpath.(dir / entry) in
-          if
-            try Sys.is_directory (Fpath.to_string path)
-            with Sys_error _ -> false
-          then scan tbl ~suffix path
+          if is_dir path then scan tbl ~suffix path
           else if Filename.check_suffix entry suffix then
-            (* first writer wins: prefer the project's own install over opam,
-               and a .cmti interface over a .cmt implementation *)
+            (* first writer wins: an earlier root, and a .cmti interface over
+               a .cmt implementation *)
             let key = Filename.remove_extension entry in
             if not (Hashtbl.mem tbl key) then
               Hashtbl.replace tbl key (Fpath.to_string path))
         entries
 
+let byte_units acc dir =
+  match Sys.readdir (Fpath.to_string dir) with
+  | exception Sys_error _ -> acc
+  | entries ->
+      Array.fold_left
+        (fun acc entry ->
+          match Filename.extension entry with
+          | (".cmti" | ".cmt") as ext ->
+              ( ext,
+                Filename.remove_extension entry,
+                Fpath.(to_string (dir / entry)) )
+              :: acc
+          | _ -> acc)
+        acc entries
+
+(* A directory itself, not a symlink to one: a test's runtime output in the
+   build tree can link back to an ancestor. *)
+let is_real_dir path =
+  match Unix.lstat (Fpath.to_string path) with
+  | { Unix.st_kind = Unix.S_DIR; _ } -> true
+  | _ -> false
+  | exception Unix.Unix_error _ -> false
+
+(* The units of the default context's libraries, as [(extension, name, path)]
+   for their [.cmti] and [.cmt] files, in one walk. They sit in [.<lib>.objs/byte]; every other dot
+   directory is skipped, among them an executable's [.<exe>.eobjs], which no
+   other unit can name, and so is every [_] directory, which dune never builds
+   into (a test's [_build/_tests] output). *)
+let rec default_units acc dir =
+  match Sys.readdir (Fpath.to_string dir) with
+  | exception Sys_error _ -> acc
+  | entries ->
+      Array.fold_left
+        (fun acc entry ->
+          let path = Fpath.(dir / entry) in
+          if String.starts_with ~prefix:"." entry then
+            if Filename.check_suffix entry ".objs" then
+              byte_units acc Fpath.(path / "byte")
+            else acc
+          else if String.starts_with ~prefix:"_" entry then acc
+          else if is_real_dir path then default_units acc path
+          else acc)
+        acc entries
+
+(* Two libraries of one workspace may define the same unit name (private test
+   helpers often do). Which one a citing unit sees depends on its own load
+   path, so such a name is recorded in [ambiguous] and later dropped from the
+   index: its types stay unresolved rather than read from the wrong library or
+   from an install. *)
+let add_default tbl ambiguous units =
+  let found = Hashtbl.create 1024 in
+  List.iter
+    (fun (key, path) ->
+      if not (Hashtbl.mem tbl key) then
+        match Hashtbl.find_opt found key with
+        | None -> Hashtbl.replace found key path
+        | Some p when String.equal p path -> ()
+        | Some _ -> Hashtbl.replace ambiguous key ())
+    units;
+  Hashtbl.iter (fun key path -> Hashtbl.replace tbl key path) found
+
 let cmti_index root =
   match Hashtbl.find_opt indexes root with
   | Some tbl -> tbl
   | None ->
-      let tbl = Hashtbl.create 4096 in
+      let tbl = Hashtbl.create 4096 and ambiguous = Hashtbl.create 64 in
+      let default = Fpath.v (Dune.Root.default_context_dir root) in
       let install =
         Fpath.(v (Dune.Root.build_dir root) / "install" / "default" / "lib")
       in
       let opam = Fpath.(v root / "_opam" / "lib") in
-      (* .cmti interfaces take priority; .cmt implementations then fill in
-         modules that ship no .mli (e.g. eio's Eio__Fs). *)
-      scan tbl ~suffix:".cmti" install;
-      scan tbl ~suffix:".cmti" opam;
-      scan tbl ~suffix:".cmt" install;
-      scan tbl ~suffix:".cmt" opam;
+      (* Within a root, .cmti interfaces take priority; .cmt implementations
+         then fill in modules that ship no .mli (e.g. eio's Eio__Fs). *)
+      let units = default_units [] default in
+      List.iter
+        (fun suffix ->
+          add_default tbl ambiguous
+            (List.filter_map
+               (fun (ext, key, path) ->
+                 if String.equal ext suffix then Some (key, path) else None)
+               units))
+        [ ".cmti"; ".cmt" ];
+      List.iter
+        (fun dir ->
+          scan tbl ~suffix:".cmti" dir;
+          scan tbl ~suffix:".cmt" dir)
+        [ install; opam ];
+      Hashtbl.iter (fun key () -> Hashtbl.remove tbl key) ambiguous;
       Hashtbl.replace indexes root tbl;
       tbl
 
