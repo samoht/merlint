@@ -1,0 +1,4 @@
+(library
+ (name test_fix)
+ (libraries fmt)
+ (flags :standard -warn-error -a))
