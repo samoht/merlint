@@ -638,9 +638,12 @@ let print_exclusion_stats all_excluded =
    summary line, and the profiling tables when asked for. The count leads every
    run, zero included, so a verdict over nothing is never read as a verdict
    over the tree. *)
+let print_header files_analyzed =
+  Fmt.pr "Running merlint analysis...@.@.Analyzing %d files@.@." files_analyzed
+
 let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
     ~skipped ~failed ~repaired ~excluded ~profiling issues =
-  Fmt.pr "Running merlint analysis...@.@.Analyzing %d files@.@." files_analyzed;
+  print_header files_analyzed;
   print_exclusion_stats excluded;
   let issues_by_category = group_issues_by_category issues in
   print_categorized_issues issues_by_category;
@@ -750,27 +753,66 @@ let analyse_repaired ~repair ~project_root analyse result =
   | `Built_unread -> (true, result)
   | `Built_read -> (true, analyse ())
 
-let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
-    ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
-    (build_index : unit -> Project_index.t)
-    (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
-    ~exclude ~include_vendored =
-  let profiling_state =
-    if show_profile then Some (Merlint.Profiling.v ()) else None
+(* The new contents go to a sibling file renamed over [file], which keeps its
+   permissions: a reader sees the old file or the new one, and a file the user
+   cannot write in place (a read-only checkout) is replaced as a whole. *)
+let replace_file ~fs file content =
+  let path = Eio.Path.(fs / Fpath.to_string file) in
+  let perm = (Eio.Path.stat ~follow:true path).perm in
+  let tmp =
+    Eio.Path.(fs / Fpath.to_string (Fpath.add_ext "merlint-fix" file))
   in
-  log_analysing analyze_set;
-  let analyse () =
-    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?watch
-      ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
-      ~index_is_partial analyze_set analyze_roots build_index whole_index
-      project_root
+  Eio.Path.save ~create:(`Or_truncate perm) tmp content;
+  Eio.Path.rename tmp path
+
+(* [--fix]: each finding's edits are applied together or not at all, a finding
+   whose edits overlap one applied before it is left, and every file is
+   rewritten only once all of them apply. The findings left are the run's. *)
+let fix_findings ~fs ~json_output ~files_analyzed issues =
+  let sorted = List.sort Merlint.Rule.Run.compare issues in
+  let applied, left =
+    Merlint.Edit.select
+      (List.map (fun r -> (r, Merlint.Rule.Run.edits r)) sorted)
   in
-  let result = analyse () in
-  (* The engine has built the index by now, so this reads it for free. *)
-  refuse_unselected ~json_output ~project_root scopes (build_index ());
-  let repaired, result =
-    analyse_repaired ~repair ~project_root analyse result
+  let files = Merlint.Edit.by_file (List.concat_map snd applied) in
+  let path file = Eio.Path.(fs / Fpath.to_string file) in
+  let rewrite (file, edits) =
+    match Merlint.Edit.apply edits (Eio.Path.load (path file)) with
+    | Ok content -> (file, content)
+    | Error msg ->
+        Fmt.epr "merlint: %a: %s; no file was rewritten.@." Fpath.pp file msg;
+        Stdlib.exit Merlint_doc.Exit_status.refused
   in
+  List.map rewrite files
+  |> List.iter (fun (file, content) -> replace_file ~fs file content);
+  if not json_output then begin
+    print_header files_analyzed;
+    List.iter
+      (fun (file, edits) ->
+        let n = List.length edits in
+        Fmt.pr "%a: %d edit%s@." Fpath.pp
+          (Merlint.Loc.current_dir_relative file)
+          n
+          (if n = 1 then "" else "s"))
+      files;
+    List.iter
+      (fun r ->
+        Fmt.kstr relativize_rendered_issue "%a: [%s] %s"
+          Fmt.(option ~none:(any "(global)") Merlint.Location.pp)
+          (Merlint.Rule.Run.location r)
+          (Merlint.Rule.Run.code r)
+          (Merlint.Rule.Run.message r)
+        |> Fmt.pr "- %s (no edit)@.")
+      left;
+    if files <> [] || left <> [] then Fmt.pr "@.";
+    Fmt.pr "Fixed %d of %d findings.@." (List.length applied)
+      (List.length issues)
+  end;
+  left
+
+(* The run's report, with [--fix] applied first, and its exit status. *)
+let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
+    result =
   let {
     Merlint.Engine.issues = all_issues;
     excluded = all_excluded;
@@ -790,16 +832,43 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
      nothing about. *)
   let unchecked_files = unresolved_files @ uncompilable_files in
   let unchecked = List.length unchecked_files + List.length unclaimed_files in
+  let all_issues =
+    if fix then fix_findings ~fs ~json_output ~files_analyzed all_issues
+    else all_issues
+  in
   if json_output then
     print_json_report ~project_root ~files_analyzed ~rules_applied
       ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded:all_excluded
       ~reading all_issues
-  else
+  else if not fix then
     print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
-      ~skipped ~failed ~repaired ~excluded:all_excluded
-      ~profiling:profiling_state all_issues;
+      ~skipped ~failed ~repaired ~excluded:all_excluded ~profiling all_issues;
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
+
+let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
+    ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
+    (build_index : unit -> Project_index.t)
+    (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
+    ~exclude ~include_vendored ~fix =
+  let profiling_state =
+    if show_profile then Some (Merlint.Profiling.v ()) else None
+  in
+  log_analysing analyze_set;
+  let analyse () =
+    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?watch
+      ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
+      ~index_is_partial analyze_set analyze_roots build_index whole_index
+      project_root
+  in
+  let result = analyse () in
+  (* The engine has built the index by now, so this reads it for free. *)
+  refuse_unselected ~json_output ~project_root scopes (build_index ());
+  let repaired, result =
+    analyse_repaired ~repair ~project_root analyse result
+  in
+  report ~fs ~json_output ~fix ~skipped ~repaired ~profiling:profiling_state
+    project_root result
 
 (* merlint asked dune for the artefacts its typedtree-backed rules read and did
    not get them. A run that could not build cannot tell a clean tree from an
@@ -1193,7 +1262,7 @@ let project_indexes ~fs ~monorepo ~installed ~index_roots =
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
     ?(include_vendored = false) ?(json_output = false)
-    ?(overlay = Overlay.empty) ?watch files =
+    ?(overlay = Overlay.empty) ?watch ?(fix = false) files =
   let load_file = Overlay.load overlay (load_file_via_eio fs) in
   let files, project_root =
     match redirect_analysis files with
@@ -1238,7 +1307,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     build_index whole_index rule_filter show_profile ~bail
     ~exclude:(exclude_patterns @ Overlay.absent ~root:project_root overlay)
-    ~include_vendored
+    ~include_vendored ~fix
 
 let files =
   let doc =
@@ -1300,6 +1369,16 @@ let build_flag =
      analysis."
   in
   Arg.(value & flag & info [ "build" ] ~doc)
+
+let fix_flag =
+  let doc =
+    "Apply the rewrite each finding carries to the file it names, and report \
+     each finding that carries none, or whose rewrite overlaps one applied \
+     before it, as $(i,FILE:LINE:COL: [CODE] MESSAGE (no edit)). Prints the \
+     number of edits made in each file and $(i,Fixed N of M findings.); the \
+     exit status is that of a run that found only the findings left."
+  in
+  Arg.(value & flag & info [ "fix" ] ~doc)
 
 (* Load the merlint.toml governing this run before anything else does, so a
    config merlint refuses ends the run as the user error it is rather than as an
@@ -1375,10 +1454,21 @@ let parse_overlay = function
           Fmt.epr "merlint: %s@." msg;
           Stdlib.exit Merlint_doc.Exit_status.refused)
 
+(* A fix rewrites the files on disk, and an overlay has the run read others in
+   their place: the edits would land on bytes the rules never saw. *)
+let refuse_fix_with_overlay ~fix overlay =
+  if fix && Option.is_some overlay then begin
+    Fmt.epr
+      "merlint: --fix rewrites the files on disk, and --overlay has the run \
+       read other contents in their place.@.";
+    Stdlib.exit Merlint_doc.Exit_status.refused
+  end
+
 let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
-    ~include_vendored ~overlay ~reading files () =
+    ~include_vendored ~overlay ~reading ~fix files () =
   check_configuration files;
   refuse_missing_paths files;
+  refuse_fix_with_overlay ~fix overlay;
   if show_config then show_configuration files
   else
     let rule_filter = parse_rule_filter rules_spec in
@@ -1396,16 +1486,17 @@ let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
     analyze_files mgr clock fs domain_mgr ~exclude_patterns ?rule_filter
       ~show_profile ~build ~bail ~include_vendored ~json_output ~overlay
       ~watch:(List.map resolve_cli_path reading)
-      files
+      ~fix files
 
 let analyze_term =
   let json_log_reporter ~app:_ ~base:_ () = Observe.reporter () in
   Term.(
-    const (fun e r p bail c b vendored overlay reading f u ->
+    const (fun e r p bail c b vendored overlay reading fix f u ->
         main e r ~show_profile:p ~show_config:c ~build:b ~bail
-          ~include_vendored:vendored ~overlay ~reading f u)
+          ~include_vendored:vendored ~overlay ~reading ~fix f u)
     $ exclude_flag $ rules_flag $ profile_flag $ bail_flag $ show_config_flag
-    $ build_flag $ include_vendored_flag $ overlay_flag $ reading_flag $ files
+    $ build_flag $ include_vendored_flag $ overlay_flag $ reading_flag
+    $ fix_flag $ files
     $ Observe.setup ~json_reporter:(Some json_log_reporter) "merlint")
 
 let exits = Merlint_doc.Exit_status.exits

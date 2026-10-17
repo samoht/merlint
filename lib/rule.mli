@@ -212,6 +212,10 @@ module Run : sig
   (** [measure result] is the quantity the rule bounds, if it bounds one: E005's
       line count. *)
 
+  val edits : result -> Edit.t list
+  (** [edits result] is the rewrite that resolves the issue, [[]] when it
+      carries none. *)
+
   val compare : result -> result -> int
   (** [compare r1 r2] compares results. *)
 end

@@ -112,6 +112,10 @@ already, by every rule; `--include-vendored` lints the vendored ones), and
 `--bail` stops at the first issue in report order, which is enough to tell
 whether a tree passes.
 
+`--fix` applies the rewrite a finding carries (today E217's `Fmt` helpers
+and E420's odoc links) to the file it names, lists each finding it could not
+rewrite, and exits as a run that found only those.
+
 `--json` prints a single JSON object for editors, CI jobs and git hooks to
 read. It drops the `Dune root:` banner and the summary tables and keeps the
 same exit status, so a JSON run still works as a gate. The object carries the

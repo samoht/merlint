@@ -141,6 +141,9 @@ module Doc : sig
 
   val loc : t -> Merlin.Location.t
   (** [loc d] is the source location of the documentation comment. *)
+
+  val offset : t -> int
+  (** [offset d] is the byte offset in the file at which {!text} starts. *)
 end
 
 module Item : sig

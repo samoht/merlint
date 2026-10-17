@@ -235,6 +235,7 @@ module Run = struct
   let message (Result (_, _, fmt, issue)) = Issue.message fmt issue
   let location (Result (_, _, _, issue)) = Issue.location issue
   let measure (Result (_, _, _, issue)) = Issue.measure issue
+  let edits (Result (_, _, _, issue)) = Issue.edits issue
 
   let compare (Result (_, _, _, a)) (Result (_, _, _, b)) =
     match Int.compare (Issue.severity b) (Issue.severity a) with

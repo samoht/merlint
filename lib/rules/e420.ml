@@ -234,6 +234,9 @@ let substring_from s start pattern =
   in
   loop start
 
+(* A code span: its content, trimmed, and the offsets of its brackets. *)
+type span = { content : string; first : int; last : int }
+
 let code_spans doc =
   let len = String.length doc in
   let rec loop acc i =
@@ -264,21 +267,34 @@ let code_spans doc =
       | None -> List.rev acc
       | Some stop ->
           let content = String.sub doc (i + 1) (stop - i - 1) |> trim in
-          loop (content :: acc) (stop + 1)
+          loop ({ content; first = i; last = stop } :: acc) (stop + 1)
     else loop acc (i + 1)
   in
   loop [] 0
 
-let check_doc index scope item doc =
+(* The edit that turns [span] into [target]'s link, when the file holds at the
+   span's offset the bytes the comment's text does. *)
+let link_edit ~file ~source doc_text doc span target =
+  let start = File_view.Doc.offset doc + span.first in
+  let len = span.last - span.first + 1 in
+  let source = Lazy.force source in
+  if
+    start + len <= String.length source
+    && String.sub source start len = String.sub doc_text span.first len
+  then [ Edit.v ~file ~start ~stop:(start + len) (link target) ]
+  else []
+
+let check_doc ~file ~source index scope item doc =
   let doc_text = File_view.Doc.text doc in
   let owned = owned_names item doc_text in
   let spans =
     match (leading_code_span doc_text, code_spans doc_text) with
-    | Some leading, first :: rest when trim leading = first -> rest
+    | Some leading, first :: rest when trim leading = first.content -> rest
     | _, spans -> spans
   in
   spans
-  |> List.filter_map (fun reference ->
+  |> List.filter_map (fun span ->
+      let reference = span.content in
       if String_set.mem reference owned || String_set.mem reference predefined
       then None
       else
@@ -287,6 +303,7 @@ let check_doc index scope item doc =
         | Some target ->
             Some
               (Issue.v ~loc:(File_view.Doc.loc doc)
+                 ~edits:(link_edit ~file ~source doc_text doc span target)
                  {
                    documented_name = File_view.Item.name item;
                    reference;
@@ -294,25 +311,28 @@ let check_doc index scope item doc =
                    location = File_view.Doc.loc doc;
                  }))
 
-let rec check_items index scope items =
+let rec check_items ~file ~source index scope items =
   items
   |> List.concat_map (fun item ->
       let here =
         match File_view.Item.doc item with
         | None -> []
-        | Some doc -> check_doc index scope item doc
+        | Some doc -> check_doc ~file ~source index scope item doc
       in
       let component : component =
         { name = File_view.Item.name item; kind = File_view.Item.kind item }
       in
       here
-      @ check_items index (enter scope component) (File_view.Item.children item))
+      @ check_items ~file ~source index (enter scope component)
+          (File_view.Item.children item))
 
 let check (ctx : Context.file) =
   if not (File_kind.is_mli (Context.filename ctx)) then []
   else
     let items = File_view.items (Context.view ctx) in
-    check_items (index items) root_scope items
+    let file = Context.fpath_of_path (Context.file_path ctx) in
+    let source = lazy (Context.content ctx) in
+    check_items ~file ~source (index items) root_scope items
 
 let pp ppf { documented_name; reference; target; location = _ } =
   Fmt.pf ppf

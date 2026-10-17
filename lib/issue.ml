@@ -5,15 +5,17 @@ type 'a t = {
   data : 'a;
   severity : int; (* Higher = more severe, 0 = default *)
   measure : int option;
+  edits : Edit.t list;
 }
 
-let v ?loc ?(severity = 0) ?measure data =
-  { location = loc; data; severity; measure }
+let v ?loc ?(severity = 0) ?measure ?(edits = []) data =
+  { location = loc; data; severity; measure; edits }
 
 let payload t = t.data
 let location t = t.location
 let severity t = t.severity
 let measure t = t.measure
+let edits t = t.edits
 
 let compare a b =
   (* Compare by severity first (descending), then by location *)

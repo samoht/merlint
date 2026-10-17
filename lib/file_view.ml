@@ -1480,6 +1480,7 @@ module Doc = struct
 
   let text (t : t) = t.text
   let loc (t : t) = t.loc
+  let offset (t : t) = t.offset
 end
 
 module Item = struct

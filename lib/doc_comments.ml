@@ -21,7 +21,7 @@ let payload_string (payload : Parsetree.payload) =
       Some doc
   | _ -> None
 
-type comment = { text : string; loc : Location.t }
+type comment = { text : string; loc : Location.t; offset : int }
 type t = { by_range : (int * int, comment) Hashtbl.t }
 
 let position (p : Lexing.position) =
@@ -40,12 +40,23 @@ let comment_of ~filename attrs =
   List.find_map
     (fun (attr : Parsetree.attribute) ->
       if attr.attr_name.txt = "ocaml.doc" then
+        let body =
+          Option.value ~default:"" (payload_string attr.attr_payload)
+        in
+        let text = String.trim body in
+        (* The payload is the bytes between the comment's opening [(**] and
+           its closing [*)], so [text] starts three bytes past the comment,
+           plus the blanks [String.trim] dropped. *)
+        let leading =
+          match Astring.String.find_sub ~sub:text body with
+          | Some i -> i
+          | None -> 0
+        in
         Some
           {
-            text =
-              Option.value ~default:"" (payload_string attr.attr_payload)
-              |> String.trim;
+            text;
             loc = merlin_loc ~filename attr.attr_loc;
+            offset = attr.attr_loc.loc_start.pos_cnum + 3 + leading;
           }
       else None)
     attrs

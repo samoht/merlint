@@ -23,6 +23,7 @@ let () =
       Test_worktree.suite;
       Test_build.suite;
       Test_issue.suite;
+      Test_edit.suite;
       Test_location.suite;
       Test_report.suite;
       Test_engine.suite;
