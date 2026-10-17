@@ -40,7 +40,7 @@ let presence_issues ~loc dir ~has_runtest ~has_fuzz =
 let fuzz_content_issues ~loc dir dune =
   let fuzz_rule =
     Dune.File.rules dune
-    |> List.find_opt (fun rule -> Dune.File.Rule.alias rule = Some "fuzz")
+    |> List.find_opt (fun rule -> List.mem "fuzz" (Dune.File.Rule.aliases rule))
   in
   let run_args =
     match fuzz_rule with
