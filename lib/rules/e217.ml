@@ -77,10 +77,21 @@ let suggestion_for_construct path =
   | last :: _ -> Fmt.str "Fmt.kstr (fun s -> %s s) \"...\"" last
   | [] -> "Fmt.kstr (fun s -> _ s) \"...\""
 
-let is_unary_fmt_str_arg args =
-  match args with
-  | [ arg ] -> Query.Expr.calls arg [ "Fmt"; "str" ]
+(* A partially applied format is a function passed to a mapper, not a string
+   passed to a continuation. Expand aliases before checking its actual result. *)
+let is_formatted_string (expr : T.expression) =
+  Query.Expr.calls expr [ "Fmt"; "str" ]
+  &&
+  match
+    Ocaml_typing.Types.get_desc
+      (Ocaml_typing.Ctype.expand_head expr.exp_env expr.exp_type)
+  with
+  | Tconstr (path, [], _) ->
+      Ocaml_typing.Path.same path Ocaml_typing.Predef.path_string
   | _ -> false
+
+let is_unary_fmt_str_arg args =
+  match args with [ arg ] -> is_formatted_string arg | _ -> false
 
 let is_explicit_output_helper path = Option.is_some (output_helper path)
 
@@ -208,7 +219,7 @@ let visit_expr state (expr : T.expression) =
           let rewriteable =
             if is_explicit_output_helper path then
               match List.rev args with
-              | arg :: _ -> Query.Expr.calls arg [ "Fmt"; "str" ]
+              | arg :: _ -> is_formatted_string arg
               | [] -> false
             else is_unary_fmt_str_arg args
           in
@@ -216,7 +227,7 @@ let visit_expr state (expr : T.expression) =
             flag ~edits:(apply_edit state path expr) (suggestion_for_apply path)
       | _ -> ())
   | Texp_construct (lid, _, [ arg ])
-    when (not lid.loc.loc_ghost) && Query.Expr.calls arg [ "Fmt"; "str" ] ->
+    when (not lid.loc.loc_ghost) && is_formatted_string arg ->
       flag
         ~edits:(construct_edit state lid arg)
         (suggestion_for_construct (Query.Longident.parts lid.txt))
