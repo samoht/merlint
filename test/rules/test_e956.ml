@@ -1,7 +1,7 @@
 (* A library [app] linking [app.dep], whose one unit [app.ml] the project's
    imports reader answers for. No artefact exists on disk, so only a rule that
    reads through that reader can judge the stanza. *)
-let with_project f =
+let with_project ?(files = []) f =
   let dir = Filename.temp_dir "e956-imports" "" in
   let write name contents =
     let path = Filename.concat dir name in
@@ -19,6 +19,7 @@ let with_project f =
       write "lib/dune"
         "(library (name app) (public_name app) (libraries app.dep))\n";
       write "lib/app.ml" "let answer = 1\n";
+      List.iter (fun (name, contents) -> write name contents) files;
       Eio_main.run @@ fun env ->
       let index =
         Project_index.build ~installed:Skip ~fs:(Eio.Stdenv.fs env)
@@ -47,6 +48,52 @@ let test_reads_through_project () =
   Alcotest.(check (list string)) "units asked of the reader" [ "app.ml" ] !asked;
   Alcotest.(check int) "dead entries" 1 (List.length findings)
 
+let closure_findings dir index units =
+  let source = Fpath.(v dir / "lib" / "app.ml") in
+  let ctx =
+    Merlint.Context.project ~config:Merlint.Config.default
+      ~project_root:(Merlint.Context.path dir)
+      ~analyze_set:[ Merlint.Context.path (Fpath.to_string source) ]
+      ~index:(lazy index)
+      ~imports:(fun _ -> Ok units)
+      ()
+  in
+  Merlint.Rule.Run.project Merlint.E956.rule ctx
+
+let test_reexport_cycle () =
+  let files =
+    [
+      ( "dep/dune",
+        "(library (name dep) (public_name app.dep) (libraries (re_export \
+         app.bridge)))\n" );
+      ( "bridge/dune",
+        "(library (name bridge) (public_name app.bridge) (libraries (re_export \
+         app.dep)))\n" );
+      ("bridge/bridge.ml", "let answer = 42\n");
+    ]
+  in
+  with_project ~files @@ fun dir index ->
+  Alcotest.(check int)
+    "transitive unit remains a real use through a cycle" 0
+    (List.length (closure_findings dir index [ "Bridge" ]));
+  Alcotest.(check int)
+    "unused re-export cycle remains dead and terminates" 1
+    (List.length (closure_findings dir index []))
+
+let test_plain_dependency_is_not_reexported () =
+  let files =
+    [
+      ( "dep/dune",
+        "(library (name dep) (public_name app.dep) (libraries app.bridge))\n" );
+      ("bridge/dune", "(library (name bridge) (public_name app.bridge))\n");
+      ("bridge/bridge.ml", "let answer = 42\n");
+    ]
+  in
+  with_project ~files @@ fun dir index ->
+  Alcotest.(check int)
+    "ordinary dependency import does not credit its consumer" 1
+    (List.length (closure_findings dir index [ "Bridge" ]))
+
 let suite =
   let name, cases = Test_helpers.fixture_suite Merlint.E956.rule in
   ( name,
@@ -54,4 +101,8 @@ let suite =
     @ [
         Alcotest.test_case "reads imports through the project" `Quick
           test_reads_through_project;
+        Alcotest.test_case "re-export closure and cycle" `Quick
+          test_reexport_cycle;
+        Alcotest.test_case "ordinary edges do not re-export units" `Quick
+          test_plain_dependency_is_not_reexported;
       ] )

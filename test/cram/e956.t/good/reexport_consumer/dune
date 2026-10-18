@@ -1,0 +1,4 @@
+(library
+ (name reexport_consumer)
+ (public_name pkg.reexport_consumer)
+ (libraries pkg.carrier_two))

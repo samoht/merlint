@@ -20,6 +20,12 @@ umbrella library (re_export ...)s them to its dependents without importing
 them itself. A separate consumer imports [Spy__.Wire] through its internal
 alias without using the public [Spy] entry unit; the dependency is needed
 for that compiling import as well:
+An additional consumer links only [carrier_two], which re-exports the empty
+[carrier_one], which re-exports [pkg.wire]. The compiling consumer imports
+[Wire] without importing either empty carrier. Disabling implicit transitive
+dependencies proves those re-exports supply the import. Their dependency is
+live even though no carrier wrapper appears in the consumer's typed imports.
+
 Build good fixture project:
   $ (cd good && dune build @check)
 
@@ -27,7 +33,7 @@ Build good fixture project:
   Dune root: $TESTCASE_ROOT/good/
   Running merlint analysis...
   
-  Analyzing 6 files
+  Analyzing 7 files
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)

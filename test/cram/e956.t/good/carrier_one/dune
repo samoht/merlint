@@ -1,0 +1,6 @@
+(library
+ (name carrier_one)
+ (public_name pkg.carrier_one)
+ (modules)
+ (libraries
+  (re_export pkg.wire)))
