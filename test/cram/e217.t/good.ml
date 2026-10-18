@@ -39,3 +39,16 @@ let fail_named name n = fail name (Fmt.str "n=%d" n)
 
 let finish ?message () = ignore message
 let finish_progress n = finish ~message:(Fmt.str "n=%d" n) ()
+
+(* A continuation rewrite requires a string. These applications still need a
+   format argument and intentionally pass a function to the outer operation. *)
+let error_mapper : (unit, int) result -> (unit, string) result =
+  Result.map_error (Fmt.str "%a" Fmt.int)
+let value_mappers : (Format.formatter -> int -> unit) list -> (int -> string) list =
+  List.map (Fmt.str "%a")
+let width_mapper : (unit, string) result -> (unit, string) result =
+  Result.map_error (Fmt.str "%*s" 4)
+let precision_mapper = List.map (Fmt.str "%.*f" 2)
+let optional_mapper = Some (Fmt.str "%a" Fmt.int)
+type mapper = int -> string
+let aliased_mapper = Some ((Fmt.str "%a" Fmt.int) : mapper)
