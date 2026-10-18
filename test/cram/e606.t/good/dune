@@ -1,8 +1,9 @@
 (library
  (name mylib)
+ (public_name e606-good.parser)
  (modules parser))
 
 (test
  (name test_parser)
  (modules test_parser)
- (libraries mylib))
+ (libraries e606-good.carrier_two))

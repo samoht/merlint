@@ -1,0 +1,4 @@
+(mdx
+ (package merlint)
+ (files typing.md)
+ (libraries merlint project-index))

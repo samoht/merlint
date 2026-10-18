@@ -1,0 +1,6 @@
+(library
+ (name carrier_one)
+ (public_name e606-good.carrier_one)
+ (modules)
+ (libraries
+  (re_export e606-good.parser)))
