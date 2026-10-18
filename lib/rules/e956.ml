@@ -89,24 +89,62 @@ let source_stanzas pkg =
 
 let code = "E956"
 
-let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
-  if Dep_deps.is_builtin name then None
+type usage = Used | Unused | Unknown
+
+let combine_usage a b =
+  match (a, b) with
+  | Used, _ | _, Used -> Used
+  | Unknown, _ | _, Unknown -> Unknown
+  | Unused, Unused -> Unused
+
+let library_usage ~imports ~stubs_stanza lib =
+  if
+    Project_index.Library.is_virtual_implementation lib
+    || Project_index.Library.linked_whole lib
+    || (stubs_stanza && Project_index.Library.has_foreign_stubs lib)
+  then Used
   else
-    match Project_index.library_used_by pkg name with
-    | None ->
-        Dep_deps.note_unresolved ~note ~package:pkg ~what:`Library name;
-        None
-    | Some lib ->
-        if Project_index.Library.is_virtual_implementation lib then None
-        else if Project_index.Library.linked_whole lib then None
-        else if stubs_stanza && Project_index.Library.has_foreign_stubs lib then
-          None
-        else
-          let units = Project_index.Library.unit_names lib in
-          if units = [] then None
-          else if List.exists (fun u -> String_set.mem u imports) units then
-            None
-          else Some name
+    let units = Project_index.Library.unit_names lib in
+    if List.exists (fun unit -> String_set.mem unit imports) units then Used
+    else if units = [] then Unknown
+    else Unused
+
+(* Resolve each export in its provider's visibility context. Ordinary library
+   dependencies do not expose their units to the provider's consumers. *)
+let dependency_usage ~note ~pkg ~imports ~stubs_stanza name =
+  let visited = Hashtbl.create 16 in
+  let rec visit pkg name =
+    if Dep_deps.is_builtin name then Used
+    else
+      match Project_index.library_used_by pkg name with
+      | None ->
+          Dep_deps.note_unresolved ~note ~package:pkg ~what:`Library name;
+          Unknown
+      | Some lib ->
+          let owner = Project_index.Library.package lib in
+          let key =
+            (Project_index.Package.name owner, Project_index.Library.name lib)
+          in
+          if Hashtbl.mem visited key then Unused
+          else (
+            Hashtbl.add visited key ();
+            exports owner
+              (library_usage ~imports ~stubs_stanza lib)
+              (Project_index.Library.re_exports lib))
+  and exports pkg usage = function
+    | [] -> usage
+    | exported :: rest -> (
+        match usage with
+        | Used -> Used
+        | Unused | Unknown ->
+            exports pkg (combine_usage usage (visit pkg exported)) rest)
+  in
+  visit pkg name
+
+let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
+  match dependency_usage ~note ~pkg ~imports ~stubs_stanza name with
+  | Used | Unknown -> None
+  | Unused -> Some name
 
 let check_stanza ~note ctx ~resolve_pkg s =
   if s.links_all || s.files = [] then []
@@ -157,15 +195,15 @@ let rule =
   Rule.v ~code ~title:"Dead library dependency"
     ~hint:
       "A stanza's [(libraries ...)] entry is dead when no compilation unit of \
-       that library appears in the imports the compiler recorded in the \
-       stanza's [.cmt] files. Imports are matched by object name (an internal \
-       [wire.ml] of library [spy] is [Spy__Wire], never [Wire]), so doc \
-       comments and source-basename collisions cannot mask a dead entry. \
-       Remove the entry or use the library. [(re_export ...)] entries, stanzas \
-       with [-linkall], libraries built with [-linkall] in their \
-       [(library_flags ...)], C-shipping libraries under [(foreign_stubs ...)] \
-       stanzas, virtual-library implementations, and stanzas with missing, \
-       stale or partial artefacts (the truncated ones a failed compilation \
-       leaves) are not flagged."
+       that library or its reachable re-exports appears in the imports the \
+       compiler recorded in the stanza's [.cmt] files. Imports are matched by \
+       object name (an internal [wire.ml] of library [spy] is [Spy__Wire], \
+       never [Wire]), so doc comments and source-basename collisions cannot \
+       mask a dead entry. Remove the entry or use the library. [(re_export \
+       ...)] entries, stanzas with [-linkall], libraries built with [-linkall] \
+       in their [(library_flags ...)], C-shipping libraries under \
+       [(foreign_stubs ...)] stanzas, virtual-library implementations, and \
+       stanzas with missing, stale or partial artefacts (the truncated ones a \
+       failed compilation leaves) are not flagged."
     ~category:Rule.Project_structure ~examples:[] ~pp
     (Project_files { enumerate; files = (fun (_, _, files) -> files); check })
