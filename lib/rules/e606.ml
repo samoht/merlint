@@ -17,12 +17,23 @@ let issue_for_file mod_to_libs resolved file =
           Some (Issue.v ~loc { test_module = basename; library_name = lib })
       | _ -> None)
 
-let check_test_info index mod_to_libs
+let check_test_info package mod_to_libs
     (test_stanza : Project_index.source_stanza) =
   let libraries = test_stanza.libraries in
   if libraries = [] then []
   else
-    let resolved = List.map (Project.Query.resolve_library index) libraries in
+    let resolved =
+      Project.Query.re_exports package libraries
+      |> List.filter_map (fun (reference : Project.Query.reference) ->
+          match reference.library with
+          | Some library
+            when String.equal
+                   (Project_index.Package.name
+                      (Project_index.Library.package library))
+                   (Project_index.Package.name package) ->
+              Some (Project_index.Library.local_name library)
+          | Some _ | None -> None)
+    in
     test_stanza.files |> List.filter_map (issue_for_file mod_to_libs resolved)
 
 (* Resolve a test file's tested module against its own package's libraries
@@ -38,7 +49,7 @@ let check (ctx : Context.project) =
           (Project_index.package_libraries pkg)
       in
       Project_index.Package.test_stanzas pkg
-      |> List.concat_map (check_test_info index mod_to_libs))
+      |> List.concat_map (check_test_info pkg mod_to_libs))
 
 let pp ppf { test_module; library_name } =
   Fmt.pf ppf

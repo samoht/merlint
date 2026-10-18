@@ -37,6 +37,21 @@ module Query : sig
       answer project-shape questions for rules without re-reading or re-parsing
       dune files. *)
 
+  type reference = private {
+    requester : Project_index.Package.t;
+        (** The package whose declaration names this library. *)
+    name : string;  (** The raw local or public reference. *)
+    library : Project_index.Library.t option;
+        (** Its resolution in the requesting package's visibility context. *)
+  }
+
+  val re_exports : Project_index.Package.t -> string list -> reference list
+  (** [re_exports package names] visits [names] and every explicit re-export
+      reachable from them, in declaration order. Each provider's exports are
+      followed once, so cycles terminate; repeated references retain their raw
+      names and requesting context. Ordinary dependency edges are not followed.
+      Missing resolutions remain explicit for each rule's own policy. *)
+
   val source_libraries : Project_index.t -> Project_index.Library.t list
   (** [source_libraries index] returns every library stanza discovered in the
       source tree. *)

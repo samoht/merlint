@@ -116,6 +116,12 @@ let workspace_link path =
             Ok (Some { checkout; workspace; path = Fpath.to_dir_path path }))
 
 module Query = struct
+  type reference = {
+    requester : Project_index.Package.t;
+    name : string;
+    library : Project_index.Library.t option;
+  }
+
   let source_libraries index =
     Project_index.source_package_list index
     |> List.concat_map Project_index.package_libraries
@@ -144,6 +150,27 @@ module Query = struct
 
   let resolve_library index name =
     Project_index.resolve_public_library index name
+
+  let re_exports package names =
+    let visited = Hashtbl.create 16 in
+    let rec visit requester references name =
+      let library = Project_index.library_used_by requester name in
+      let references = { requester; name; library } :: references in
+      match library with
+      | None -> references
+      | Some library ->
+          let owner = Project_index.Library.package library in
+          let key =
+            ( Project_index.Package.name owner,
+              Project_index.Library.name library )
+          in
+          if Hashtbl.mem visited key then references
+          else (
+            Hashtbl.add visited key ();
+            List.fold_left (visit owner) references
+              (Project_index.Library.re_exports library))
+    in
+    List.rev (List.fold_left (visit package) [] names)
 
   let test_file_library module_map basename =
     if String.starts_with ~prefix:"test_" basename then

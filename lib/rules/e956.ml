@@ -112,34 +112,24 @@ let library_usage ~imports ~stubs_stanza lib =
 (* Resolve each export in its provider's visibility context. Ordinary library
    dependencies do not expose their units to the provider's consumers. *)
 let dependency_usage ~note ~pkg ~imports ~stubs_stanza name =
-  let visited = Hashtbl.create 16 in
-  let rec visit pkg name =
-    if Dep_deps.is_builtin name then Used
-    else
-      match Project_index.library_used_by pkg name with
-      | None ->
-          Dep_deps.note_unresolved ~note ~package:pkg ~what:`Library name;
-          Unknown
-      | Some lib ->
-          let owner = Project_index.Library.package lib in
-          let key =
-            (Project_index.Package.name owner, Project_index.Library.name lib)
-          in
-          if Hashtbl.mem visited key then Unused
-          else (
-            Hashtbl.add visited key ();
-            exports owner
-              (library_usage ~imports ~stubs_stanza lib)
-              (Project_index.Library.re_exports lib))
-  and exports pkg usage = function
-    | [] -> usage
-    | exported :: rest -> (
-        match usage with
+  let rec usage = function
+    | [] -> Unused
+    | (reference : Project.Query.reference) :: rest -> (
+        let current =
+          if Dep_deps.is_builtin reference.name then Used
+          else
+            match reference.library with
+            | None ->
+                Dep_deps.note_unresolved ~note ~package:reference.requester
+                  ~what:`Library reference.name;
+                Unknown
+            | Some library -> library_usage ~imports ~stubs_stanza library
+        in
+        match current with
         | Used -> Used
-        | Unused | Unknown ->
-            exports pkg (combine_usage usage (visit pkg exported)) rest)
+        | Unused | Unknown -> combine_usage current (usage rest))
   in
-  visit pkg name
+  usage (Project.Query.re_exports pkg [ name ])
 
 let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
   match dependency_usage ~note ~pkg ~imports ~stubs_stanza name with
