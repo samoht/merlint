@@ -238,6 +238,17 @@ files = ["lib/color.ml*", "lib/margin.ml*", "lib/padding.ml*"]
 exclude = ["E330"]
 ```
 
+Both escape hatches are narrow on purpose. `allowed_words` is for names
+taken verbatim from a published specification or registry, such as
+`EdDSA` (IANA COSE algorithms) or `tBSCertList` (RFC 5280), so that a
+reader can search the code for the name the standard uses; a name that is
+merely awkward to rename is renamed. For the whole-name rules (E325, E331,
+E332, E333) an entry may be qualified, `Sqlite.create_table`, to exempt one
+binding rather than every use of the name. A `[[rules]]` exclusion is for
+files no person writes, such as generated or proof-extracted code,
+excluded by path with a comment saying where they come from; a finding
+in hand-written code is fixed, not excluded.
+
 ## Rules
 
 Merlint sorts rules into categories, and within a run orders the issues

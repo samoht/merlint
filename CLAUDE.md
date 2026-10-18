@@ -64,6 +64,17 @@ precommit init      # pre-commit hook: dune fmt, then merlint
   `lib/examples.ml` from the cram fixtures, the other checks the cram
   tests.
 
+## Writing a rule
+
+A rule that flags an absence (a suite not referenced, a type that does not
+match, a module never imported) asks the typed tree, and the typed tree may
+be missing or stale. Such a query returns `Suite.resolved`, and the rule
+skips on `Unresolved`: read as "no", an unanswered query makes the rule
+fire on every file of its kind whenever the build directory is empty. Test
+both branches: with no artefacts built the rule reports nothing, and with
+artefacts built it still fires on the bad fixture, or "skips correctly" and
+"went silent" look the same.
+
 ## Testing
 
 - Each rule has a cram test directory under `test/cram/` (`e100.t/`, for
