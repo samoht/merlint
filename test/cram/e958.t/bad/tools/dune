@@ -1,0 +1,4 @@
+(rule
+ (alias runtest)
+ (action
+  (run sh %{dep:called.sh} %{dep:check-lonely.sh})))

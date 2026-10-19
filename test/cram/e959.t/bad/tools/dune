@@ -1,0 +1,4 @@
+(rule
+ (alias runtest)
+ (action
+  (run python3 %{dep:gate.py})))
