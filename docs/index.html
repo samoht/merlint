@@ -2679,6 +2679,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>A tree's gates, hooks, generators and tools are OCaml executables on its own libraries, so a Python file is either a Python package's (a pyproject.toml or requirements.txt at or above it), an interop oracle's generator under test/interop, or a cram page's fixture. Port anything else to the OCaml executable that owns its subject, keeping its test as the specification.</p></div>
 </div>
+<div class="error-card" id="E960">
+    <div>
+        <span class="error-code">E960</span>
+        <span class="error-title">Path named like a private credential</span>
+    </div>
+    <div class="error-hint"><p>An OS sandbox, a secret scanner or a reviewer reads a file by its name: ossl.p12 is a private key and its chain to each of them, whatever its bytes, and a sandbox that denies reads of such a path refuses every checkout of the tree that holds it. Rename the file to what it is (a test vector ossl.p12 becomes ossl.der). The rule reads the basename, so a directory named pkcs12 or a source whose name contains id_rsa elsewhere is not judged.</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>
