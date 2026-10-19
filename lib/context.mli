@@ -98,6 +98,11 @@ type project = {
   on_read : (rule:string -> path -> unit) option;
       (** Told each file a rule takes the view or contents of. See {!as_rule}.
       *)
+  named : path list;
+      (** The files the run judges by name and not by their OCaml. See
+          {!named}. *)
+  tracked : path list;
+      (** Every regular file the repository's index records. See {!tracked}. *)
 }
 
 val file :
@@ -134,6 +139,8 @@ val project :
   ?index_is_partial:bool ->
   ?whole_project_index:Project_index.t Lazy.t ->
   ?on_read:(rule:string -> path -> unit) ->
+  ?named:path list ->
+  ?tracked:path list ->
   config:Config.t ->
   project_root:path ->
   analyze_set:path list ->
@@ -146,7 +153,8 @@ val project :
     [whole_project_index] defaults to [index]. [imports] reads a source's
     imports; it defaults to {!Merlin.Cmt.imports} under [project_root], one read
     of the [.cmt] file per call. [on_read ~rule filename] is told each file
-    whose view or contents [rule] takes, {!as_rule} naming the rule. *)
+    whose view or contents [rule] takes, {!as_rule} naming the rule. [named] is
+    {!named} and [tracked] {!tracked}; each defaults to [[]]. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
@@ -215,6 +223,16 @@ val resolve_file_path : file -> Fpath.t -> string
 val analyze_set : project -> path list
 (** [analyze_set p] is the user's analyze-set: the source files matched by the
     [merlint <args>] invocation. *)
+
+val named : project -> path list
+(** [named p] is every file [p]'s run judges by name rather than by its OCaml:
+    each file the [merlint <args>] invocation names that is not an OCaml
+    source, and each file {!tracked} holds under a directory it names, or under
+    the root when it names none. *)
+
+val tracked : project -> path list
+(** [tracked p] is every regular file the index of the Git repository at [p]'s
+    root records, or [[]] when the root holds no repository. *)
 
 val project_root : project -> path
 (** [project_root p] is the Dune project root used for the analysis. *)

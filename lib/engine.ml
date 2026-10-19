@@ -348,8 +348,9 @@ let readers watched =
   in
   (on_read, reading)
 
-let setup_analysis ~filter ~analyze_set ?(watch = []) ~index
-    ~whole_project_index ~index_is_partial ~file_view ~imports project_root =
+let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
+    ?(tracked = []) ~index ~whole_project_index ~index_is_partial ~file_view
+    ~imports project_root =
   (* [Context.path] resolves a relative root (e.g. ".") against the cwd: the
      analyze_set paths derive from it via [Context.path_under], and
      [Context.project] requires those to be absolute so the file-view cache
@@ -363,6 +364,10 @@ let setup_analysis ~filter ~analyze_set ?(watch = []) ~index
         Context.path_under ~root:project_root_path (Fpath.to_string file))
       analyze_set
   in
+  let under file =
+    Context.path_under ~root:project_root_path (Fpath.to_string file)
+  in
+  let named = List.map under named and tracked = List.map under tracked in
   let on_read, reading =
     readers
       (List.map
@@ -372,7 +377,8 @@ let setup_analysis ~filter ~analyze_set ?(watch = []) ~index
   in
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
-      ~whole_project_index ~index_is_partial ~file_view ~imports ~on_read ()
+      ~whole_project_index ~index_is_partial ~file_view ~imports ~on_read
+      ~named ~tracked ()
   in
   let enabled_rules =
     Data.all_rules
@@ -848,9 +854,9 @@ let with_pool ?domain_mgr ~files k =
    holding the backend's lifetime and nothing else. [requested_set] is the
    caller's [?analyze_set] as given, which the derived file set below shadows
    and the unclaimed accounting still needs. *)
-let analyse ?domain_mgr ?profiling ?bail ?build ?watch ~load_file ~filter
-    ~requested_set ~analyze_roots ~index ~whole_index ~index_is_partial ~exclude
-    ~include_vendored ~backend project_root =
+let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
+    ~load_file ~filter ~requested_set ~analyze_roots ~index ~whole_index
+    ~index_is_partial ~exclude ~include_vendored ~backend project_root =
   let idx = lazy (index ()) in
   let idx_value = Lazy.force idx in
   let requested_set = outside_cram_tests idx_value requested_set in
@@ -864,7 +870,9 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ~load_file ~filter
   in
   with_pool ?domain_mgr ~files:(List.length analyze_set) @@ fun pool service ->
   let _config, project_ctx, enabled_rules, reading =
-    setup_analysis ~filter ~analyze_set ?watch ~index:idx
+    setup_analysis ~filter ~analyze_set ?watch
+      ?named:(Option.map (drop_excluded_files ~project_root ~exclude) named)
+      ?tracked ~index:idx
       ~whole_project_index:whole_idx ~index_is_partial
       ~file_view:
         (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
@@ -923,7 +931,7 @@ let cmt_cache = 0
 
 let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build ?watch
-    ?(exclude = []) ?(include_vendored = false) project_root =
+    ?named ?tracked ?(exclude = []) ?(include_vendored = false) project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ?fs ~cmt_cache ~root_dir:project_root () in
   Fun.protect
@@ -931,6 +939,7 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
       log_fs_stats ();
       Merlin.close backend)
     (fun () ->
-      analyse ?domain_mgr ?profiling ?bail ?build ?watch ~load_file ~filter
+      analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
+        ~load_file ~filter
         ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
         ~index_is_partial ~exclude ~include_vendored ~backend project_root)

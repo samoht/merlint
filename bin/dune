@@ -17,4 +17,5 @@
   console-eio
   version
   project-index
-  project-index.code))
+  project-index.code
+  nox-git-eio))

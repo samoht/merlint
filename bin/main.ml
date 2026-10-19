@@ -595,20 +595,21 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
   end
 
 let run_engine ?domain_mgr ~fs ~load_file ?profiling ~json_output ~bail ?build
-    ?watch ~exclude ~include_vendored ~index_is_partial rule_filter analyze_set
-    analyze_roots build_index whole_index project_root =
+    ?watch ~named ~tracked ~exclude ~include_vendored ~index_is_partial
+    rule_filter analyze_set analyze_roots build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
       Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
-        ?profiling ~bail ?build ?watch ~exclude ~include_vendored project_root
+        ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
+        ~include_vendored project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
           Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
-            ?profiling ~bail ?build ?watch ~exclude ~include_vendored
-            project_root
+            ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
+            ~include_vendored project_root
       | Error msg ->
           (* An empty result would report a run that examined nothing as a clean
              one; a parse failure here is a defect in merlint, not a pass. *)
@@ -847,7 +848,7 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
     ~failed:(List.length failed) all_issues
 
 let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
-    ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
+    ~named ~tracked ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     (build_index : unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
     ~exclude ~include_vendored ~fix =
@@ -857,6 +858,7 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
   log_analysing analyze_set;
   let analyse () =
     run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?watch
+      ~named ~tracked
       ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
       ~index_is_partial analyze_set analyze_roots build_index whole_index
       project_root
@@ -1015,6 +1017,40 @@ let refuse_missing_paths files =
         (if List.length missing = 1 then "it" else "them");
       Stdlib.exit Merlint_doc.Exit_status.refused
 
+(* The regular files the index of the repository at [root] records, merged:
+   none when [root] holds no [.git], and a refusal when it holds one whose
+   index cannot be read, which would otherwise read as a tree with no file. *)
+let tracked_files ~fs ~json_output root =
+  let root_path = Fpath.v root in
+  let at p = Eio.Path.(fs / Fpath.to_string p) in
+  match Eio.Path.kind ~follow:false (at Fpath.(root_path / ".git")) with
+  | `Not_found -> []
+  | _ -> (
+      let index =
+        match Git_eio.Repository.git_dirs ~fs root_path with
+        | exception Eio.Io (e, _) -> Error (Fmt.str "%a" Eio.Exn.pp_err e)
+        | git_dir, _ -> (
+            match Eio.Path.load (at Fpath.(git_dir / "index")) with
+            | exception Eio.Io (Eio.Fs.E (Not_found _), _) ->
+                Ok Git_eio.Index.empty
+            | exception Eio.Io (e, _) -> Error (Fmt.str "%a" Eio.Exn.pp_err e)
+            | s -> (
+                match Git_eio.Index.of_string s with
+                | Ok i -> Ok i
+                | Error (`Msg m) -> Error m))
+      in
+      match index with
+      | Error m ->
+          refuse_internal ~json_output ~project_root:root
+            (Fmt.str "the Git index at %s cannot be read: %s" root m)
+      | Ok index ->
+          Git_eio.Index.entries index
+          |> List.filter_map (fun (e : Git_eio.Index.entry) ->
+              match (e.mode, Git_eio.Index.stage e) with
+              | (Regular | Executable), Merged ->
+                  Some Fpath.(root_path // v e.name)
+              | _ -> None))
+
 let resolve_cli_path raw =
   let p = Fpath.v raw in
   if Fpath.is_abs p then Fpath.normalize p
@@ -1031,6 +1067,29 @@ let analyze_roots_of_files files =
   with
   | [] -> None
   | roots -> Some roots
+
+(* The files a run judges by name ({!Merlint.Context.named}): each argument
+   that is no OCaml source and no directory, and each of [tracked] under a
+   directory argument, or every one of them when there is no argument. *)
+let named_of_files ~tracked files =
+  let args =
+    List.filter_map
+      (fun p ->
+        match classify_path p with
+        | `Other -> Some (resolve_cli_path p)
+        | `Dir | `File | `Missing -> None)
+      files
+  in
+  let under =
+    match (files, analyze_roots_of_files files) with
+    | [], _ -> tracked
+    | _, None -> []
+    | _, Some roots ->
+        List.filter
+          (fun f -> List.exists (fun r -> Fpath.is_prefix r f) roots)
+          tracked
+  in
+  List.sort_uniq Fpath.compare (args @ under)
 
 (* Narrow [analyze_set] from CLI arguments: bare-file arguments enumerate the
    files directly, a directory argument rides in [analyze_roots], and no argument
@@ -1265,7 +1324,18 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   Log.info (fun m -> m "Scanning project structure...");
   let analyze_set = analyze_set_of_files files in
   let analyze_roots = analyze_roots_of_files files in
-  let skipped = skipped_paths files in
+  let tracked = tracked_files ~fs ~json_output project_root in
+  let named = named_of_files ~tracked files in
+  let enabled code =
+    match rule_filter with
+    | None -> true
+    | Some f -> Merlint.Filter.is_enabled_by_code f code
+  in
+  let skipped =
+    List.filter
+      (fun p -> not (Merlint.Script.judged ~enabled (resolve_cli_path p)))
+      (skipped_paths files)
+  in
   let scopes = scopes_of_files ~project_root files in
   let build_scopes = build_scopes_of_files files in
   let monorepo = monorepo_for_index project_root in
@@ -1288,7 +1358,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
         (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
     else None
   in
-  run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build ?watch
+  run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build ?watch ~named
+    ~tracked
     ~repair:
       (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
          ~load_file

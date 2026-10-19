@@ -67,6 +67,8 @@ type project = {
   unevaluated : unevaluated;
   index_is_partial : bool;
   on_read : (rule:string -> path -> unit) option;
+  named : path list;
+  tracked : path list;
 }
 
 (* The files whose own rules are done, those whose own job is under way, and
@@ -250,7 +252,8 @@ let rule_key : string Eio.Fiber.key = Eio.Fiber.create_key ()
 let as_rule code f = Eio.Fiber.with_binding rule_key code f
 
 let project ?file_view ?file_content ?imports ?(index_is_partial = false)
-    ?whole_project_index ?on_read ~config ~project_root ~analyze_set ~index () =
+    ?whole_project_index ?on_read ?(named = []) ?(tracked = []) ~config
+    ~project_root ~analyze_set ~index () =
   let index_memo = memo (fun () -> Lazy.force index) in
   let whole_index_memo =
     match whole_project_index with
@@ -308,6 +311,8 @@ let project ?file_view ?file_content ?imports ?(index_is_partial = false)
     unevaluated = no_unevaluated ();
     index_is_partial;
     on_read;
+    named;
+    tracked;
   }
 
 let index_is_partial ctx = ctx.index_is_partial
@@ -340,6 +345,8 @@ let project_relative_file (ctx : file) =
   relative_to ~root:ctx.project_root ctx.filename
 
 let analyze_set ctx = ctx.analyze_set
+let named ctx = ctx.named
+let tracked ctx = ctx.tracked
 let project_root ctx = ctx.project_root
 let project_root_path (ctx : project) = string_of_path ctx.project_root
 

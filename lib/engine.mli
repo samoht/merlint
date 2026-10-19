@@ -83,6 +83,8 @@ val run :
   ?bail:bool ->
   ?build:(Fpath.t list -> unit) ->
   ?watch:Fpath.t list ->
+  ?named:Fpath.t list ->
+  ?tracked:Fpath.t list ->
   ?exclude:string list ->
   ?include_vendored:bool ->
   string ->
@@ -110,6 +112,9 @@ val run :
     sources too and a source added while it runs was never part of the set.
 
     [watch] names the files whose readers {!field-reading} reports.
+
+    [named] is {!Context.named}, less what [exclude] drops, and [tracked]
+    {!Context.tracked}.
 
     [include_vendored] keeps files under Dune [(vendored_dirs ...)] subtrees.
     [domain_mgr] runs the rules on one [Eio.Executor_pool] with a domain per
