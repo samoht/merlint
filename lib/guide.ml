@@ -168,7 +168,7 @@ let content =
           Paragraph
             "**Shared Functionality**: Common functionality, such as \
              authentication and logging setup, can be placed in a shared \
-             module (e.g., `bin/common.ml`).";
+             module (e.g., `<package>/bin/common.ml`).";
           Paragraph
             "**`run` function**: A shared module might provide a `run` \
              function that initializes the application's main loop and \
@@ -183,9 +183,9 @@ let content =
              are reserved for programming errors (e.g., `Invalid_argument`).";
           Paragraph
             "**Central Error Type**: Define a single, comprehensive error type \
-             for the library (e.g., in `lib/error.ml`).";
+             for the library (e.g., in `<package>/lib/error.ml`).";
           Code
-            {|(* In lib/error.mli *)
+            {|(* In <package>/lib/error.mli *)
 type t = [
   | `Api of string * Yojson.Safe.t (* code, fields *)
   | `Json_parse of string
@@ -361,18 +361,20 @@ let find_user_id json =
               [
                 Paragraph
                   "**Directory Layout**: The test directory mirrors the lib \
-                   directory structure. `lib/x.ml` has tests in \
-                   `test/test_x.ml`. `lib/foo/x.ml` has tests in \
-                   `test/foo/test_x.ml`.";
+                   directory structure. `<package>/lib/x.ml` has tests in \
+                   `<package>/test/test_x.ml`. `<package>/lib/foo/x.ml` has \
+                   tests in `<package>/test/foo/test_x.ml`.";
                 Paragraph
-                  "**`test/test.ml`**: The main test runner that calls \
-                   `Alcotest.run \"name\" [Test_x.suite; Test_y.suite; ...]`.";
+                  "**`<package>/test/test.ml`**: The main test runner that \
+                   calls `Alcotest.run \"name\" [Test_x.suite; Test_y.suite; \
+                   ...]`.";
                 Paragraph
-                  "**`test/test_x.ml`**: Each `test_x.ml` file contains tests \
-                   for the corresponding `lib/x.ml` and exports a single \
-                   `suite` value.";
+                  "**`<package>/test/test_x.ml`**: Each `test_x.ml` file \
+                   contains tests for the corresponding `<package>/lib/x.ml` \
+                   and exports a single `suite` value.";
                 Paragraph
-                  "**`test/dune`**: Defines the test executable or cram tests.";
+                  "**`<package>/test/dune`**: Defines the test executable or \
+                   cram tests.";
               ] );
           Paragraph
             "**Individual Test Files**: Each `test_*.ml` file should export a \
