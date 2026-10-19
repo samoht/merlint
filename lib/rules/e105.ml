@@ -52,8 +52,18 @@ let resolved_name path =
     in
     Some name
 
-let raiser path =
-  Option.bind (resolved_name path) (fun name -> List.assoc_opt name raisers)
+(* Includes and explicit external declarations keep the compiler primitive
+   identity even when a value's path no longer names Stdlib. An ordinary
+   function with the same name carries no such proof. *)
+let raiser path (value : Ocaml_typing.Types.value_description) =
+  match value.val_kind with
+  | Val_prim primitive
+    when primitive.prim_arity = 1
+         && List.mem primitive.prim_name
+              [ "%raise"; "%reraise"; "%raise_notrace" ] ->
+      Some (0, 1, None)
+  | _ ->
+      Option.bind (resolved_name path) (fun name -> List.assoc_opt name raisers)
 
 let is_one_of ids (e : T.expression) =
   match e.exp_desc with
@@ -108,8 +118,8 @@ let format_applied (body : T.expression) positional index =
             (Ocaml_typing.Types.get_id body.exp_type)
       | None -> false)
 
-let raised_argument ids path args body =
-  match raiser path with
+let raised_argument ids path value args body =
+  match raiser path value with
   | None -> false
   | Some (n, arity, format) -> (
       let positional = Query.Expr.positional_args args in
@@ -126,8 +136,8 @@ let raised_argument ids path args body =
    can complete. Delayed function bodies are not paths through their creator. *)
 let rec reraises ids (body : T.expression) =
   match body.exp_desc with
-  | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, args) ->
-      raised_argument ids path args body
+  | Texp_apply ({ exp_desc = Texp_ident (path, _, value); _ }, args) ->
+      raised_argument ids path value args body
   | Texp_sequence (first, last) -> reraises ids first || reraises ids last
   | Texp_let (Nonrecursive, bindings, last) ->
       List.exists (fun (b : T.value_binding) -> reraises ids b.vb_expr) bindings
