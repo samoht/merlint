@@ -350,7 +350,7 @@ let readers watched =
 
 let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
     ?(tracked = []) ~index ~whole_project_index ~index_is_partial ~file_view
-    ~imports project_root =
+    ~file_content ~imports project_root =
   (* [Context.path] resolves a relative root (e.g. ".") against the cwd: the
      analyze_set paths derive from it via [Context.path_under], and
      [Context.project] requires those to be absolute so the file-view cache
@@ -377,8 +377,8 @@ let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
   in
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
-      ~whole_project_index ~index_is_partial ~file_view ~imports ~on_read ~named
-      ~tracked ()
+      ~whole_project_index ~index_is_partial ~file_view ~file_content ~imports
+      ~on_read ~named ~tracked ()
   in
   let enabled_rules =
     Data.all_rules
@@ -808,6 +808,17 @@ let build_project_reads build enabled_rules project_ctx =
       |> List.concat_map (fun rule -> Rule.reads rule project_ctx)
       |> build
 
+let fail_analysis_error fmt =
+  Fmt.kstr (fun s -> raise (File_view.Analysis_error s)) fmt
+
+(* A file's contents as [load_file] reads them, the caller's overlay
+   included; a file it cannot read is an analysis error, as a rule expects. *)
+let file_content ~load_file file =
+  let f = Context.string_of_path file in
+  try load_file f
+  with (Eio.Io _ | Sys_error _) as e ->
+    fail_analysis_error "Failed to read file %s: %a" f Fmt.exn e
+
 (* A named file in a cram test's [.t] directory is one of the test's fixtures,
    which dune never compiles, so it is neither a source to analyse nor one no
    stanza claims. *)
@@ -873,6 +884,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
     setup_analysis ~filter ~analyze_set ?watch
       ?named:(Option.map (drop_excluded_files ~project_root ~exclude) named)
       ?tracked ~index:idx ~whole_project_index:whole_idx ~index_is_partial
+      ~file_content:(file_content ~load_file)
       ~file_view:
         (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
       ~imports:(fun file ->

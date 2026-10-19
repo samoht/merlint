@@ -1,0 +1,120 @@
+(** Tests for the Doc_refs module. *)
+
+module D = Merlint.Doc_refs
+
+let pp_ref ppf = function
+  | D.Link { line; dest } -> Fmt.pf ppf "%d link %s" line dest
+  | D.Path { line; path; cite = None } -> Fmt.pf ppf "%d path %s" line path
+  | D.Path { line; path; cite = Some (D.Lines (a, b)) } ->
+      Fmt.pf ppf "%d path %s:%d-%d" line path a b
+  | D.Path { line; path; cite = Some (D.Name n) } ->
+      Fmt.pf ppf "%d path %s:%s" line path n
+
+let refs kind text = List.map (Fmt.str "%a" pp_ref) (D.refs kind text)
+
+let test_markdown () =
+  let text =
+    "# T\n\
+     See [a](a.md#x), ![i](img/i.png) and `lib/foo.ml:12-20`.\n\
+     A name `lib/foo.ml:decode`, a word `foo`, a URL `https://x.org/a`.\n\
+     [`lib/bar.ml`](lib/bar.ml)\n\
+     [ref]: doc/ref.md\n\
+     [^note]: a footnote, not a link\n\
+     <!-- [hidden](h.md) -->\n\
+     ```sh\n\
+     cat `lib/fenced.ml` [x](fenced.md)\n\
+     ```\n\
+     After `a/b/`.\n"
+  in
+  Alcotest.(check (list string))
+    "references outside fences and comments"
+    [
+      "2 path lib/foo.ml:12-20";
+      "2 link a.md#x";
+      "2 link img/i.png";
+      "3 path lib/foo.ml:decode";
+      "4 link lib/bar.ml";
+      "5 link doc/ref.md";
+      "11 path a/b/";
+    ]
+    (refs D.Markdown text)
+
+let test_odoc () =
+  Alcotest.(check (list string))
+    "odoc links" [ "2 link guide.mld" ]
+    (refs D.Odoc "{0 T}\nSee {{:guide.mld} the guide} and {!Foo.bar}.\n")
+
+let test_split_dest () =
+  let check name d expected =
+    Alcotest.(check (option (pair string string)))
+      name expected (D.split_dest d)
+  in
+  check "plain" "a/b.md" (Some ("a/b.md", ""));
+  check "fragment" "a.md#Some%20Thing" (Some ("a.md", "Some Thing"));
+  check "self" "#x" (Some ("", "x"));
+  check "query" "a.md?raw=1#y" (Some ("a.md", "y"));
+  check "scheme" "https://x.org/a.md" None;
+  check "mailto" "mailto:a@b.c" None;
+  check "root" "/docs/a.md" None
+
+let test_anchors () =
+  let text =
+    "# Getting started\n\
+     ## Getting started\n\
+     ## The `foo` [bar](x.md) *baz*\n\
+     ## \xe2\x9a\x99\xef\xb8\x8f Install and use\n\
+     Setext\n\
+     ======\n\
+     <a id=\"Custom\"></a>\n\
+     ```\n\
+     # not a heading\n\
+     ```\n"
+  in
+  Alcotest.(check (list string))
+    "slugs, duplicates and ids"
+    [
+      "getting-started";
+      "getting-started-1";
+      "the-foo-bar-baz";
+      "-install-and-use";
+      "setext";
+      "custom";
+    ]
+    (D.anchors text);
+  Alcotest.(check string)
+    "an emoji fragment" "-install-and-use"
+    (D.fragment "\xef\xb8\x8f-install-and-use")
+
+let test_defines () =
+  let ml =
+    "let decode x = x\ntype 'a t = 'a list\n| Leaf\nmodule M = struct end\n"
+  in
+  let yes name =
+    Alcotest.(check bool) name true (D.defines ~ocaml:true ~name ml)
+  in
+  yes "decode";
+  yes "t";
+  yes "Leaf";
+  yes "M";
+  Alcotest.(check bool)
+    "a use is not a definition" false
+    (D.defines ~ocaml:true ~name:"x" "let f = x + 1\n");
+  Alcotest.(check bool)
+    "a word elsewhere" true
+    (D.defines ~ocaml:false ~name:"main" "def main():\n")
+
+let test_line_count () =
+  Alcotest.(check (list int))
+    "lines" [ 0; 1; 1; 2 ]
+    (List.map D.line_count [ ""; "a"; "a\n"; "a\nb" ])
+
+let suite =
+  ( "doc_refs",
+    [
+      Alcotest.test_case "markdown references" `Quick test_markdown;
+      Alcotest.test_case "odoc links" `Quick test_odoc;
+      Alcotest.test_case "link destinations" `Quick test_split_dest;
+      Alcotest.test_case "anchors" `Quick test_anchors;
+      Alcotest.test_case "definitions" `Quick test_defines;
+      Alcotest.test_case "line count" `Quick test_line_count;
+    ] )

@@ -2518,6 +2518,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>Do not use [$MDX skip] on OCaml or ML examples in README.md, .mld, or .mli files. These snippets are user-facing copy/paste material. Fix the setup, split hidden support code into earlier MDX blocks, or make the example smaller, but keep it type-checked.</p></div>
 </div>
+<div class="error-card" id="E924">
+    <div>
+        <span class="error-code">E924</span>
+        <span class="error-title">Dead reference in documentation</span>
+    </div>
+    <div class="error-hint"><p>A Markdown or odoc page names only what is there: each relative link resolves to a file, each #fragment to a heading or anchor of its target, each path written as code (`lib/foo.ml`) to a file or directory, and each citation (`lib/foo.ml:120`, `lib/foo.ml:decode`) to a line inside the file or a name it defines. Point the reference at what the tree holds now, or delete the sentence when its subject is gone.</p></div>
+</div>
 <div class="error-card" id="E930">
     <div>
         <span class="error-code">E930</span>

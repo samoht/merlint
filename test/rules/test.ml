@@ -116,6 +116,7 @@ let () =
       Test_e921.suite;
       Test_e922.suite;
       Test_e923.suite;
+      Test_e924.suite;
       Test_e930.suite;
       Test_e931.suite;
       Test_e932.suite;

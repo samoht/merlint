@@ -38,4 +38,7 @@ let kept ~tracked rel =
   || in_python_package ~tracked rel
 
 let judged ~enabled p =
-  enabled "E960" || ((enabled "E958" || enabled "E959") && is_script p)
+  enabled "E960"
+  || ((enabled "E958" || enabled "E959") && is_script p)
+  || enabled "E924"
+     && Option.is_some (Doc_refs.kind_of_file (Fpath.to_string p))

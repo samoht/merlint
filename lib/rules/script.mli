@@ -17,4 +17,5 @@ val kept : tracked:(string -> bool) -> string -> bool
 
 val judged : enabled:(string -> bool) -> Fpath.t -> bool
 (** [judged ~enabled p] is [true] when a rule [enabled] answers for its code
-    judges the file [p] by its name: E960 every file, E958 and E959 a script. *)
+    judges the file [p] by its name: E960 every file, E958 and E959 a script,
+    E924 a Markdown or odoc page. *)

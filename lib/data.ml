@@ -103,6 +103,7 @@ let all_rules =
     E921.rule;
     E922.rule;
     E923.rule;
+    E924.rule;
     E930.rule;
     E931.rule;
     E932.rule;

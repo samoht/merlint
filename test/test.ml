@@ -35,6 +35,7 @@ let () =
       Test_filter.suite;
       Test_docs.suite;
       Test_doc.suite;
+      Test_doc_refs.suite;
       Test_command.suite;
       Test_context.suite;
       Test_data.suite;
