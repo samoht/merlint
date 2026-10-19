@@ -377,8 +377,8 @@ let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
   in
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
-      ~whole_project_index ~index_is_partial ~file_view ~imports ~on_read
-      ~named ~tracked ()
+      ~whole_project_index ~index_is_partial ~file_view ~imports ~on_read ~named
+      ~tracked ()
   in
   let enabled_rules =
     Data.all_rules
@@ -872,8 +872,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
   let _config, project_ctx, enabled_rules, reading =
     setup_analysis ~filter ~analyze_set ?watch
       ?named:(Option.map (drop_excluded_files ~project_root ~exclude) named)
-      ?tracked ~index:idx
-      ~whole_project_index:whole_idx ~index_is_partial
+      ?tracked ~index:idx ~whole_project_index:whole_idx ~index_is_partial
       ~file_view:
         (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
       ~imports:(fun file ->
@@ -940,6 +939,6 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
       Merlin.close backend)
     (fun () ->
       analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
-        ~load_file ~filter
-        ~requested_set:analyze_set ~analyze_roots ~index ~whole_index
-        ~index_is_partial ~exclude ~include_vendored ~backend project_root)
+        ~load_file ~filter ~requested_set:analyze_set ~analyze_roots ~index
+        ~whole_index ~index_is_partial ~exclude ~include_vendored ~backend
+        project_root)

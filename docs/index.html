@@ -2665,6 +2665,20 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>A source file's SPDX-License-Identifier names a licence its opam package's license field does not declare. Either the file carries the wrong header, or the package under-declares its licence: code adapted from another project keeps that project's licence, so declare it on the package (for example &quot;ISC AND Apache-2.0&quot;) or move the file into a package of its own.</p></div>
 </div>
+<div class="error-card" id="E958">
+    <div>
+        <span class="error-code">E958</span>
+        <span class="error-title">Script nothing calls</span>
+    </div>
+    <div class="error-hint"><p>A tracked .py, .sh, .bash or .js file that no other file in its top-level directory, at the root or under .githooks/ and .github/ names is run by nothing: no dune rule, hook, page or sibling script. Delete it, or name it from what runs it. A cram page's directory, an interop oracle and a Python package (a pyproject.toml or requirements.txt at or above it) are scripts by construction and are not judged.</p></div>
+</div>
+<div class="error-card" id="E959">
+    <div>
+        <span class="error-code">E959</span>
+        <span class="error-title">Python file outside a Python package</span>
+    </div>
+    <div class="error-hint"><p>A tree's gates, hooks, generators and tools are OCaml executables on its own libraries, so a Python file is either a Python package's (a pyproject.toml or requirements.txt at or above it), an interop oracle's generator under test/interop, or a cram page's fixture. Port anything else to the OCaml executable that owns its subject, keeping its test as the specification.</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>

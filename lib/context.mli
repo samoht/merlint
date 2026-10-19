@@ -99,8 +99,8 @@ type project = {
       (** Told each file a rule takes the view or contents of. See {!as_rule}.
       *)
   named : path list;
-      (** The files the run judges by name and not by their OCaml. See
-          {!named}. *)
+      (** The files the run judges by name and not by their OCaml. See {!named}.
+      *)
   tracked : path list;
       (** Every regular file the repository's index records. See {!tracked}. *)
 }
@@ -226,9 +226,9 @@ val analyze_set : project -> path list
 
 val named : project -> path list
 (** [named p] is every file [p]'s run judges by name rather than by its OCaml:
-    each file the [merlint <args>] invocation names that is not an OCaml
-    source, and each file {!tracked} holds under a directory it names, or under
-    the root when it names none. *)
+    each file the [merlint <args>] invocation names that is not an OCaml source,
+    and each file {!tracked} holds under a directory it names, or under the root
+    when it names none. *)
 
 val tracked : project -> path list
 (** [tracked p] is every regular file the index of the Git repository at [p]'s

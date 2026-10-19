@@ -26,8 +26,8 @@ let pp ppf { file } =
 let rule =
   Rule.v ~code ~title:"Python file outside a Python package"
     ~hint:
-      "A tree's gates, hooks, generators and tools are OCaml executables on its \
-       own libraries, so a Python file is either a Python package's (a \
+      "A tree's gates, hooks, generators and tools are OCaml executables on \
+       its own libraries, so a Python file is either a Python package's (a \
        pyproject.toml or requirements.txt at or above it), an interop oracle's \
        generator under test/interop, or a cram page's fixture. Port anything \
        else to the OCaml executable that owns its subject, keeping its test as \

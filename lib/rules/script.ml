@@ -3,7 +3,7 @@ let is_script p =
   | ".py" | ".sh" | ".bash" | ".js" -> true
   | _ -> false
 
-let is_python p = Fpath.get_ext p = ".py"
+let is_python p = String.equal (Fpath.get_ext p) ".py"
 
 (* The directories holding [rel], the root as [""]. *)
 let parents rel =

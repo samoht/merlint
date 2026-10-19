@@ -9,7 +9,11 @@ let max_caller_bytes = 2 * 1024 * 1024
    script's top-level directory, at the root, or under the hooks' and the
    workflows' directories; anywhere for a script at the root. *)
 let in_scope ~script rel =
-  let top s = match String.index_opt s '/' with Some i -> Some (String.sub s 0 (i + 1)) | None -> None in
+  let top s =
+    match String.index_opt s '/' with
+    | Some i -> Some (String.sub s 0 (i + 1))
+    | None -> None
+  in
   match top script with
   | None -> true
   | Some dir ->
@@ -111,7 +115,9 @@ let check (ctx : Context.project) =
           in
           if called then None
           else
-            let loc = Loc.in_file (Loc.current_dir_relative (Context.fpath_of_path p)) in
+            let loc =
+              Loc.in_file (Loc.current_dir_relative (Context.fpath_of_path p))
+            in
             Some (Issue.v ~loc { script = s }))
         scripts_rel
 
@@ -125,6 +131,6 @@ let rule =
        top-level directory, at the root or under .githooks/ and .github/ names \
        is run by nothing: no dune rule, hook, page or sibling script. Delete \
        it, or name it from what runs it. A cram page's directory, an interop \
-       oracle and a Python package (a pyproject.toml or requirements.txt at \
-       or above it) are scripts by construction and are not judged."
+       oracle and a Python package (a pyproject.toml or requirements.txt at or \
+       above it) are scripts by construction and are not judged."
     ~category:Rule.Project_structure ~examples:[] ~pp (Project check)

@@ -139,6 +139,7 @@ let () =
       Test_e957.suite;
       Test_e958.suite;
       Test_e959.suite;
+      Test_script.suite;
       Test_dep_deps.suite;
       Test_interop.suite;
       Test_opam_tags.suite;

@@ -848,8 +848,8 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
     ~failed:(List.length failed) all_issues
 
 let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
-    ~named ~tracked ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
-    (build_index : unit -> Project_index.t)
+    ~named ~tracked ~skipped ~scopes ~index_is_partial project_root analyze_set
+    analyze_roots (build_index : unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
     ~exclude ~include_vendored ~fix =
   let profiling_state =
@@ -858,10 +858,9 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
   log_analysing analyze_set;
   let analyse () =
     run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?watch
-      ~named ~tracked
-      ~json_output rule_filter ~bail ?build ~exclude ~include_vendored
-      ~index_is_partial analyze_set analyze_roots build_index whole_index
-      project_root
+      ~named ~tracked ~json_output rule_filter ~bail ?build ~exclude
+      ~include_vendored ~index_is_partial analyze_set analyze_roots build_index
+      whole_index project_root
   in
   let result = analyse () in
   (* The engine has built the index by now, so this reads it for free. *)
@@ -1020,29 +1019,34 @@ let refuse_missing_paths files =
 (* The regular files the index of the repository at [root] records, merged:
    none when [root] holds no [.git], and a refusal when it holds one whose
    index cannot be read, which would otherwise read as a tree with no file. *)
+let err_io e = Fmt.kstr (fun s -> Error s) "%a" Eio.Exn.pp_err e
+
+let read_index ~fs root =
+  let at p = Eio.Path.(fs / Fpath.to_string p) in
+  match Git_eio.Repository.git_dirs ~fs root with
+  | exception Eio.Io (e, _) -> err_io e
+  | git_dir, _ -> (
+      match Eio.Path.load (at Fpath.(git_dir / "index")) with
+      | exception Eio.Io (Eio.Fs.E (Not_found _), _) -> Ok Git_eio.Index.empty
+      | exception Eio.Io (e, _) -> err_io e
+      | s -> (
+          match Git_eio.Index.of_string s with
+          | Ok i -> Ok i
+          | Error (`Msg m) -> Error m))
+
 let tracked_files ~fs ~json_output root =
   let root_path = Fpath.v root in
-  let at p = Eio.Path.(fs / Fpath.to_string p) in
-  match Eio.Path.kind ~follow:false (at Fpath.(root_path / ".git")) with
+  match
+    Eio.Path.kind ~follow:false
+      Eio.Path.(fs / Fpath.(to_string (root_path / ".git")))
+  with
   | `Not_found -> []
   | _ -> (
-      let index =
-        match Git_eio.Repository.git_dirs ~fs root_path with
-        | exception Eio.Io (e, _) -> Error (Fmt.str "%a" Eio.Exn.pp_err e)
-        | git_dir, _ -> (
-            match Eio.Path.load (at Fpath.(git_dir / "index")) with
-            | exception Eio.Io (Eio.Fs.E (Not_found _), _) ->
-                Ok Git_eio.Index.empty
-            | exception Eio.Io (e, _) -> Error (Fmt.str "%a" Eio.Exn.pp_err e)
-            | s -> (
-                match Git_eio.Index.of_string s with
-                | Ok i -> Ok i
-                | Error (`Msg m) -> Error m))
-      in
-      match index with
+      match read_index ~fs root_path with
       | Error m ->
-          refuse_internal ~json_output ~project_root:root
-            (Fmt.str "the Git index at %s cannot be read: %s" root m)
+          Fmt.kstr
+            (refuse_internal ~json_output ~project_root:root)
+            "the Git index at %s cannot be read: %s" root m
       | Ok index ->
           Git_eio.Index.entries index
           |> List.filter_map (fun (e : Git_eio.Index.entry) ->
@@ -1090,6 +1094,22 @@ let named_of_files ~tracked files =
           tracked
   in
   List.sort_uniq Fpath.compare (args @ under)
+
+(* The files the index tracks, those the run judges by name, and the
+   arguments no rule this run enables reads. *)
+let by_name ~fs ~json_output ?rule_filter project_root files =
+  let tracked = tracked_files ~fs ~json_output project_root in
+  let enabled code =
+    match rule_filter with
+    | None -> true
+    | Some f -> Merlint.Filter.is_enabled_by_code f code
+  in
+  let skipped =
+    List.filter
+      (fun p -> not (Merlint.Script.judged ~enabled (resolve_cli_path p)))
+      (skipped_paths files)
+  in
+  (tracked, named_of_files ~tracked files, skipped)
 
 (* Narrow [analyze_set] from CLI arguments: bare-file arguments enumerate the
    files directly, a directory argument rides in [analyze_roots], and no argument
@@ -1324,17 +1344,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   Log.info (fun m -> m "Scanning project structure...");
   let analyze_set = analyze_set_of_files files in
   let analyze_roots = analyze_roots_of_files files in
-  let tracked = tracked_files ~fs ~json_output project_root in
-  let named = named_of_files ~tracked files in
-  let enabled code =
-    match rule_filter with
-    | None -> true
-    | Some f -> Merlint.Filter.is_enabled_by_code f code
-  in
-  let skipped =
-    List.filter
-      (fun p -> not (Merlint.Script.judged ~enabled (resolve_cli_path p)))
-      (skipped_paths files)
+  let tracked, named, skipped =
+    by_name ~fs ~json_output ?rule_filter project_root files
   in
   let scopes = scopes_of_files ~project_root files in
   let build_scopes = build_scopes_of_files files in
