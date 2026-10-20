@@ -1,0 +1,4 @@
+# spec/ holds a verbatim copy whose links point at files the copy leaves out.
+[[rules]]
+files = "spec/**"
+exclude = ["E924"]
