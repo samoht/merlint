@@ -186,10 +186,13 @@ let check_path ctx ~root ~doc path cite =
               check_cite ctx ~path p cite
             else None)
 
-let issue ~display line problem =
+(* The location is relative to the working directory, as the engine reads
+   every finding's file when it looks up the [merlint.toml] that governs it;
+   the message names the page relative to the project root. *)
+let issue ~doc ~display line problem =
+  let file = Fpath.to_string (Loc.current_dir_relative doc) in
   let loc =
-    Location.v ~file:display ~start_line:line ~start_col:0 ~end_line:line
-      ~end_col:0
+    Location.v ~file ~start_line:line ~start_col:0 ~end_line:line ~end_col:0
   in
   Issue.v ~loc { file = display; line; problem }
 
@@ -209,10 +212,10 @@ let check_doc ctx ~root path =
             (fun r ->
               match r with
               | Doc_refs.Link { line; dest } ->
-                  Option.map (issue ~display line)
+                  Option.map (issue ~doc ~display line)
                     (check_link ctx ~root ~doc ~text dest)
               | Doc_refs.Path { line; path; cite } ->
-                  Option.map (issue ~display line)
+                  Option.map (issue ~doc ~display line)
                     (check_path ctx ~root ~doc path cite))
             (Doc_refs.refs kind text))
 
