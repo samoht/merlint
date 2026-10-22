@@ -78,6 +78,7 @@ let all_rules =
     E725.rule;
     E726.rule;
     E727.rule;
+    E728.rule;
     E800.rule;
     E801.rule;
     E802.rule;

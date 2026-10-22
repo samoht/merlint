@@ -2343,6 +2343,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>In a multi-package dune project, the rules that attach a private fuzz runner to the runtest and fuzz aliases must say which package owns them with [(package PKG)]. The executable stays private; put the package field on the [(rule (alias runtest) ...)] and [(rule (alias fuzz) ...)] stanzas.</p></div>
 </div>
+<div class="error-card" id="E728">
+    <div>
+        <span class="error-code">E728</span>
+        <span class="error-title">Fuzz Runner Reads A File</span>
+    </div>
+    <div class="error-hint"><p>A fuzz runner reads no file but the input it is given: AFL and crow run it from the workspace root, out of a build that holds the executable alone, and its seeds are written by a copy of it in an empty directory. A rule that runs it may depend on executables and on its corpus or input directory only. Build a fixture's bytes into the runner with an eio-fs-crunch rule and read them with Eio_fs.Crunch.find.</p></div>
+</div>
 <div class="error-card" id="E800">
     <div>
         <span class="error-code">E800</span>

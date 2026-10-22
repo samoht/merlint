@@ -266,6 +266,11 @@ val executable_stanzas : project -> Project_index.source_stanza list
 (** [executable_stanzas project] returns the executable stanzas discovered by
     the shared project index. *)
 
+val fuzz_dirs : project -> Path.t list
+(** [fuzz_dirs project] is every directory holding an executable whose name
+    starts with [fuzz] and one of whose modules lies below a directory named
+    [fuzz], sorted and without duplicates. *)
+
 val test_stanzas : project -> Project_index.source_stanza list
 (** [test_stanzas project] returns the test stanzas discovered by the shared
     project index. *)

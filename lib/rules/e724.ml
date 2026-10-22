@@ -9,25 +9,6 @@ type payload = {
     | `fuzz_missing_afl_profile ];
 }
 
-(** Collect fuzz directories from executable stanzas. *)
-let fuzz_dirs ctx =
-  let dirs =
-    List.filter_map
-      (fun (exe : Project_index.source_stanza) ->
-        let name = exe.name in
-        if not (String.starts_with ~prefix:"fuzz" name) then None
-        else
-          match
-            List.find_opt
-              (fun f -> Fpath.has_ext ".ml" f && File.is_in_fuzz_dir f)
-              exe.files
-          with
-          | Some f -> Some (Path.parent (Context.resolve ctx f))
-          | None -> None)
-      (Context.executable_stanzas ctx)
-  in
-  List.sort_uniq Path.compare dirs
-
 let issue ~loc dir kind = Issue.v ~loc { directory = dir; kind }
 
 let presence_issues ~loc dir ~has_runtest ~has_fuzz =
@@ -108,7 +89,7 @@ let check_dir ctx dir =
 (** Check that fuzz dune files contain required rule aliases with proper
     content. *)
 let check (ctx : Context.project) =
-  List.concat_map (check_dir ctx) (fuzz_dirs ctx)
+  List.concat_map (check_dir ctx) (Context.fuzz_dirs ctx)
 
 let pp ppf { directory; kind } =
   match kind with

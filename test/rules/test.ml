@@ -90,6 +90,7 @@ let () =
       Test_e725.suite;
       Test_e726.suite;
       Test_e727.suite;
+      Test_e728.suite;
       Test_e800.suite;
       Test_e801.suite;
       Test_e802.suite;

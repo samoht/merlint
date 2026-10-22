@@ -359,6 +359,17 @@ let test_modules ctx = force_memo ctx.test_modules
 let executable_stanzas ctx = discover_executable_stanzas ~index:(index ctx)
 let test_stanzas ctx = discover_test_stanzas ~index:(index ctx)
 
+let fuzz_dirs ctx =
+  executable_stanzas ctx
+  |> List.filter_map (fun (exe : Project_index.source_stanza) ->
+      if not (String.starts_with ~prefix:"fuzz" exe.name) then None
+      else
+        List.find_opt
+          (fun f -> Fpath.has_ext ".ml" f && File.is_in_fuzz_dir f)
+          exe.files
+        |> Option.map (fun f -> Path.parent (resolve ctx f)))
+  |> List.sort_uniq Path.compare
+
 let note_read ctx ~rule filename =
   match ctx.on_read with Some f -> f ~rule filename | None -> ()
 
