@@ -1,8 +1,11 @@
 Bad: README.md links to a page that is not there, to a heading its target
 does not have and to one of its own it does not have, names a source that is
-not there, and cites a line past the end of a file and a name the file does
-not define. The pages are read from the files the Git index tracks, so each
-fixture is a repository of regular files.
+not there, in a sentence and as a section's heading, and cites a line past the
+end of a file and a name the file does not define. A heading that is a path
+alone and titles the fenced example under it names the page's example, not the
+tree's file, though its directory is there: good/README.md shows
+lib/foo_test.ml that way and is clean. The pages are read from the files the
+Git index tracks, so each fixture is a repository of regular files.
 
   $ for d in bad good nested; do cp -RL $d $d.files && rm -rf $d && mv $d.files $d; done
   $ git -C bad init -q && git -C bad add -A
@@ -18,8 +21,8 @@ fixture is a repository of regular files.
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
-  ✗ Documentation (6 total issues)
-    [E924] Dead reference in documentation (6 issues)
+  ✗ Documentation (7 total issues)
+    [E924] Dead reference in documentation (7 issues)
     A Markdown or odoc page names only what is there: each relative link resolves
     to a file, each #fragment to a heading or anchor of its target, each path
     written as code (`lib/foo.ml`) to a file or directory, and each citation
@@ -32,6 +35,7 @@ fixture is a repository of regular files.
     - bad/README.md:6:0: README.md:6: names lib/bar.ml, which is not there
     - bad/README.md:7:0: README.md:7: cites lib/foo.ml:encode, which lib/foo.ml does not define
     - bad/README.md:7:0: README.md:7: cites line 9 of lib/foo.ml, which ends at line 2
+    - bad/README.md:9:0: README.md:9: names lib/gone.ml, which is not there
   ✓ Project Structure (0 total issues)
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
@@ -40,11 +44,11 @@ fixture is a repository of regular files.
   ╭───────────────┬───────────────────────────────────────╮
   │ Category      │ Issues                                │
   ├───────────────┼───────────────────────────────────────┤
-  │ Documentation │ 6 (6 dead reference in documentation) │
+  │ Documentation │ 7 (7 dead reference in documentation) │
   ╰───────────────┴───────────────────────────────────────╯
   
   
-  Summary: ✗ 6 total issues (applied 1 rule)
+  Summary: ✗ 7 total issues (applied 1 rule)
   ✗ Some checks failed. See details above.
     Run `merlint help E924` for the rule's description, hint, and good/bad examples.
   [1]

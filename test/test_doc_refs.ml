@@ -39,6 +39,31 @@ let test_markdown () =
     ]
     (refs D.Markdown text)
 
+(* A heading that is a path alone and opens a fenced block titles the file the
+   fence shows, an example the page carries: neither it nor a later mention of
+   the same path is read. A heading path over prose, or a citation over a
+   fence, still names the tree's file. *)
+let test_captions () =
+  let text =
+    "### `test/cram/helpers.sh`\n\n\
+     ```sh\n\
+     export PATH\n\
+     ```\n\
+     It sources `test/cram/helpers.sh` before `test/cram/run.t`.\n\
+     ## `lib/gone.ml`\n\
+     The module that was.\n\
+     ## `lib/foo.ml:decode`\n\
+     ```ocaml\n\
+     let decode x = x\n\
+     ```\n"
+  in
+  Alcotest.(check (list string))
+    "a fence's title is not a reference"
+    [
+      "6 path test/cram/run.t"; "7 path lib/gone.ml"; "9 path lib/foo.ml:decode";
+    ]
+    (refs D.Markdown text)
+
 let test_odoc () =
   Alcotest.(check (list string))
     "odoc links" [ "2 link guide.mld" ]
@@ -112,6 +137,7 @@ let suite =
   ( "doc_refs",
     [
       Alcotest.test_case "markdown references" `Quick test_markdown;
+      Alcotest.test_case "fence titles" `Quick test_captions;
       Alcotest.test_case "odoc links" `Quick test_odoc;
       Alcotest.test_case "link destinations" `Quick test_split_dest;
       Alcotest.test_case "anchors" `Quick test_anchors;

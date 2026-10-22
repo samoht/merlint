@@ -12,3 +12,11 @@ and a command in a fence are not read:
 ```sh
 cat lib/missing.ml
 ```
+
+## `lib/foo_test.ml`
+
+```ocaml
+let () = assert (Foo.decode 1 = 1)
+```
+
+A package of this layout keeps `lib/foo_test.ml` beside its decoder.
