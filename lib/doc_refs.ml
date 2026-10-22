@@ -241,7 +241,59 @@ let path_of_span content =
       if has_slash && (not doubled) && not dotted then Some (path, cite)
       else None
 
+let atx_re =
+  Re.compile
+    Re.(
+      seq
+        [
+          bos;
+          repn (char ' ') 0 (Some 3);
+          repn (char '#') 1 (Some 6);
+          rep1 (set " \t");
+          group (rep any);
+        ])
+
+let closing_re =
+  Re.compile
+    Re.(seq [ rep1 (set " \t"); rep1 (char '#'); rep (set " \t"); eos ])
+
+(* The path a heading is made of alone ([### `test/cram/dune`]), when it
+   cites no line or name. *)
+let heading_path line =
+  match Re.exec_opt atx_re line with
+  | None -> None
+  | Some g -> (
+      let text = Re.replace_string closing_re ~by:"" (Re.Group.get g 1) in
+      match spans text with
+      | [ (content, false) ], outside when String.trim outside = "" -> (
+          match path_of_span content with
+          | Some (path, None) -> Some path
+          | _ -> None)
+      | _ -> None)
+
+(* The paths of [text] that title a fenced block: a heading that is the path
+   alone, then blank lines at most, then the fence. The fence shows the file,
+   so the page carries it as an example, and the path names that example
+   wherever the page writes it: a layout meant for any package names files
+   the package holding the page need not have. *)
+let shown text =
+  let _, _, acc =
+    List.fold_left
+      (fun (state, title, acc) line ->
+        let s, next = step state line in
+        match (state, next, s) with
+        | Text, Fenced _, _ ->
+            let acc = match title with Some p -> p :: acc | None -> acc in
+            (next, None, acc)
+        | _, _, Some s when String.trim s = "" -> (next, title, acc)
+        | _, _, Some s -> (next, heading_path s, acc)
+        | _, _, None -> (next, None, acc))
+      (Text, None, []) (lines text)
+  in
+  acc
+
 let markdown_refs text =
+  let shown = shown text in
   List.concat_map
     (fun (line, s) ->
       let spans, outside = spans s in
@@ -250,9 +302,10 @@ let markdown_refs text =
           (fun (content, link_text) ->
             if link_text then None
             else
-              Option.map
-                (fun (path, cite) -> Path { line; path; cite })
-                (path_of_span content))
+              match path_of_span content with
+              | Some (path, _) when List.mem path shown -> None
+              | Some (path, cite) -> Some (Path { line; path; cite })
+              | None -> None)
           spans
       in
       let links =
@@ -394,22 +447,6 @@ let slug heading =
           | _ -> ())
       | _ -> if kept u then Buffer.add_string b bytes);
   Buffer.contents b
-
-let atx_re =
-  Re.compile
-    Re.(
-      seq
-        [
-          bos;
-          repn (char ' ') 0 (Some 3);
-          repn (char '#') 1 (Some 6);
-          rep1 (set " \t");
-          group (rep any);
-        ])
-
-let closing_re =
-  Re.compile
-    Re.(seq [ rep1 (set " \t"); rep1 (char '#'); rep (set " \t"); eos ])
 
 let setext_re =
   Re.compile

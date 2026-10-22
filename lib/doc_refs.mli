@@ -7,7 +7,11 @@
     them out of a page's text; resolving them against the tree is the caller's.
 
     Text inside a fenced code block or an HTML comment is not read: a command in
-    a fence may create the path it names. *)
+    a fence may create the path it names. Nor is a path that titles a fenced
+    block, as a heading that is the path alone with only blank lines before the
+    fence ([### `test/cram/dune`]): the page shows that file as an example, so
+    the path names the example wherever the page writes it, not a file of the
+    tree. *)
 
 (** The type for the document formats read: [.md] and [.mld]. *)
 type kind = Markdown | Odoc
