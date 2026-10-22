@@ -1,0 +1,23 @@
+(executable
+ (name fuzz)
+ (libraries pkg))
+
+(rule
+ (alias runtest)
+ (package pkg)
+ (deps
+  fuzz.exe
+  (source_tree ../test/traces))
+ (action
+  (run %{exe:fuzz.exe})))
+
+(rule
+ (alias fuzz)
+ (package pkg)
+ (enabled_if
+  (= %{profile} afl))
+ (deps fuzz.exe)
+ (action
+  (progn
+   (run %{exe:fuzz.exe} --gen-corpus corpus %{dep:../test/seed.bin})
+   (run afl-fuzz -V 60 -i corpus -o _fuzz -- %{exe:fuzz.exe} @@))))

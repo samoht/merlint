@@ -1,0 +1,36 @@
+(executable
+ (name fuzz)
+ (libraries pkg))
+
+(rule
+ (targets traces.ml traces.mli)
+ (deps
+  (source_tree ../test/traces))
+ (action
+  (run %{bin:eio-fs-crunch} -o traces.ml ../test/traces)))
+
+(rule
+ (with-stdout-to
+  pick
+  (echo "AA")))
+
+(rule
+ (alias runtest)
+ (package pkg)
+ (deps
+  fuzz.exe
+  pick
+  (source_tree corpus))
+ (action
+  (run %{exe:fuzz.exe} pick)))
+
+(rule
+ (alias fuzz)
+ (package pkg)
+ (enabled_if
+  (= %{profile} afl))
+ (deps fuzz.exe)
+ (action
+  (progn
+   (run %{exe:fuzz.exe} --gen-corpus corpus)
+   (run afl-fuzz -V 60 -i corpus -o _fuzz -- %{exe:fuzz.exe} @@))))
