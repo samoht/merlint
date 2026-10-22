@@ -1,10 +1,12 @@
 type payload = { module_used : string }
 
-(** Check if this is a printf-like function *)
+(** Check if this is a printf-like function. [ifprintf] and [ikfprintf] consume
+    a format's arguments and print nothing, which no function of Fmt does. *)
 let is_printf_function base =
-  String.ends_with ~suffix:"printf" base
+  (String.ends_with ~suffix:"printf" base
   || String.ends_with ~suffix:"sprintf" base
-  || String.ends_with ~suffix:"asprintf" base
+  || String.ends_with ~suffix:"asprintf" base)
+  && not (List.mem base [ "ifprintf"; "ikfprintf" ])
 
 (* Resolved typedtree paths only -- a user's local [Printf] / [Format]
    should not trip this rule. Skip the file when only parsetree is
