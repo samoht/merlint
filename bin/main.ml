@@ -1515,6 +1515,42 @@ let reading_flag =
   in
   Arg.(value & opt_all string [] & info [ "reading" ] ~docv:"FILE" ~doc)
 
+let files_from_flag =
+  let doc =
+    "Analyze each path $(docv) names, one per line, beside the $(i,FILE|DIR) \
+     arguments: a caller with more paths than a command line holds names them \
+     here."
+  in
+  Arg.(value & opt (some string) None & info [ "files-from" ] ~docv:"LIST" ~doc)
+
+let reading_from_flag =
+  let doc =
+    "Take each path $(docv) names, one per line, as a $(b,--reading) source."
+  in
+  Arg.(
+    value & opt (some string) None & info [ "reading-from" ] ~docv:"LIST" ~doc)
+
+(* The paths of a [--files-from] or [--reading-from] list, one per line. A
+   list merlint cannot read, or that names no path, is refused: a run over the
+   positional arguments alone, or over the whole project when there are none,
+   would answer a question the caller did not ask. *)
+let paths_from flag = function
+  | None -> []
+  | Some list -> (
+      match In_channel.with_open_text list In_channel.input_all with
+      | exception Sys_error msg ->
+          Fmt.epr "merlint: %s %s: %s@." flag list msg;
+          Stdlib.exit Merlint_doc.Exit_status.refused
+      | contents -> (
+          match
+            String.split_on_char '\n' contents
+            |> List.filter (fun p -> String.trim p <> "")
+          with
+          | [] ->
+              Fmt.epr "merlint: %s %s names no path@." flag list;
+              Stdlib.exit Merlint_doc.Exit_status.refused
+          | paths -> paths))
+
 (* An overlay merlint cannot read is refused: a run that read the files as
    they are would answer a question the caller did not ask. *)
 let parse_overlay = function
@@ -1537,7 +1573,10 @@ let refuse_fix_with_overlay ~fix overlay =
   end
 
 let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
-    ~include_vendored ~overlay ~reading ~fix files () =
+    ~include_vendored ~overlay ~reading ~reading_from ~fix ~files_from files ()
+    =
+  let files = files @ paths_from "--files-from" files_from in
+  let reading = reading @ paths_from "--reading-from" reading_from in
   check_configuration files;
   refuse_missing_paths files;
   refuse_fix_with_overlay ~fix overlay;
@@ -1563,12 +1602,29 @@ let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
 let analyze_term =
   let json_log_reporter ~app:_ ~base:_ () = Observe.reporter () in
   Term.(
-    const (fun e r p bail c b vendored overlay reading fix f u ->
+    const
+      (fun
+        e
+        r
+        p
+        bail
+        c
+        b
+        vendored
+        overlay
+        reading
+        reading_from
+        fix
+        files_from
+        f
+        u
+      ->
         main e r ~show_profile:p ~show_config:c ~build:b ~bail
-          ~include_vendored:vendored ~overlay ~reading ~fix f u)
+          ~include_vendored:vendored ~overlay ~reading ~reading_from ~fix
+          ~files_from f u)
     $ exclude_flag $ rules_flag $ profile_flag $ bail_flag $ show_config_flag
     $ build_flag $ include_vendored_flag $ overlay_flag $ reading_flag
-    $ fix_flag $ files
+    $ reading_from_flag $ fix_flag $ files_from_flag $ files
     $ Observe.setup ~json_reporter:(Some json_log_reporter) "merlint")
 
 let exits = Merlint_doc.Exit_status.exits
