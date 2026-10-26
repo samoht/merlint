@@ -10,7 +10,9 @@
   alcotest.engine
   compiler-libs.common
   fpath
+  merlin
   merlin-lib.ocaml_parsing
+  merlin-lib.ocaml_typing
   unix
   logs.fmt
   fmt
