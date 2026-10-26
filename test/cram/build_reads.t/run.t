@@ -13,9 +13,12 @@ Two rules declare reads here. E610 asks whether the project provides the
 library module a test names, and the project's index answers for most tests:
 the module is a file of some library, or one the test stanza's own libraries
 provide. A test the index does not settle is answered from a reference scan
-over the typed tree of every library source in the project, since a module
-defined inside another compilation unit is named nowhere but that unit's
-typed tree; that scan is E610's reads, and it is made only for such a test.
+over the typed tree of every source of the libraries its stanza links, those
+it names and those they reach, since a module defined inside another
+compilation unit is named nowhere but that unit's typed tree, and a library
+the test does not link holds no module it can exercise; that scan is E610's
+reads, it is made only for such a test, and it holds one typed tree at a
+time.
 E715 reads the fuzz runner of every test and executable stanza, to see that it
 names every fuzz module beside it, and skips a runner it cannot read.
 
@@ -59,10 +62,11 @@ typed tree at all.
 
 `test_nowhere.ml` names `nowhere.ml`, which no package provides, so the
 reference scan answers for it: the run asks dune for the directory of every
-library source beside the test's own,
+source of the libraries the test links beside the test's own, and not for
+`gadgets`, which it does not link,
 
   $ merlint -v --build -r E610 app/test/test_nowhere.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/test/check' '@_build/default/app/lib/check' '@_build/default/gadgets/lib/check' '@_build/default/widgets/lib/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/test/check' '@_build/default/app/lib/check' '@_build/default/widgets/lib/check'
 
 every one of those reads finds its artefact,
 
@@ -70,7 +74,7 @@ every one of those reads finds its artefact,
   cmt_misses=0
 
 AND THE RULE STILL FIRES, with a reading that is complete: `nowhere.ml` is
-absent from every package, not unread in one.
+absent from every library the test links, not unread in one.
 
   $ merlint --build -r E610 app/test/test_nowhere.ml | grep 'nowhere.ml'
     - app/test/test_nowhere.ml:1:0: Test file exists but corresponding library module 'nowhere.ml' not found
@@ -80,7 +84,7 @@ beside it (`app/lib` under `app` here), and the whole project, asked for by
 naming nothing, is the bare alias alone:
 
   $ merlint -v --build -r E610 app app/test/test_nowhere.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/check' '@_build/default/app/test/check' '@_build/default/gadgets/lib/check' '@_build/default/widgets/lib/check'
+  Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/check' '@_build/default/app/test/check' '@_build/default/widgets/lib/check'
   $ merlint -v --build -r E610 2>&1 | grep '^Running: '
   Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/check'
 

@@ -4,8 +4,9 @@ type payload = {
   expected_module : string;
   unscanned : string list;
       (** Library sources whose [.cmt]/[.cmti] no longer describes them, sorted.
-          Empty when the reference scan read every library source, which is what
-          makes an absence a fact rather than a guess. *)
+          Empty when the reference scan read every source of the libraries the
+          test links, which is what makes an absence a fact rather than a guess.
+      *)
 }
 
 let log_src = Logs.Src.create "merlint.rules.e610" ~doc:"E610 rule diagnostics"
@@ -196,11 +197,15 @@ let scan_library_file ctx ~artefact_free acc path =
               acc.names names;
         }
 
+(* Each source is read in a job of its own, so its typed tree goes once its
+   names are taken: the scan holds one tree, not one per library source. *)
 let scan_libraries ctx library_source_files =
   let artefact_free = artefact_free_source ctx in
   let scan =
     List.fold_left
-      (scan_library_file ctx ~artefact_free)
+      (fun acc path ->
+        Context.job ctx (fun () ->
+            scan_library_file ctx ~artefact_free acc path))
       { names = String_set.empty; unread = [] }
       library_source_files
   in
@@ -271,6 +276,41 @@ let stanza_provided_basenames ctx (stanza : Project_index.source_stanza) =
       else None)
   |> String_set.of_list
 
+(* The libraries [stanzas] expose to their tests: those they name and those
+   these re-export, each once, as dune puts them in scope. A module one of
+   them names is one a test of theirs can exercise; a library it reaches
+   only through another's implementation is not in its scope. *)
+let linked_libraries ctx (stanzas : Project_index.source_stanza list) =
+  let index = index ctx in
+  let key lib =
+    Project_index.Package.name (Project_index.Library.package lib)
+    ^ "/"
+    ^ Project_index.Library.name lib
+  in
+  let re_exported lib =
+    let exported = Project_index.Library.re_exports lib in
+    List.filter
+      (fun dep ->
+        List.mem (Project_index.Library.name dep) exported
+        || List.exists
+             (fun name -> Project_index.Library.public_name dep = Some name)
+             exported)
+      (Project_index.Library.dep_libraries lib)
+  in
+  let rec go seen acc = function
+    | [] -> List.rev acc
+    | lib :: rest when String_set.mem (key lib) seen -> go seen acc rest
+    | lib :: rest ->
+        go (String_set.add (key lib) seen) (lib :: acc) (re_exported lib @ rest)
+  in
+  go String_set.empty []
+    (List.concat_map
+       (fun (stanza : Project_index.source_stanza) ->
+         List.concat_map
+           (Project_index.libraries_of_name index)
+           stanza.libraries)
+       stanzas)
+
 (* The test files of [stanza] this run is about. *)
 let stanza_units ctx (stanza : Project_index.source_stanza) =
   stanza.files
@@ -298,13 +338,13 @@ let units ctx =
       | files -> Some (stanza, files))
 
 type plan = {
-  libraries : Project_index.Library.t list;
   library_module_paths : string list;
   stanzas : (String_set.t * (Context.path * Fpath.t) list) list;
       (** Each stanza's provided basenames, with its units. *)
-  unsettled : bool;
-      (** Some unit is one the index does not settle, so the reference scan over
-          every library source is what answers for it. *)
+  scanned : Project_index.Library.t list;
+      (** The libraries the stanzas of the units the index does not settle link,
+          whose sources the reference scan reads; empty when the index settles
+          every unit. *)
 }
 
 (* What this run will do for E610, from the project's index and nothing
@@ -321,37 +361,41 @@ let plan ctx =
             library_module_paths);
       let stanzas =
         List.map
-          (fun (stanza, files) -> (stanza_provided_basenames ctx stanza, files))
+          (fun (stanza, files) ->
+            (stanza, stanza_provided_basenames ctx stanza, files))
           units
       in
-      let unsettled =
+      let unsettled (_, provided_basenames, files) =
         List.exists
-          (fun (provided_basenames, files) ->
-            List.exists
-              (fun (_, rel_file) ->
-                not
-                  (settled_by_index ~library_module_paths ~provided_basenames
-                     rel_file))
-              files)
-          stanzas
+          (fun (_, rel_file) ->
+            not
+              (settled_by_index ~library_module_paths ~provided_basenames
+                 rel_file))
+          files
       in
-      Some { libraries; library_module_paths; stanzas; unsettled }
+      let scanned =
+        List.filter unsettled stanzas
+        |> List.map (fun (stanza, _, _) -> stanza)
+        |> linked_libraries ctx
+      in
+      Some
+        {
+          library_module_paths;
+          stanzas = List.map (fun (_, p, files) -> (p, files)) stanzas;
+          scanned;
+        }
 
 let reads ctx =
   match plan ctx with
-  | Some { unsettled = true; libraries; _ } ->
-      library_source_files ctx libraries |> List.map Context.fpath_of_path
-  | Some { unsettled = false; _ } | None -> []
+  | Some { scanned; _ } ->
+      library_source_files ctx scanned |> List.map Context.fpath_of_path
+  | None -> []
 
 let enumerate ctx =
   match plan ctx with
   | None -> []
-  | Some { libraries; library_module_paths; stanzas; unsettled } ->
-      let scan =
-        if unsettled then
-          scan_libraries ctx (library_source_files ctx libraries)
-        else { names = String_set.empty; unread = [] }
-      in
+  | Some { library_module_paths; stanzas; scanned } ->
+      let scan = scan_libraries ctx (library_source_files ctx scanned) in
       Log.debug (fun m ->
           m "E610: unscanned = %a" Fmt.(list ~sep:comma string) scan.unread);
       stanzas
