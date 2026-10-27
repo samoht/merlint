@@ -98,6 +98,7 @@ let enumerate (ctx : Context.project) =
           | None -> P.name pkg ^ ".opam"
         in
         Project_index.package_libraries pkg
+        |> List.filter (fun lib -> not (Project_index.Library.is_test_only lib))
         |> List.concat_map (library_ml_files ctx)
         |> List.map (fun ml -> { package = P.name pkg; opam; ml }))
 
@@ -127,6 +128,7 @@ let rule =
        [Unix.gettimeofday] / [Sys.time] and pass the value in. Library \
        attribution follows dune's [(public_name P.X)] via [Project_index] so a \
        sibling adapter package is scanned against its own tags, not its \
-       I/O-free sister's."
+       I/O-free sister's. Private libraries referenced only by tests or \
+       private executables are exempt."
     ~examples:[] ~pp
     (Project_files { enumerate; files = (fun u -> [ u.ml ]); check })

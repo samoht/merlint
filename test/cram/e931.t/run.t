@@ -20,7 +20,8 @@ Build bad fixture project:
     call [Mtime_clock.now] / [Ptime_clock.now] / [Unix.gettimeofday] / [Sys.time]
     and pass the value in. Library attribution follows dune's [(public_name P.X)]
     via [Project_index] so a sibling adapter package is scanned against its own
-    tags, not its I/O-free sister's.
+    tags, not its I/O-free sister's. Private libraries referenced only by tests or
+    private executables are exempt.
     - bad/pkg/pkg.opam:1:0: pkg: ambient clock in I/O-free lib code: bad/pkg/lib/pkg.ml:1:19 ambient clock [Unix.gettimeofday] in lib code: take [~now] as a parameter; the caller's adapter is the right place to read the wall clock
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
