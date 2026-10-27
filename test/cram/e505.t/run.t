@@ -71,3 +71,12 @@ Test interface definition file - should not require .mli:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+Dune's explicit module sets own the sources in a mixed directory: the
+runner and benchmark need no interface, but the fixture's Missing does.
+A distinct library-owned Bench still needs its interface.
+
+  $ merlint --build -r E505 mixed/ | sed -n '/^  - /p;/^Summary:/p'
+    - mixed/missing.ml:1:0: Library module mixed/missing.ml is missing interface file mixed/missing.mli
+    - mixed/runtime/bench.ml:1:0: Library module mixed/runtime/bench.ml is missing interface file mixed/runtime/bench.mli
+  Summary: ✗ 2 total issues (applied 1 rule)

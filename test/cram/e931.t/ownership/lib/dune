@@ -1,0 +1,1 @@
+(executable (name core) (public_name clocked) (modules core) (libraries runtime))
