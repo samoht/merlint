@@ -82,6 +82,67 @@ let covered_by_test_scope idx scope file =
       String_set.mem (Project_index.Library.name lib) scope
       || String_set.mem (Project_index.Library.local_name lib) scope)
 
+(* The test stanzas of the run, each enabled one once. *)
+let test_stanzas idx =
+  let unattributed =
+    List.filter
+      (fun (s : Project_index.source_stanza) ->
+        match s.kind with Test -> true | Executable | Library -> false)
+      (Project_index.unattributed_stanzas idx)
+  in
+  Project_index.source_package_list idx
+  |> List.concat_map Project_index.Package.test_stanzas
+  |> List.append unattributed
+  |> List.filter (fun (s : Project_index.source_stanza) -> s.enabled)
+
+(* The units the compiled test stanzas linking a library import, read once per
+   library. A test whose artefact is missing or stale adds nothing, so the
+   module stays reported as untested rather than taken as tested on an old
+   build. *)
+let test_imports ctx stanzas =
+  let memo = Hashtbl.create 16 in
+  let imports_of (s : Project_index.source_stanza) =
+    List.fold_left
+      (fun acc file ->
+        match Context.imports ctx (Context.resolve ctx file) with
+        | Ok units ->
+            List.fold_left (fun acc u -> String_set.add u acc) acc units
+        | Error _ -> acc)
+      String_set.empty s.files
+  in
+  fun lib ->
+    let names =
+      [ Project_index.Library.name lib; Project_index.Library.local_name lib ]
+    in
+    let key =
+      Project_index.(Package.name (Library.package lib), Library.name lib)
+    in
+    match Hashtbl.find_opt memo key with
+    | Some set -> set
+    | None ->
+        let set =
+          List.filter
+            (fun (s : Project_index.source_stanza) ->
+              List.exists (fun l -> List.mem l names) s.libraries)
+            stanzas
+          |> List.fold_left
+               (fun acc s -> String_set.union acc (imports_of s))
+               String_set.empty
+        in
+        Hashtbl.add memo key set;
+        set
+
+(* [file], compiled as module [m], is a unit some compiled test imports: a test
+   reaching it through an alias ([module E = Lib.Entry_hold]) names it in its
+   [.cmt] imports whatever the test file is called. *)
+let imported_by_tests idx imports file m =
+  let m = String.capitalize_ascii m in
+  Project_index.libraries_of_file idx file
+  |> List.exists (fun lib ->
+      match Project_index.Library.unit_name lib m with
+      | Some unit -> String_set.mem unit (imports lib)
+      | None -> false)
+
 let check (ctx : Context.project) =
   let idx = Context.index ctx in
   let test_scope = test_scope_libraries idx in
@@ -92,6 +153,7 @@ let check (ctx : Context.project) =
     Project_index.test_module_names idx |> String_set.of_list
   in
   let selected = ctx.Context.in_analyze_set in
+  let imports = test_imports ctx (test_stanzas idx) in
   let exempt_module file path m =
     String.starts_with ~prefix:"test_" m
     || File.is_unit_companion_module m
@@ -100,6 +162,7 @@ let check (ctx : Context.project) =
     || skipped_by_dir path
     || String_set.mem ("test_" ^ m) test_modules
     || covered_by_test_scope idx test_scope file
+    || imported_by_tests idx imports file m
   in
   let untested_module file =
     let path = Fpath.to_string file in
