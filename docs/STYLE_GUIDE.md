@@ -1229,7 +1229,7 @@ This rule is not a checkbox exercise. The goal is real test coverage and real co
 
 ### [E610] Test Without Library
 
-Every test module should have a corresponding library module. This ensures that tests are testing actual library functionality rather than testing code that doesn't exist in the library.
+A test module must name an existing library module or import a linked production unit of its package. Composed scenarios need no namesake module; test-only helpers and unrelated imports do not prove production coverage.
 
 4. **Test Inclusion**: All test suites must be included in the main test runner.
 
@@ -1243,11 +1243,11 @@ All test modules should be included in the main test runner (test.ml). Add the m
 
 ## Test Structure
 
-**Directory Layout**: The test directory mirrors the lib directory structure. `<package>/lib/x.ml` has tests in `<package>/test/test_x.ml`. `<package>/lib/foo/x.ml` has tests in `<package>/test/foo/test_x.ml`.
+**Directory Layout**: The test directory mirrors the lib directory structure. `<package>/lib/x.ml` has tests in `<package>/test/test_x.ml`. `<package>/lib/foo/x.ml` has tests in `<package>/test/foo/test_x.ml`. A composed scenario may instead name its behavior and import the package's linked production units.
 
 **`<package>/test/test.ml`**: The main test runner that calls `Alcotest.run "name" [Test_x.suite; Test_y.suite; ...]`.
 
-**`<package>/test/test_x.ml`**: Each `test_x.ml` file contains tests for the corresponding `<package>/lib/x.ml` and exports a single `suite` value.
+**`<package>/test/test_x.ml`**: Each `test_x.ml` file contains tests for the corresponding `<package>/lib/x.ml` or composes linked production units, and exports a single `suite` value.
 
 **`<package>/test/dune`**: Defines the test executable or cram tests.
 

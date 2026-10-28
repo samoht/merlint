@@ -2124,7 +2124,7 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
         <span class="error-code">E610</span>
         <span class="error-title">Test Without Library</span>
     </div>
-    <div class="error-hint"><p>Every test module should have a corresponding library module. This ensures that tests are testing actual library functionality rather than testing code that doesn't exist in the library.</p></div>
+    <div class="error-hint"><p>A test module must name an existing library module or import a linked production unit of its package. Composed scenarios need no namesake module; test-only helpers and unrelated imports do not prove production coverage.</p></div>
 </div>
 <div class="error-card" id="E615">
     <div>

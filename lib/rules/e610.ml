@@ -107,6 +107,8 @@ let library_source_files ctx libraries =
 
 type env = {
   library_module_paths : string list;
+  production_units : String_set.t;
+      (** Exact object names of production libraries this test can exercise. *)
   referenced_modules : String_set.t;
   unscanned : string list;
       (** The library sources the reference scan could not read. *)
@@ -337,10 +339,33 @@ let units ctx =
       | [] -> None
       | files -> Some (stanza, files))
 
+(* A composed test's name describes a scenario, not a source module. Its
+   compiler imports can instead prove that it reads production code. Resolve
+   declared libraries in the package's visibility context and use the index's
+   wrapped object names; source basenames would credit an unrelated [Engine].
+   Test-only private helpers and libraries of another package do not establish
+   that this package's production code is exercised. *)
+let production_units ctx (stanza : Project_index.source_stanza) =
+  match Project_index.package (index ctx) stanza.package with
+  | None -> String_set.empty
+  | Some pkg ->
+      let helpers = Project_index.Package.test_only_library_names pkg in
+      Project.Query.re_exports pkg stanza.libraries
+      |> List.filter_map (fun (r : Project.Query.reference) -> r.library)
+      |> List.filter (fun lib ->
+          String.equal
+            (Project_index.Package.name (Project_index.Library.package lib))
+            stanza.package
+          && (Option.is_some (Project_index.Library.public_name lib)
+             || not (List.mem (Project_index.Library.name lib) helpers)))
+      |> List.concat_map Project_index.Library.unit_names
+      |> String_set.of_list
+
 type plan = {
   library_module_paths : string list;
-  stanzas : (String_set.t * (Context.path * Fpath.t) list) list;
-      (** Each stanza's provided basenames, with its units. *)
+  stanzas : (String_set.t * String_set.t * (Context.path * Fpath.t) list) list;
+      (** Each stanza's provided basenames, production object names and tests.
+      *)
   scanned : Project_index.Library.t list;
       (** The libraries the stanzas of the units the index does not settle link,
           whose sources the reference scan reads; empty when the index settles
@@ -381,7 +406,10 @@ let plan ctx =
       Some
         {
           library_module_paths;
-          stanzas = List.map (fun (_, p, files) -> (p, files)) stanzas;
+          stanzas =
+            List.map
+              (fun (s, p, files) -> (p, production_units ctx s, files))
+              stanzas;
           scanned;
         }
 
@@ -399,10 +427,11 @@ let enumerate ctx =
       Log.debug (fun m ->
           m "E610: unscanned = %a" Fmt.(list ~sep:comma string) scan.unread);
       stanzas
-      |> List.concat_map (fun (provided_basenames, files) ->
+      |> List.concat_map (fun (provided_basenames, production_units, files) ->
           let env =
             {
               library_module_paths;
+              production_units;
               referenced_modules = scan.names;
               unscanned = scan.unread;
               provided_basenames;
@@ -410,14 +439,21 @@ let enumerate ctx =
           in
           List.map (fun (file, rel_file) -> { env; file; rel_file }) files)
 
-let check_unit { env; file; rel_file } =
+let check_unit ctx { env; file; rel_file } =
   match
     check_test_file ~library_module_paths:env.library_module_paths
       ~referenced_modules:env.referenced_modules ~unscanned:env.unscanned
       ~provided_basenames:env.provided_basenames ~file ~rel_file
   with
   | None -> []
-  | Some issue -> [ issue ]
+  | Some issue -> (
+      match Context.imports ctx file with
+      | Ok imports
+        when List.exists
+               (fun name -> String_set.mem name env.production_units)
+               imports ->
+          []
+      | Ok _ | Error _ -> [ issue ])
 
 let pp_unscanned ppf = function
   | [] -> ()
@@ -442,8 +478,9 @@ let pp ppf { expected_module; unscanned } =
 let rule =
   Rule.v ~code:"E610" ~title:"Test Without Library" ~category:Testing
     ~hint:
-      "Every test module should have a corresponding library module. This \
-       ensures that tests are testing actual library functionality rather than \
-       testing code that doesn't exist in the library."
+      "A test module must name an existing library module or import a linked \
+       production unit of its package. Composed scenarios need no namesake \
+       module; test-only helpers and unrelated imports do not prove production \
+       coverage."
     ~examples:[] ~reads ~pp
-    (Project_units { enumerate; check = Fun.const check_unit })
+    (Project_units { enumerate; check = check_unit })

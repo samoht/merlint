@@ -15,9 +15,9 @@ Build bad fixture project:
   ✓ Project Structure (0 total issues)
   ✗ Test Quality (2 total issues)
     [E610] Test Without Library (2 issues)
-    Every test module should have a corresponding library module. This ensures
-    that tests are testing actual library functionality rather than testing code
-    that doesn't exist in the library.
+    A test module must name an existing library module or import a linked
+    production unit of its package. Composed scenarios need no namesake module;
+    test-only helpers and unrelated imports do not prove production coverage.
     - bad/test/test_old_feature.ml:1:0: Test file exists but corresponding library module 'old_feature.ml' not found
     - bad/test/test_runner.ml:1:0: Test file exists but corresponding library module 'runner.ml' not found
   ✓ Interop Testing (0 total issues)
@@ -210,3 +210,41 @@ The build has nothing left to do about a stale artefact: merlint typechecks
 the source in its place, so a Dune process that restores the same CMT from its
 cache costs the run nothing. [--build] is only asked for the .cmi files a file
 is typed against.
+
+A composed scenario imports its production library through a local alias;
+its name describes the law, not a nonexistent library module. The compiler's
+recorded imports establish its production ownership. The neighboring orphan
+imports only a test helper, which must not count as production coverage.
+
+  $ (cd composed && dune build @check)
+  $ merlint -r E610 composed/test/
+  Dune root: $TESTCASE_ROOT/composed
+  Running merlint analysis...
+  
+  Analyzing 2 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✗ Test Quality (1 total issues)
+    [E610] Test Without Library (1 issue)
+    A test module must name an existing library module or import a linked
+    production unit of its package. Composed scenarios need no namesake module;
+    test-only helpers and unrelated imports do not prove production coverage.
+    - composed/test/test_orphan.ml:1:0: Test file exists but corresponding library module 'orphan.ml' not found
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  ╭──────────────┬────────────────────────────╮
+  │ Category     │ Issues                     │
+  ├──────────────┼────────────────────────────┤
+  │ Test Quality │ 1 (1 test without library) │
+  ╰──────────────┴────────────────────────────╯
+  
+  
+  Summary: ✗ 1 total issue (applied 1 rule)
+  ✗ Some checks failed. See details above.
+    Run `merlint help E610` for the rule's description, hint, and good/bad examples.
+  [1]

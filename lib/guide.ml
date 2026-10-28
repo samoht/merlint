@@ -363,7 +363,9 @@ let find_user_id json =
                   "**Directory Layout**: The test directory mirrors the lib \
                    directory structure. `<package>/lib/x.ml` has tests in \
                    `<package>/test/test_x.ml`. `<package>/lib/foo/x.ml` has \
-                   tests in `<package>/test/foo/test_x.ml`.";
+                   tests in `<package>/test/foo/test_x.ml`. A composed \
+                   scenario may instead name its behavior and import the \
+                   package's linked production units.";
                 Paragraph
                   "**`<package>/test/test.ml`**: The main test runner that \
                    calls `Alcotest.run \"name\" [Test_x.suite; Test_y.suite; \
@@ -371,7 +373,8 @@ let find_user_id json =
                 Paragraph
                   "**`<package>/test/test_x.ml`**: Each `test_x.ml` file \
                    contains tests for the corresponding `<package>/lib/x.ml` \
-                   and exports a single `suite` value.";
+                   or composes linked production units, and exports a single \
+                   `suite` value.";
                 Paragraph
                   "**`<package>/test/dune`**: Defines the test executable or \
                    cram tests.";
