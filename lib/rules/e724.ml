@@ -67,24 +67,79 @@ let fuzz_content_issues ~loc dir dune =
   |> List.filter_map (fun (present, kind) ->
       if present then None else Some (issue ~loc dir kind))
 
+let parse_dune ctx file =
+  match Dune.of_string (Dune.Codec.file ()) (Context.file_content ctx file) with
+  | Ok dune -> Some dune
+  | Error _ -> None
+  | exception File_view.Analysis_error _ -> None
+
+(* The files a [(dynamic_include FILE)] of [dir]'s tree loads, as paths of the
+   source tree: dune builds each one and reads its stanzas in place of the
+   include. A Dune_cases driver attaches its properties to runtest this way,
+   printing the rules into FILE. *)
+let dynamic_includes ctx dir =
+  Project_index.dune_dirs (Context.index ctx)
+  |> List.filter_map (fun d ->
+      match Context.resolve ctx d with
+      | d when Path.is_descendant ~ancestor:dir d -> Some (d, Path.fpath d)
+      | _ | (exception Invalid_argument _) -> None)
+  |> List.concat_map (fun (d, fd) ->
+      match parse_dune ctx Path.(d / "dune") with
+      | None -> []
+      | Some dune ->
+          Dune.File.dynamic_includes dune
+          |> List.filter_map (fun f ->
+              match Fpath.of_string f with
+              | Error _ -> None
+              | Ok f -> (
+                  try Some (Context.resolve ctx Fpath.(fd // f))
+                  with Invalid_argument _ -> None)))
+
+(* Whether a file [dir]'s tree includes, as the build holds it, defines
+   [alias]: [None] when one of them is not built, so the rules it holds are
+   not known. *)
+let generated_alias ctx dir alias =
+  let root = Context.project_root ctx in
+  let built =
+    Path.v (Dune.Root.default_context_dir (Context.project_root_path ctx))
+  in
+  List.fold_left
+    (fun acc file ->
+      let generated = Path.under ~root:built (Path.relative_to ~root file) in
+      match (acc, parse_dune ctx generated) with
+      | Some true, _ -> Some true
+      | _, None -> None
+      | acc, Some dune ->
+          Option.map (fun a -> a || Dune.File.has_rule_alias dune alias) acc)
+    (Some false) (dynamic_includes ctx dir)
+
 let check_dir ctx dir =
-  try
-    let content = Context.file_content ctx Path.(dir / "dune") in
-    match Dune.of_string (Dune.Codec.file ()) content with
-    | Error _ -> []
-    | Ok dune ->
-        let has_runtest = Dune.File.has_rule_alias dune "runtest" in
-        let has_fuzz = Dune.File.has_rule_alias dune "fuzz" in
-        let loc =
-          Location.v
-            ~file:(Context.string_of_path Path.(dir / "dune"))
-            ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
-        in
-        let display_dir = Path.dir_display dir in
-        let issues = presence_issues ~loc display_dir ~has_runtest ~has_fuzz in
-        if has_fuzz then issues @ fuzz_content_issues ~loc display_dir dune
-        else issues
-  with File_view.Analysis_error _ -> []
+  match parse_dune ctx Path.(dir / "dune") with
+  | None -> []
+  | Some dune ->
+      let has_runtest =
+        Dune.File.has_rule_alias dune "runtest"
+        ||
+        match generated_alias ctx dir "runtest" with
+        | Some found -> found
+        | None ->
+            Context.cannot_evaluate ctx ~rule:"E724"
+              (Fmt.str
+                 "whether %s runs its properties under runtest: a file its \
+                  dune files include is not built"
+                 (Path.dir_display dir));
+            true
+      in
+      let has_fuzz = Dune.File.has_rule_alias dune "fuzz" in
+      let loc =
+        Location.v
+          ~file:(Context.string_of_path Path.(dir / "dune"))
+          ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
+      in
+      let display_dir = Path.dir_display dir in
+      let issues = presence_issues ~loc display_dir ~has_runtest ~has_fuzz in
+      if has_fuzz then issues @ fuzz_content_issues ~loc display_dir dune
+      else issues
 
 (** Check that fuzz dune files contain required rule aliases with proper
     content. *)
@@ -128,6 +183,8 @@ let rule =
   Rule.v ~code:"E724" ~title:"Missing Fuzz Build Rules" ~category:Testing
     ~hint:
       "Each fuzz directory should have (rule (alias runtest) ...) for \
-       property-based testing during dune test, and (rule (alias fuzz) ...) \
-       using fuzz.exe --gen-corpus for AFL fuzzing campaigns."
+       property-based testing during dune test, written in its dune file or \
+       printed by its driver into a file a (dynamic_include ...) of its tree \
+       loads, and (rule (alias fuzz) ...) using fuzz.exe --gen-corpus for AFL \
+       fuzzing campaigns."
     ~examples:[] ~pp (Project check)
