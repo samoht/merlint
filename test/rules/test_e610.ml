@@ -83,6 +83,91 @@ let test_scan_holds_one_tree () =
     ]
     (List.map M.Rule.Run.message findings)
 
+(* Dune's library stanza names the wrapped compilation units; the compiler's
+   Cmt_format.cmt_imports records those object names, not source basenames.
+   A composed test need not have a namesake production module. *)
+let test_composed_imports () =
+  Eio_main.run @@ fun env ->
+  let fs = Eio.Stdenv.fs env in
+  let temporary = Filename.temp_dir "merlint-composed-" "" in
+  let root = Fpath.v temporary in
+  let path file = Eio.Path.(fs / Fpath.to_string file) in
+  let write file contents =
+    Eio.Path.mkdirs ~exists_ok:true ~perm:0o755 (path (Fpath.parent file));
+    Eio.Path.save ~create:(`Exclusive 0o644) (path file) contents
+  in
+  Fun.protect ~finally:(fun () -> Eio.Path.rmtree (path root)) @@ fun () ->
+  List.iter
+    (fun (name, contents) -> write Fpath.(root // v name) contents)
+    [
+      ("dune-project", "(lang dune 3.21)\n(package (name app))\n");
+      ("app.opam", "opam-version: \"2.0\"\n");
+      ("lib/dune", "(library (name queue) (public_name app.queue))\n");
+      ("lib/queue.ml", "module Engine = Engine\n");
+      ("lib/engine.ml", "let answer = 42\n");
+      ("helper/dune", "(library (name helper))\n");
+      ("helper/helper.ml", "let answer = 42\n");
+      ( "test/dune",
+        "(test (name test_composition) (libraries app.queue helper))\n" );
+      ("test/test_composition.ml", "let () = ()\n");
+    ];
+  let index = Project_index.build ~installed:Skip ~fs ~monorepo:root () in
+  let file =
+    M.Context.path Fpath.(to_string (root / "test" / "test_composition.ml"))
+  in
+  let tree =
+    `Implementation
+      {
+        Ocaml_typing.Typedtree.str_items = [];
+        str_type = [];
+        str_final_env = Ocaml_typing.Env.empty;
+      }
+  in
+  let file_view filename =
+    M.File_view.v
+      ~filename:(M.Context.string_of_path filename)
+      ~content:(lazy "")
+      ~typedtree:(fun () -> Ok (Some (tree, Merlin.Recorded)))
+      ()
+  in
+  let findings imports =
+    let ctx =
+      M.Context.project ~config:M.Config.default
+        ~project_root:(M.Context.path temporary) ~analyze_set:[ file ]
+        ~index:(lazy index)
+        ~file_view
+        ~imports:(fun _ -> imports)
+        ()
+    in
+    M.Rule.Run.project M.E610.rule ctx |> List.map M.Rule.Run.message
+  in
+  List.iter
+    (fun unit ->
+      Alcotest.(check (list string))
+        ("production import " ^ unit)
+        [] (findings (Ok [ unit ])))
+    [ "Queue"; "Queue__Engine" ];
+  let missing =
+    [
+      "Test file exists but corresponding library module 'composition.ml' not \
+       found";
+    ]
+  in
+  List.iter
+    (fun unit ->
+      Alcotest.(check (list string))
+        ("unrelated import " ^ unit)
+        missing (findings (Ok [ unit ])))
+    [ "Engine"; "Other__Engine"; "Dune__exe__Queue"; "Helper"; "Stdlib" ];
+  Alcotest.(check (list string))
+    "linked but never imported" missing (findings (Ok []));
+  List.iter
+    (fun why ->
+      Alcotest.(check (list string))
+        "unavailable imports prove no production use" missing
+        (findings (Error why)))
+    [ Merlin.Cmt.Unusable.Absent; Stale; Partial ]
+
 let suite =
   let name, cases = Test_helpers.fixture_suite M.E610.rule in
   ( name,
@@ -90,4 +175,6 @@ let suite =
     @ [
         Alcotest.test_case "the reference scan holds one tree" `Quick
           test_scan_holds_one_tree;
+        Alcotest.test_case "composed tests import owned production units" `Quick
+          test_composed_imports;
       ] )
