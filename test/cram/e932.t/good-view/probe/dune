@@ -1,0 +1,3 @@
+(library
+ (name probe)
+ (public_name probe))

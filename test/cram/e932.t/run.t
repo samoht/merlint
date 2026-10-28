@@ -96,3 +96,19 @@ Build good fixture project:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+Test good view example - the protocol library links probe through a library
+that re-exports it:
+  $ dune build --root good-view @check 2>/dev/null
+
+  $ merlint --build -r E932 good-view/ | grep -E '\[E932\]|Summary'
+  Summary: ✓ 0 total issues (applied 1 rule)
+
+Test bad view example - the view links probe without re-exporting it, so a
+library linking the view does not link probe:
+  $ dune build --root bad-view @check 2>/dev/null
+
+  $ merlint --build -r E932 bad-view/ | grep -E '\[E932\]|- bad-view|Summary'
+    [E932] Protocol probe dependency (1 issue)
+    - bad-view/pkg.opam:1:0: pkg is tagged [protocol], but public library pkg does not link probe in its (libraries ...) stanza
+  Summary: ✗ 1 total issue (applied 1 rule)

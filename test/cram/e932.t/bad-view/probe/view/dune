@@ -1,0 +1,4 @@
+(library
+ (name probe_view)
+ (public_name probe.view)
+ (libraries probe))
