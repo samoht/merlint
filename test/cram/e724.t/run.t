@@ -62,5 +62,20 @@ Build good fixture project:
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
 
+Test good cases example - the driver prints the rules that run its
+properties under runtest, and a subdirectory loads them with dynamic_include:
+  $ dune build --root good-cases @check 2>/dev/null
+
+  $ merlint --build -r E724 good-cases/ | grep -E '\[E724\]|- good-cases|Summary'
+  Summary: ✓ 0 total issues (applied 1 rule)
+
+Test bad cases example - the rules the driver prints attach to another alias,
+so no rule runs the properties under runtest:
+  $ dune build --root bad-cases @check 2>/dev/null
+
+  $ merlint --build -r E724 bad-cases/ | grep -E '\[E724\]|- bad-cases|Summary'
+    [E724] Missing Fuzz Build Rules (1 issue)
+    - bad-cases/fuzz/dune:1:0: Fuzz directory 'bad-cases/fuzz/' is missing (rule (alias runtest) ...) for property-based testing
+  Summary: ✗ 1 total issue (applied 1 rule)
 
 

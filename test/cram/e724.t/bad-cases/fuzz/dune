@@ -1,0 +1,19 @@
+(executable
+ (name fuzz))
+
+; fuzz.exe prints the rules that run its properties; cases/dune loads them.
+
+(rule
+ (with-stdout-to
+  cases.inc
+  (run %{exe:fuzz.exe} dune-rules)))
+
+(rule
+ (alias fuzz)
+ (enabled_if
+  (= %{profile} afl))
+ (deps fuzz.exe)
+ (action
+  (progn
+   (run %{exe:fuzz.exe} --gen-corpus corpus)
+   (run afl-fuzz -V 60 -i corpus -o _fuzz -- %{exe:fuzz.exe} @@))))
