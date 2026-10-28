@@ -1,0 +1,3 @@
+(library
+ (name aliased)
+ (public_name aliased))

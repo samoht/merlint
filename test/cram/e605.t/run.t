@@ -129,3 +129,49 @@ test/test_config.ml covers lib/config.ml:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+Test a module a compiled test reaches through an alias: test/test_holds.ml
+binds module H = Aliased.Hold and calls H.v, so lib/hold.ml is tested although
+no test_hold.ml exists; lib/stray.ml, which no test reads, is still reported:
+  $ (cd aliased && dune build @check)
+
+  $ merlint --build -r E605 aliased/
+  Dune root: $TESTCASE_ROOT/aliased/
+  Running merlint analysis...
+  
+  Analyzing 5 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✗ Test Quality (1 total issues)
+    [E605] Untested module — write tests for it (1 issue)
+    This rule is not a checkbox exercise. The goal is real test coverage and real
+    code quality, not a [test_<module>.ml] file that satisfies the linter. Treat
+    each untested module as an opportunity: write the tests you'd want a reviewer
+    to write before you trusted the code in production. Anchor on the spec when
+    one exists -- cite section numbers, copy test vectors verbatim. Probe the edge
+    cases the implementation hopes you won't try: empty / single-element /
+    maximum-length inputs, NaN, malformed UTF-8, negative sizes, off-by-one
+    boundaries, integer overflow. Drive at least one hostile case (random bytes,
+    truncated payloads, malicious lengths); the public API should fail with a
+    clear error, not crash or corrupt state. Use exact expected values, not loose
+    ranges. A trivial module still deserves the exercise -- writing the tests
+    usually surfaces the corner the author didn't think through.
+    - aliased/lib/stray.ml:1:0: Module 'stray' has no tests yet — write thoughtful, adversarial tests against it. Expected file: aliased/test/test_stray.ml
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  ╭──────────────┬────────────────────────────────────────────╮
+  │ Category     │ Issues                                     │
+  ├──────────────┼────────────────────────────────────────────┤
+  │ Test Quality │ 1 (1 untested module — write tests for it) │
+  ╰──────────────┴────────────────────────────────────────────╯
+  
+  
+  Summary: ✗ 1 total issue (applied 1 rule)
+  ✗ Some checks failed. See details above.
+    Run `merlint help E605` for the rule's description, hint, and good/bad examples.
+  [1]
