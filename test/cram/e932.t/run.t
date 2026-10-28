@@ -16,9 +16,10 @@ Build bad fixture project:
     [E932] Protocol probe dependency (1 issue)
     Every package tagged [protocol] must depend on [probe], and each public
     protocol library in that package must link [probe] in its [(libraries ...)]
-    stanza. Protocol libraries should declare a closed [Event.t] vocabulary and
-    expose [Event.emit_probe] so adapters can publish typed Runtime_events probes
-    without owning an in-process subscription API.
+    stanza, directly or through a library that re-exports it, such as
+    [probe.hermetic]. Protocol libraries should declare a closed [Event.t]
+    vocabulary and expose [Event.emit_probe] so adapters can publish typed
+    Runtime_events probes without owning an in-process subscription API.
     - bad/pkg/pkg.opam:1:0: pkg is tagged [protocol] but does not depend on probe
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
@@ -55,9 +56,10 @@ Build bad-link fixture project:
     [E932] Protocol probe dependency (1 issue)
     Every package tagged [protocol] must depend on [probe], and each public
     protocol library in that package must link [probe] in its [(libraries ...)]
-    stanza. Protocol libraries should declare a closed [Event.t] vocabulary and
-    expose [Event.emit_probe] so adapters can publish typed Runtime_events probes
-    without owning an in-process subscription API.
+    stanza, directly or through a library that re-exports it, such as
+    [probe.hermetic]. Protocol libraries should declare a closed [Event.t]
+    vocabulary and expose [Event.emit_probe] so adapters can publish typed
+    Runtime_events probes without owning an in-process subscription API.
     - bad-link/pkg/pkg.opam:1:0: pkg is tagged [protocol], but public library pkg does not link probe in its (libraries ...) stanza
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
