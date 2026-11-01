@@ -84,6 +84,11 @@ A distinct library-owned Bench still needs its interface.
 
 An unbuilt file-scoped scan uses the same exact source ownership.
 
-  $ merlint --no-build -r E505 mixed/missing.ml | sed -n '/^  - /p;/^Summary:/p'
-    - mixed/missing.ml:1:0: Library module mixed/missing.ml is missing interface file mixed/missing.mli
+  $ mkdir unbuilt
+  $ cp mixed/dune-project mixed/mixed.opam unbuilt/
+  $ printf '(library (name missing) (modules missing))\n' > unbuilt/dune
+  $ cp mixed/missing.ml unbuilt/
+  $ merlint -r E505 unbuilt/missing.ml | sed -n '/^  - /p;/^Summary:/p'
+    - unbuilt/missing.ml:1:0: Library module unbuilt/missing.ml is missing interface file unbuilt/missing.mli
   Summary: ✗ 1 total issue (applied 1 rule)
+  $ test ! -e unbuilt/_build
