@@ -198,7 +198,15 @@ let alcobar_case_list =
           File_view.Name.equals_path name [ "Alcobar"; "test_case" ]
       | _ -> false)
 
+let alias expected ct =
+  match (expected, File_view.Type_view.constr ct) with
+  | Alcotest, Some (name, [ arg ]) ->
+      File_view.Name.equals_path name [ "Alcotest"; "test" ] && unit_type arg
+  | _ -> false
+
 let expected_type expected ct =
+  alias expected ct
+  ||
   match File_view.Type_view.tuple ct with
   | Some [ name; cases ] -> (
       string_type name
