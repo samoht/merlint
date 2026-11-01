@@ -3,3 +3,6 @@
 (library (name published) (public_name clocked.published) (modules published))
 (test (name runner) (modules runner) (libraries fixture clocked.published))
 (executable (name bench) (modules bench) (libraries fixture))
+(library (name shipped) (modules shipped))
+(executable (name installed) (modules installed) (libraries shipped))
+(install (section bin) (package clocked) (files (installed.exe as clocked-helper)))

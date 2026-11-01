@@ -78,5 +78,12 @@ A distinct library-owned Bench still needs its interface.
 
   $ merlint --build -r E505 mixed/ | sed -n '/^  - /p;/^Summary:/p'
     - mixed/missing.ml:1:0: Library module mixed/missing.ml is missing interface file mixed/missing.mli
+    - mixed/ordinary/contract.ml:1:0: Library module mixed/ordinary/contract.ml is missing interface file mixed/ordinary/contract.mli
     - mixed/runtime/bench.ml:1:0: Library module mixed/runtime/bench.ml is missing interface file mixed/runtime/bench.mli
-  Summary: ✗ 2 total issues (applied 1 rule)
+  Summary: ✗ 3 total issues (applied 1 rule)
+
+An unbuilt file-scoped scan uses the same exact source ownership.
+
+  $ merlint --no-build -r E505 mixed/missing.ml | sed -n '/^  - /p;/^Summary:/p'
+    - mixed/missing.ml:1:0: Library module mixed/missing.ml is missing interface file mixed/missing.mli
+  Summary: ✗ 1 total issue (applied 1 rule)

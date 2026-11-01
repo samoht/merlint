@@ -68,4 +68,5 @@ All three sit in test/, so directory spelling cannot establish their scope.
   $ merlint --build -r E931 ownership/ | sed -n '/^  - /p;/^Summary:/p' | sort
     - ownership/clocked.opam:1:0: clocked: ambient clock in I/O-free lib code: ownership/test/published.ml:1:13 ambient clock [Sys.time] in lib code: take [~now] as a parameter; the caller's adapter is the right place to read the wall clock
     - ownership/clocked.opam:1:0: clocked: ambient clock in I/O-free lib code: ownership/test/runtime.ml:1:13 ambient clock [Sys.time] in lib code: take [~now] as a parameter; the caller's adapter is the right place to read the wall clock
-  Summary: ✗ 2 total issues (applied 1 rule)
+    - ownership/clocked.opam:1:0: clocked: ambient clock in I/O-free lib code: ownership/test/shipped.ml:1:13 ambient clock [Sys.time] in lib code: take [~now] as a parameter; the caller's adapter is the right place to read the wall clock
+  Summary: ✗ 3 total issues (applied 1 rule)

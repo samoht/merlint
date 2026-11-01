@@ -1,3 +1,4 @@
 (library (name fixture) (modules fixture missing))
 (test (name runner) (modules runner) (libraries fixture))
 (executable (name bench) (modules bench) (libraries fixture))
+(library (name disabled) (modules disabled) (enabled_if false))
