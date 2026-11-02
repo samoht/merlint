@@ -196,3 +196,16 @@ exception. A same-named ordinary function that returns does not:
   $ merlint --build --json -r E105 reexport_shadow_bad.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E105","title":"Catch-all Exception Handler","category":"Code Quality","message":"Catch-all exception handler found. This can hide unexpected errors.","location":{"file":"reexport_shadow_bad.ml","start":{"line":7,"column":30},"end":{"line":7,"column":33}}}],"excluded":[],"reading":[]}
   [1]
+
+The explicit exception-router contract delegates the original exception to
+the caller's formal handler or returns it as typed data. It also works when
+the handler returns a deferred computation. Same-named local fallbacks and
+replacement exceptions do not satisfy that contract.
+
+  $ merlint --build --json -r E105 good_routing.ml > routing.json
+  $ python3 -c 'import json; r=json.load(open("routing.json")); assert r["passed"] and r["issues"] == []; print("original exception reaches caller")'
+  original exception reaches caller
+  $ merlint --build --json -r E105 bad_routing.ml > lost.json
+  [1]
+  $ python3 -c 'import json; r=json.load(open("lost.json")); assert [(i["code"], i["location"]["file"], i["location"]["start"]["line"]) for i in r["issues"]] == [("E105", "bad_routing.ml", n) for n in [5, 9, 15, 21, 27]]; print("all five fallback handlers remain errors")'
+  all five fallback handlers remain errors
