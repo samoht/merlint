@@ -600,49 +600,53 @@ A handler that matches every exception (with _, with e, | exception _, | excepti
 
 **Bad:**
 ```ocaml
-let parse_int s =
-  try int_of_string s with _ -> 0
+let parse_int s = try int_of_string s with _ -> 0
 
 let read_config () =
-  try 
+  try
     let ic = open_in "config.txt" in
     let data = input_line ic in
     close_in ic;
     data
   with _ -> "default"
-```
-
-**Bad:**
-```ocaml
-let find tbl key = match Hashtbl.find tbl key with v -> Some v | exception _ -> None
 
 ```
 
 **Bad:**
 ```ocaml
-let read path = try Some (open_in path) with e -> prerr_endline (Printexc.to_string e); None
+let find tbl key =
+  match Hashtbl.find tbl key with v -> Some v | exception _ -> None
+
+```
+
+**Bad:**
+```ocaml
+let read path =
+  try Some (open_in path)
+  with e ->
+    prerr_endline (Printexc.to_string e);
+    None
 
 ```
 
 **Good:**
 ```ocaml
-let parse_int s =
-  try int_of_string s with
-  | Failure _ -> 0
+let parse_int s = try int_of_string s with Failure _ -> 0
 
 let read_config () =
-  try 
+  try
     let ic = open_in "config.txt" in
     let data = input_line ic in
     close_in ic;
     data
   with
-  | Sys_error msg -> 
+  | Sys_error msg ->
       Fmt.epr "Config error: %s@." msg;
       "default"
-  | End_of_file -> 
+  | End_of_file ->
       Fmt.epr "Config file is empty@.";
       "default"
+
 ```
 
 **Good:**
@@ -675,16 +679,15 @@ module Log = struct
   let err f = f Format.err_formatter
 end
 
-let dangerous_operation () =
-  failwith "Something went wrong"
+let dangerous_operation () = failwith "Something went wrong"
 
 let safe_wrapper () =
-  try dangerous_operation () with
-  | exn ->
-      Log.err (fun m -> 
-        Format.fprintf m "Operation failed: %s@." 
-          (Printexc.to_string exn));
-      raise exn
+  try dangerous_operation ()
+  with exn ->
+    Log.err (fun m ->
+        Format.fprintf m "Operation failed: %s@." (Printexc.to_string exn));
+    raise exn
+
 ```
 
 
