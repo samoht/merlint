@@ -102,11 +102,73 @@ let test_plain_dependency_is_not_reexported () =
     "ordinary dependency import does not credit its consumer" 1
     (List.length (closure_findings dir index [ "Bridge" ]))
 
+(* Equal source sets do not make two declarations one. In particular their
+   link flags remain independent, whereas grouped targets share one set. *)
+let test_target_declarations stanzas expected () =
+  let files =
+    [
+      ("test/dune", stanzas);
+      ("test/one.ml", "let () = ()\n");
+      ("test/two.ml", "let () = ()\n");
+    ]
+  in
+  with_project ~files @@ fun dir index ->
+  let ctx =
+    Merlint.Context.project ~config:Merlint.Config.default
+      ~project_root:(Merlint.Context.path dir)
+      ~analyze_set:
+        (List.map
+           (fun name ->
+             Merlint.Context.path Fpath.(v dir / "test" / name |> to_string))
+           [ "one.ml"; "two.ml" ])
+      ~index:(lazy index)
+      ~imports:(fun _ -> Ok [])
+      ()
+  in
+  let messages =
+    Merlint.Rule.Run.project Merlint.E956.rule ctx
+    |> List.map Merlint.Rule.Run.message
+    |> List.sort String.compare
+  in
+  let expected =
+    List.map
+      (fun name ->
+        Fmt.str
+          "app.dep is linked by stanza %s but never imported: no compilation \
+           unit of app.dep appears in the stanza's .cmt imports. Remove it \
+           from (libraries ...)."
+          name)
+      expected
+  in
+  Alcotest.(check (list string))
+    "each declaration retains its own links and flags" expected messages
+
 let suite =
   let name, cases = Test_helpers.fixture_suite Merlint.E956.rule in
   ( name,
     cases
     @ [
+        Alcotest.test_case "distinct declarations retain link flags" `Quick
+          (test_target_declarations
+             "(test (name one) (modules one two) (libraries app.dep) \
+              (link_flags -linkall))\n\
+              (test (name two) (modules one two) (libraries app.dep))\n"
+             [ "two" ]);
+        Alcotest.test_case "distinct reverse flags" `Quick
+          (test_target_declarations
+             "(test (name one) (modules one two) (libraries app.dep))\n\
+              (test (name two) (modules one two) (libraries app.dep) \
+              (link_flags -linkall))\n"
+             [ "one" ]);
+        Alcotest.test_case "grouped targets are judged once" `Quick
+          (test_target_declarations
+             "(tests (names one two) (modules one two) (libraries app.dep))\n"
+             [ "one" ]);
+        Alcotest.test_case "grouped linkall stays shared" `Quick
+          (test_target_declarations
+             "(tests (names one two) (modules one two) (libraries app.dep) \
+              (link_flags -linkall))\n"
+             []);
         Alcotest.test_case "reads imports through the project" `Quick
           test_reads_through_project;
         Alcotest.test_case "re-export closure and cycle" `Quick

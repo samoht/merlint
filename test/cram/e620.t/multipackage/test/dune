@@ -1,0 +1,2 @@
+(test (name one) (modules one helper) (package first))
+(test (name two) (modules two helper) (package second))

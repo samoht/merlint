@@ -1,0 +1,9 @@
+(test
+ (name first)
+ (modules first)
+ (action (with-accepted-exit-codes 2 (run %{test} start-first))))
+
+(test
+ (name second)
+ (modules second)
+ (action (run %{test} start-second)))

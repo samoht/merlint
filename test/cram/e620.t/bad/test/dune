@@ -1,9 +1,13 @@
 (test
  (name test)
- (modules test)
+ (modules test shared)
  (libraries alcotest))
 
 (test
  (name test_extra)
- (modules test_extra)
+ (modules test_extra shared)
  (libraries alcotest))
+
+(rule
+ (alias check)
+ (action (echo %{cmi:Shared})))

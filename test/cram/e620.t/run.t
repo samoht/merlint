@@ -1,58 +1,25 @@
+An unqualified module-artifact lookup is ambiguous when separate declarations
+both own Shared. Direct executable builds can use separate object directories;
+this check alias specifically requests the module artifact.
 
-Test bad example - should find multiple test stanzas:
-Build bad fixture project:
-  $ (cd bad && dune build @check)
-
-  $ merlint --build -r E620 bad/
-  Dune root: $TESTCASE_ROOT/bad/
-  Running merlint analysis...
-  
-  Analyzing 3 files
-  
-  ✓ Code Quality (0 total issues)
-  ✓ Code Style (0 total issues)
-  ✓ Naming Conventions (0 total issues)
-  ✓ Documentation (0 total issues)
-  ✓ Project Structure (0 total issues)
-  ✗ Test Quality (1 total issues)
-    [E620] Multiple Test Stanzas in Directory (1 issue)
-    Each test directory should have exactly one test stanza with a single test
-    runner (test.ml). Multiple test stanzas in the same directory cause module
-    ownership conflicts and break @check builds.
-    - bad/test/dune:1:0: Directory 'bad/test/' has 2 test stanzas (test, test_extra) - use a single test runner per directory
-  ✓ Interop Testing (0 total issues)
-  ✓ Code Generation (0 total issues)
-  
-  ╭──────────────┬──────────────────────────────────────────╮
-  │ Category     │ Issues                                   │
-  ├──────────────┼──────────────────────────────────────────┤
-  │ Test Quality │ 1 (1 multiple test stanzas in directory) │
-  ╰──────────────┴──────────────────────────────────────────╯
-  
-  
-  Summary: ✗ 1 total issue (applied 1 rule)
-  ✗ Some checks failed. See details above.
-    Run `merlint help E620` for the rule's description, hint, and good/bad examples.
+  $ dune build --root bad @check > ownership.txt 2>&1
   [1]
 
-Test good example - should find no issues:
-Build good fixture project:
-  $ (cd good && dune build @check)
+E620 answers the ownership question directly from the source declarations,
+including projects Dune cannot compile because of that conflict:
 
-  $ merlint --build -r E620 good/
-  Dune root: $TESTCASE_ROOT/good/
-  Running merlint analysis...
-  
-  Analyzing 3 files
-  
-  ✓ Code Quality (0 total issues)
-  ✓ Code Style (0 total issues)
-  ✓ Naming Conventions (0 total issues)
-  ✓ Documentation (0 total issues)
-  ✓ Project Structure (0 total issues)
-  ✓ Test Quality (0 total issues)
-  ✓ Interop Testing (0 total issues)
-  ✓ Code Generation (0 total issues)
-  
+  $ merlint -r E620 bad/ > bad.txt
+  [1]
+  $ rg 'Test declarations' bad.txt
+    - bad/test/dune:1:0: Test declarations 'test' and 'test_extra' claim the same modules: shared
+
+Build and execute the valid native fixtures. The independent processes retain
+exact command-line arguments, accepted exits, and adjacent golden output; the
+single grouped declaration intentionally shares its helper. The existing
+copy_files fixture still compiles the same source in distinct directories.
+
+  $ dune build --root good @check > good-build.txt 2>&1
+  $ dune runtest --root good > native-tests.txt 2>&1
+  $ merlint --build -r E620 good/ > good.txt
+  $ rg Summary good.txt
   Summary: ✓ 0 total issues (applied 1 rule)
-  ✓ All checks passed!
