@@ -1,0 +1,18 @@
+(library
+ (name lib)
+ (public_name rulecopy)
+ (modules lib payload))
+
+(rule
+ (target payload.ml)
+ (deps payload.version.ml)
+ (enabled_if (>= %{ocaml_version} 4.12))
+ (action
+  (copy %{deps} %{target})))
+
+(rule
+ (alias check)
+ (target shadow_seen)
+ (deps lib.ml (:deps payload.version.ml))
+ (action
+  (copy %{deps} %{target})))
