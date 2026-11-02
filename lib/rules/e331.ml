@@ -50,7 +50,36 @@ let module_create_prefix ~module_name name =
 let redundant_prefix_issue ~loc ~name ~suggested_name ~prefix_type ~context =
   Issue.v ~loc { function_name = name; suggested_name; prefix_type; context }
 
-let item_issue ~config ~module_name item =
+module Names = Map.Make (String)
+module Ambiguous = Set.Make (String)
+
+(* Only sibling values share a namespace. Distinct declarations that would
+   take the same bare name give their prefixes a disambiguating purpose. *)
+let ambiguous_names items =
+  let _, ambiguous =
+    List.fold_left
+      (fun (names, ambiguous) item ->
+        match File_view.Item.kind item with
+        | File_view.Item.Value ->
+            let name = File_view.Item.name item in
+            let bare =
+              match prefixed_name name with
+              | Some (_, suffix) -> suffix
+              | None -> name
+            in
+            let ambiguous =
+              match Names.find_opt bare names with
+              | Some other when other <> name -> Ambiguous.add bare ambiguous
+              | _ -> ambiguous
+            in
+            (Names.add bare name names, ambiguous)
+        | _ -> (names, ambiguous))
+      (Names.empty, Ambiguous.empty)
+      items
+  in
+  ambiguous
+
+let item_issue ~config ~module_name ~ambiguous item =
   let name = File_view.Item.name item in
   (* A top-level binding is qualified by its file module ([Sqlite.create_table]);
      a qualified allowlist entry exempts only that one binding. *)
@@ -61,6 +90,8 @@ let item_issue ~config ~module_name item =
          && not (is_stdlib_find_alias name) -> (
       let loc = File_view.Item.loc item in
       match prefixed_name name with
+      | Some (_, suggested_name) when Ambiguous.mem suggested_name ambiguous ->
+          None
       | Some (prefix_type, suggested_name) ->
           Some
             (redundant_prefix_issue ~loc ~name ~suggested_name ~prefix_type
@@ -80,9 +111,9 @@ let check (ctx : Context.file) =
     Filename.basename (Context.filename ctx)
     |> Filename.remove_extension |> String.lowercase_ascii
   in
-  List.filter_map
-    (item_issue ~config:ctx.config ~module_name)
-    (File_view.items (Context.view ctx))
+  let items = File_view.items (Context.view ctx) in
+  let ambiguous = ambiguous_names items in
+  List.filter_map (item_issue ~config:ctx.config ~module_name ~ambiguous) items
 
 let pp ppf { function_name = _; suggested_name; prefix_type; context } =
   let prefix_str = string_of_prefix_type prefix_type in
