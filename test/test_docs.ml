@@ -210,6 +210,41 @@ let test_ends_with_block () =
   Alcotest.(check (list style_issue))
     "inline reference" [ Missing_period ] issues
 
+(* Odoc tags carry structured metadata after the prose body; version fields
+   neither need sentence punctuation nor supply it for an unfinished body. *)
+let test_structured_tags () =
+  let open Merlint.Docs in
+  let checks =
+    [
+      ("function", check_function_doc ~name:"skip" ~signature:"unit -> ret");
+      ("value", check_value_doc ~name:"skip");
+      ("type", check_type_doc);
+    ]
+  in
+  let cases =
+    [
+      ("since", "Skip the current test case.\n\n@since 1.7.0", []);
+      ("version", "Skip the current test case.\n@version 1.7.0", []);
+      ("author", "Skip the current test case.\n@author A Person", []);
+      ("metadata only", "@since 1.7.0", []);
+      ( "body needs punctuation",
+        "Skip the current test case\n\n@since 1.7.0.",
+        [ Missing_period ] );
+      ("code contains tag text", "Example:\n{[\n@since 1.7.0\n]}", []);
+      ("inline tag text is prose", "The [@since] annotation", [ Missing_period ]);
+      ("escaped tag", "The \\@since annotation", [ Missing_period ]);
+    ]
+  in
+  List.iter
+    (fun (kind, analyze) ->
+      List.iter
+        (fun (label, doc, expected) ->
+          Alcotest.(check (list style_issue))
+            (kind ^ ": " ^ label)
+            expected (analyze ~doc))
+        cases)
+    checks
+
 let test_check_type_doc () =
   let open Merlint.Docs in
   (* Good type doc *)
@@ -236,6 +271,7 @@ let tests =
     test_case "check_value_doc" `Quick test_check_value_doc;
     test_case "doc ending in an odoc block" `Quick test_ends_with_block;
     test_case "check_type_doc" `Quick test_check_type_doc;
+    test_case "structured Odoc tags" `Quick test_structured_tags;
   ]
 
 let suite = ("docs", tests)

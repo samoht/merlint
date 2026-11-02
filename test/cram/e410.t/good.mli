@@ -39,3 +39,8 @@ val of_pair : int * int -> t
      {- ["empty"] when [t] carries nothing.}
      {- ["full"] otherwise.}} *)
 val describe : t -> string
+
+(** Skip the current test case.
+
+    @since 1.7.0 *)
+val skip : unit -> 'a
