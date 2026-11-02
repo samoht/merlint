@@ -43,8 +43,9 @@ let library_stanzas pkg =
                 stubs = Project_index.Library.has_foreign_stubs lib;
               })
 
-(* [(executables (names a b))] records one source_stanza per name over the
-   same directory, files and libraries; judge that stanza once. *)
+(* A grouped declaration records one source_stanza per target. Its canonical
+   identity keeps that one judgment while preserving distinct declarations'
+   own flags and libraries, even when their sources are identical. *)
 let source_stanzas pkg =
   Project_index.Package.executable_stanzas pkg
   @ Project_index.Package.test_stanzas pkg
@@ -52,7 +53,7 @@ let source_stanzas pkg =
       s.enabled && not s.gated)
   |> List.fold_left
        (fun (seen, acc) (s : Project_index.source_stanza) ->
-         let key = (s.dir, s.files, s.libraries) in
+         let key = (s.dir, s.declaration) in
          if List.mem key seen then (seen, acc)
          else
            ( key :: seen,

@@ -2210,9 +2210,9 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
 <div class="error-card" id="E620">
     <div>
         <span class="error-code">E620</span>
-        <span class="error-title">Multiple Test Stanzas in Directory</span>
+        <span class="error-title">Conflicting Test Stanza Ownership</span>
     </div>
-    <div class="error-hint"><p>Each test directory should have exactly one test stanza with a single test runner (test.ml). Multiple test stanzas in the same directory cause module ownership conflicts and break @check builds.</p></div>
+    <div class="error-hint"><p>Separate test declarations that share modules make unqualified module artifact lookups ambiguous, and duplicate executable targets conflict. Use disjoint module sets for independent process tests; targets within one grouped tests declaration may share modules.</p></div>
 </div>
 <div class="error-card" id="E621">
     <div>

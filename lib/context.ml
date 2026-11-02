@@ -246,7 +246,7 @@ let discover_executable_stanzas ~index =
 let discover_test_stanzas ~index =
   source_packages index
   |> List.concat_map Project_index.Package.test_stanzas
-  |> List.sort_uniq compare
+  |> List.sort compare
 
 (* The rule whose job the current fibre runs, bound by the engine around each
    rule's run on the domain that runs it. *)

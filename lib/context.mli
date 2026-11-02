@@ -280,8 +280,9 @@ val fuzz_dirs : project -> Path.t list
     [fuzz], sorted and without duplicates. *)
 
 val test_stanzas : project -> Project_index.source_stanza list
-(** [test_stanzas project] returns the test stanzas discovered by the shared
-    project index. *)
+(** [test_stanzas project] returns the test targets discovered by the shared
+    project index. Original declaration identities and duplicate target entries
+    are retained so ownership rules can diagnose invalid declarations. *)
 
 val as_rule : string -> (unit -> 'a) -> 'a
 (** [as_rule code f] runs [f] as the rule [code]: each {!file_view} and

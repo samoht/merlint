@@ -1,51 +1,109 @@
-type payload = { directory : string; stanza_names : string list }
+type payload =
+  | Repeated_targets of { declaration : string list; targets : string list }
+  | Overlap of {
+      left : string list;
+      right : string list;
+      modules : string list;
+      targets : string list;
+    }
 
-(* Group by the directory the stanza is declared in, which the stanza record
-   carries. The parent of a source file is not that directory: a
-   [(copy_files ../js/test.ml)] import compiles in the directory holding the
-   stanza from a file that stays where it was named, so keying on a file's
-   parent files the importing stanza under the directory it imported from and
-   the two read as one directory holding two stanzas. *)
-let check (ctx : Context.project) =
-  let by_dir =
-    List.map
-      (fun (t : Project_index.source_stanza) ->
-        (Context.resolve ctx t.dir, t.name))
-      (Context.test_stanzas ctx)
+type declaration = { targets : string list; modules : string list }
+
+let intersection left right = List.filter (fun x -> List.mem x right) left
+
+(* The index expands one grouped declaration into its native targets. Keep its
+   original identity: those targets intentionally share the declaration's module
+   set, even when separate declarations have byte-identical source text. *)
+let declarations index stanzas =
+  List.map (fun (s : Project_index.source_stanza) -> s.declaration) stanzas
+  |> List.sort_uniq Int.compare
+  |> List.map (fun ordinal ->
+      let rows =
+        List.filter
+          (fun (s : Project_index.source_stanza) -> s.declaration = ordinal)
+          stanzas
+      in
+      {
+        targets =
+          List.map (fun (s : Project_index.source_stanza) -> s.name) rows
+          |> List.sort String.compare;
+        modules =
+          rows
+          |> List.concat_map (fun (s : Project_index.source_stanza) -> s.files)
+          |> List.map (Project_index.module_name_of_file index)
+          |> List.sort_uniq String.compare;
+      })
+
+let conflict left right =
+  let modules = intersection left.modules right.modules in
+  let targets = intersection left.targets right.targets in
+  if modules = [] && targets = [] then None
+  else
+    Some
+      (Overlap { left = left.targets; right = right.targets; modules; targets })
+
+let repeated_targets declaration =
+  let rec repeated = function
+    | first :: (second :: _ as rest) ->
+        if first = second then first :: repeated rest else repeated rest
+    | _ -> []
   in
-  let dirs = List.sort_uniq Path.compare (List.map fst by_dir) in
+  match repeated declaration.targets |> List.sort_uniq String.compare with
+  | [] -> None
+  | targets ->
+      Some (Repeated_targets { declaration = declaration.targets; targets })
+
+let rec conflicts = function
+  | [] -> []
+  | first :: rest -> List.filter_map (conflict first) rest @ conflicts rest
+
+let check (ctx : Context.project) =
+  let stanzas =
+    Context.test_stanzas ctx
+    |> List.filter (fun (s : Project_index.source_stanza) -> s.enabled)
+  in
+  let dirs =
+    stanzas
+    |> List.map (fun (s : Project_index.source_stanza) -> s.dir)
+    |> List.sort_uniq Fpath.compare
+  in
+  let index = Context.index ctx in
   List.concat_map
     (fun dir ->
-      let stanzas =
-        List.filter_map
-          (fun (d, name) -> if Path.compare d dir = 0 then Some name else None)
-          by_dir
+      let local =
+        List.filter
+          (fun (s : Project_index.source_stanza) -> Fpath.equal s.dir dir)
+          stanzas
       in
-      if List.length stanzas > 1 then
-        let loc =
-          Location.v
-            ~file:(Context.string_of_path Path.(dir / "dune"))
-            ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
-        in
-        [
-          Issue.v ~loc
-            { directory = Path.dir_display dir; stanza_names = stanzas };
-        ]
-      else [])
+      let loc =
+        Location.v
+          ~file:(Fpath.to_string Fpath.(dir / "dune"))
+          ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
+      in
+      let declarations = declarations index local in
+      List.filter_map repeated_targets declarations @ conflicts declarations
+      |> List.map (Issue.v ~loc))
     dirs
 
-let pp ppf { directory; stanza_names } =
-  Fmt.pf ppf
-    "Directory '%s' has %d test stanzas (%s) - use a single test runner per \
-     directory"
-    directory (List.length stanza_names)
-    (String.concat ", " stanza_names)
+let pp ppf = function
+  | Repeated_targets { declaration; targets } ->
+      Fmt.pf ppf "Test declaration '%s' repeats targets: %s"
+        (String.concat " + " declaration)
+        (String.concat ", " targets)
+  | Overlap { left; right; modules; targets } ->
+      Fmt.pf ppf "Test declarations '%s' and '%s' %s the same %s: %s"
+        (String.concat " + " left)
+        (String.concat " + " right)
+        (if targets = [] then "claim" else "declare")
+        (if targets = [] then "modules" else "targets")
+        (String.concat ", " (if targets = [] then modules else targets))
 
 let rule =
-  Rule.v ~code:"E620" ~title:"Multiple Test Stanzas in Directory"
+  Rule.v ~code:"E620" ~title:"Conflicting Test Stanza Ownership"
     ~category:Testing
     ~hint:
-      "Each test directory should have exactly one test stanza with a single \
-       test runner (test.ml). Multiple test stanzas in the same directory \
-       cause module ownership conflicts and break @check builds."
+      "Separate test declarations that share modules make unqualified module \
+       artifact lookups ambiguous, and duplicate executable targets conflict. \
+       Use disjoint module sets for independent process tests; targets within \
+       one grouped tests declaration may share modules."
     ~examples:[] ~pp (Project check)
