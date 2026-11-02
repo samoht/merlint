@@ -121,3 +121,16 @@ which would report the run incomplete if a rule had wanted a typedtree:
   $ merlint -r E331 good.ml > unbuilt-good.txt
   $ diff built.txt unbuilt.txt
   $ diff built-good.txt unbuilt-good.txt
+
+The documented meaningful-distinction exception is scoped to sibling value
+declarations. The implementation and its public signature preserve the getter
+and constructor names; an unrelated nested module cannot excuse a prefix.
+These source declarations need no compiler artefacts.
+
+  $ merlint --json -r E331 good_distinctions.ml good_distinctions.mli > distinctions.json
+  $ python3 -c 'import json; r=json.load(open("distinctions.json")); assert r["issues"] == []; print("getter and constructor remain distinct")'
+  getter and constructor remain distinct
+  $ merlint --json -r E331 bad_namespace.ml > namespace.json
+  [1]
+  $ python3 -c 'import json; r=json.load(open("namespace.json")); assert len(r["issues"]) == 1; i=r["issues"][0]; assert i["code"] == "E331" and "get_output" in i["message"]; print("other namespace does not excuse prefix")'
+  other namespace does not excuse prefix

@@ -14,3 +14,12 @@
  (name allowed)
  (modules allowed)
  (flags -w -32-69))
+
+(executable
+ (name good_distinctions)
+ (modules good_distinctions))
+
+(executable
+ (name bad_namespace)
+ (modules bad_namespace)
+ (flags -w -32))
