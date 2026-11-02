@@ -11,13 +11,15 @@ Test bad example - should find catch-all exception handler:
   ✗ Code Quality (1 total issues)
     [E105] Catch-all Exception Handler (1 issue)
     A handler that matches every exception (with _, with e, | exception _, |
-    exception e) and does not re-raise it also catches Eio.Cancel.Cancelled and
-    program defects such as Not_found or Invalid_argument: a cancelled fiber
-    carries on with a made-up answer and a bug reads as an ordinary failure. Match
-    the exceptions the call can raise, such as Eio.Io (Eio.Fs.E (Not_found _), _)
-    or Unix.Unix_error (ENOENT, _, _), and let the rest propagate. Clean up with
+    exception e) and discards it also catches Eio.Cancel.Cancelled and program
+    defects such as Not_found or Invalid_argument: a cancelled fiber carries on
+    with a made-up answer and a bug reads as an ordinary failure. Match the
+    exceptions the call can raise, such as Eio.Io (Eio.Fs.E (Not_found _), _) or
+    Unix.Unix_error (ENOENT, _, _), and let the rest propagate. Clean up with
     Fun.protect ~finally or Switch.on_release, or re-raise the bound exception
-    with Printexc.raise_with_backtrace.
+    with Printexc.raise_with_backtrace. Passing the original exception to a formal
+    handler or returning it as typed data makes the handling choice explicit for
+    the caller.
     - bad.ml:1:29: Catch-all exception handler found. This can hide unexpected errors.
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)

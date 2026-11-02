@@ -136,25 +136,53 @@ let raised_argument ids path value args body =
       | Some raised -> is_one_of ids raised
       | None -> false)
 
-(* [reraises ids body] establishes propagation along every broad path that
-   can complete. Delayed function bodies are not paths through their creator. *)
-let rec reraises ids (body : T.expression) =
+(* A constructor or tuple carries the same exception as typed data. A call
+   that consumes it is not evidence that its result still contains it. *)
+let rec transports ids (body : T.expression) =
+  is_one_of ids body
+  ||
   match body.exp_desc with
-  | Texp_apply ({ exp_desc = Texp_ident (path, _, value); _ }, args) ->
-      raised_argument ids path value args body
-  | Texp_sequence (first, last) -> reraises ids first || reraises ids last
-  | Texp_let (Nonrecursive, bindings, last) ->
-      List.exists (fun (b : T.value_binding) -> reraises ids b.vb_expr) bindings
-      || reraises (aliases ids bindings) last
-  | Texp_ifthenelse (condition, yes, Some no) ->
-      reraises ids condition || (reraises ids yes && reraises ids no)
-  | Texp_match (scrutinee, cases, [], Total) ->
-      reraises ids scrutinee
-      || reraising_cases ids ~same:(is_one_of ids scrutinee) cases
-  | Texp_open (_, last) -> reraises ids last
+  | Texp_construct (_, _, args) -> List.exists (transports ids) args
+  | Texp_tuple fields -> List.exists (fun (_, e) -> transports ids e) fields
   | _ -> false
 
-and reraising_cases ids ~same cases =
+(* A formal callback delegates the choice to the caller. Its unique typed
+   binder prevents a same-named local fallback from satisfying the contract. *)
+let routes callbacks ids callee args =
+  is_one_of callbacks callee
+  && List.exists (is_one_of ids) (Query.Expr.positional_args args)
+
+(* A returned value can transport the exception; a discarded intermediate
+   must raise it. Delayed bodies are not paths through their creator. *)
+let rec propagates ~returned callbacks ids (body : T.expression) =
+  (returned && transports ids body)
+  ||
+  match body.exp_desc with
+  | Texp_apply (({ exp_desc = Texp_ident (path, _, value); _ } as callee), args)
+    ->
+      raised_argument ids path value args body
+      || (returned && routes callbacks ids callee args)
+  | Texp_sequence (first, last) ->
+      propagates ~returned:false callbacks ids first
+      || propagates ~returned callbacks ids last
+  | Texp_let (Nonrecursive, bindings, last) ->
+      List.exists
+        (fun (b : T.value_binding) ->
+          propagates ~returned:false callbacks ids b.vb_expr)
+        bindings
+      || propagates ~returned callbacks (aliases ids bindings) last
+  | Texp_ifthenelse (condition, yes, Some no) ->
+      propagates ~returned:false callbacks ids condition
+      || propagates ~returned callbacks ids yes
+         && propagates ~returned callbacks ids no
+  | Texp_match (scrutinee, cases, [], Total) ->
+      propagates ~returned:false callbacks ids scrutinee
+      || propagating_cases ~returned callbacks ids
+           ~same:(is_one_of ids scrutinee) cases
+  | Texp_open (_, last) -> propagates ~returned callbacks ids last
+  | _ -> false
+
+and propagating_cases ~returned callbacks ids ~same cases =
   cases <> []
   && List.for_all
        (fun (case : T.computation T.case) ->
@@ -168,19 +196,24 @@ and reraising_cases ids ~same cases =
          (same && specific)
          ||
          let ids = if same then value_binders case.c_lhs @ ids else ids in
-         reraises ids case.c_rhs)
+         propagates ~returned callbacks ids case.c_rhs)
        cases
 
-(* An unguarded arm that matches every exception and does not re-raise it. *)
-let swallows binder (case : _ T.case) =
+(* An unguarded arm that matches every exception without propagating it. *)
+let swallows callbacks binder (case : _ T.case) =
   Option.is_none case.c_guard
   &&
   match binder with
   | None -> false
   | Some None -> true
-  | Some (Some id) -> not (reraises [ id ] case.c_rhs)
+  | Some (Some id) ->
+      not (propagates ~returned:true callbacks [ id ] case.c_rhs)
 
-type state = { filename : string; issues : unit Issue.t list ref }
+type state = {
+  filename : string;
+  issues : unit Issue.t list ref;
+  mutable callbacks : Ident.t list;
+}
 
 let report state loc =
   state.issues :=
@@ -189,21 +222,31 @@ let report state loc =
 
 let visit_expr state (expr : T.expression) =
   match expr.exp_desc with
+  | Texp_function (params, _) ->
+      List.iter
+        (fun (param : T.function_param) ->
+          match param.fp_kind with
+          | Tparam_pat pattern ->
+              state.callbacks <- binders pattern @ state.callbacks
+          | Tparam_optional_default _ -> ())
+        params
   | Texp_try (_, cases, _) ->
       List.iter
         (fun (case : T.value T.case) ->
-          if swallows (catch_all case.c_lhs) case then
+          if swallows state.callbacks (catch_all case.c_lhs) case then
             report state case.c_lhs.pat_loc)
         cases
   | Texp_match (_, cases, _, _) ->
       List.iter
         (fun (case : T.computation T.case) ->
-          if swallows (catch_all_exception case.c_lhs) case then
+          if swallows state.callbacks (catch_all_exception case.c_lhs) case then
             report state case.c_lhs.pat_loc)
         cases
   | _ -> ()
 
-let init ctx = { filename = Context.filename ctx; issues = ref [] }
+let init ctx =
+  { filename = Context.filename ctx; issues = ref []; callbacks = [] }
+
 let finish _ state = List.rev !(state.issues)
 
 let pp ppf () =
@@ -215,14 +258,16 @@ let rule =
     ~category:Security_safety
     ~hint:
       "A handler that matches every exception (with _, with e, | exception _, \
-       | exception e) and does not re-raise it also catches \
-       Eio.Cancel.Cancelled and program defects such as Not_found or \
-       Invalid_argument: a cancelled fiber carries on with a made-up answer \
-       and a bug reads as an ordinary failure. Match the exceptions the call \
-       can raise, such as Eio.Io (Eio.Fs.E (Not_found _), _) or \
-       Unix.Unix_error (ENOENT, _, _), and let the rest propagate. Clean up \
-       with Fun.protect ~finally or Switch.on_release, or re-raise the bound \
-       exception with Printexc.raise_with_backtrace."
+       | exception e) and discards it also catches Eio.Cancel.Cancelled and \
+       program defects such as Not_found or Invalid_argument: a cancelled \
+       fiber carries on with a made-up answer and a bug reads as an ordinary \
+       failure. Match the exceptions the call can raise, such as Eio.Io \
+       (Eio.Fs.E (Not_found _), _) or Unix.Unix_error (ENOENT, _, _), and let \
+       the rest propagate. Clean up with Fun.protect ~finally or \
+       Switch.on_release, or re-raise the bound exception with \
+       Printexc.raise_with_backtrace. Passing the original exception to a \
+       formal handler or returning it as typed data makes the handling choice \
+       explicit for the caller."
     ~examples:
       [
         Example.bad E105.broad_ml;
