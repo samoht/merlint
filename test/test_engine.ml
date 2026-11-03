@@ -743,21 +743,36 @@ let test_catalogue_checks_current_authored_bytes () =
 
 let test_generated_catalogue_directory_discovers_inputs () =
   with_temp_dir (fun root ->
-      let _bad, _good = catalogue_project root in
-      let text = read_file (Filename.concat root "lib/catalogue.ml") in
-      write (Filename.concat root "lib/catalogue.input") text;
-      Sys.remove (Filename.concat root "lib/catalogue.ml");
+      let bad, good = catalogue_project root in
+      let lib = Fpath.(v root / "lib") in
+      let catalogue = Fpath.(lib / "catalogue.ml") |> Fpath.to_string in
+      let input = Fpath.(lib / "catalogue.input") |> Fpath.to_string in
+      let text = read_file catalogue in
+      write input text;
+      Sys.remove catalogue;
       write
-        (Filename.concat root "lib/dune")
+        Fpath.(to_string (lib / "dune"))
         "(data_only_dirs inputs)\n\
          (rule (target catalogue.ml) (action (copy catalogue.input \
          catalogue.ml)))\n\
          (library (name catalogue))\n";
-      let result = run_on ~spec:"E105" root in
-      Alcotest.(check int)
-        "both generated-unit inputs visited" 2 result.Engine.files_analyzed;
+      let read = ref [] in
+      let load_file file =
+        read := file :: !read;
+        read_file file
+      in
+      let result = run_on ~spec:"E105" ~load_file root in
       Alcotest.(check (list string))
-        "both generated-unit inputs checked" [] result.Engine.unresolved_files)
+        "both authored inputs are checked at their original paths"
+        (List.sort String.compare [ bad; good ])
+        (List.sort_uniq String.compare !read);
+      Alcotest.(check int)
+        "a copied data template is not phantom OCaml coverage" 2
+        result.Engine.files_analyzed;
+      Alcotest.(check (list string))
+        "every compiled input is claimed" [] result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "every compiled input is typed" [] result.Engine.unresolved_files)
 
 let test_catalogue_removed_owner_stays_unclaimed () =
   with_temp_dir (fun root ->
