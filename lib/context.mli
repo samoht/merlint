@@ -89,6 +89,10 @@ type project = {
   imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
       (** The compilation units a source's [.cmt] file records as imported. See
           {!imports}. *)
+  object_imports_of :
+    sources:path list -> path -> (string list, Merlin.Cmt.Unusable.t) result;
+      (** The compilation units the units of a Dune object directory record as
+          imported. See {!object_imports}. *)
   unevaluated : unevaluated;
       (** The questions this run's rules could not answer. Written through
           {!cannot_evaluate}, read through {!unevaluated_questions}. *)
@@ -136,6 +140,8 @@ val project :
   ?file_view:(path -> File_view.t) ->
   ?file_content:(path -> string) ->
   ?imports:(path -> (string list, Merlin.Cmt.Unusable.t) result) ->
+  ?object_imports:
+    (sources:path list -> path -> (string list, Merlin.Cmt.Unusable.t) result) ->
   ?index_is_partial:bool ->
   ?whole_project_index:Project_index.t Lazy.t ->
   ?on_read:(rule:string -> path -> unit) ->
@@ -152,9 +158,11 @@ val project :
     [merlint <args>] invocation; project-scoped rules restrict their work to it.
     [whole_project_index] defaults to [index]. [imports] reads a source's
     imports; it defaults to {!Merlin.Cmt.imports} under [project_root], one read
-    of the [.cmt] file per call. [on_read ~rule filename] is told each file
-    whose view or contents [rule] takes, {!as_rule} naming the rule. [named] is
-    {!named} and [tracked] {!tracked}; each defaults to [[]]. *)
+    of the [.cmt] file per call. [object_imports ~sources dir] reads the imports
+    of an object directory's units; it defaults to {!Merlin.Cmt.object_imports}
+    under [project_root]. [on_read ~rule filename] is told each file whose view
+    or contents [rule] takes, {!as_rule} naming the rule. [named] is {!named}
+    and [tracked] {!tracked}; each defaults to [[]]. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
@@ -297,6 +305,18 @@ val imports : project -> path -> (string list, Merlin.Cmt.Unusable.t) result
 (** [imports project filename] is the object names [filename]'s compilation unit
     imported, as {!Merlin.Cmt.imports} answers them, read through the reader the
     project was built with. *)
+
+val object_imports :
+  project ->
+  sources:Fpath.t list ->
+  Fpath.t ->
+  (string list, Merlin.Cmt.Unusable.t) result
+(** [object_imports project ~sources dir] is the object names imported by the
+    units Dune compiled into the object directory [dir] of a stanza whose source
+    files are [sources], as {!Merlin.Cmt.object_imports} answers them, read
+    through the reader the project was built with. Paths resolve as {!resolve}
+    resolves them. The units include the modules a [(copy_files ...)] stanza or
+    a rule brings into the stanza, which no source file of its directory is. *)
 
 val finished : project -> path -> unit
 (** [finished project filename] says [filename]'s own rules are done: its view

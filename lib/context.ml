@@ -64,6 +64,8 @@ type project = {
   released : released;
   file_content_cache : path -> string;
   imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
+  object_imports_of :
+    sources:path list -> path -> (string list, Merlin.Cmt.Unusable.t) result;
   unevaluated : unevaluated;
   index_is_partial : bool;
   on_read : (rule:string -> path -> unit) option;
@@ -251,9 +253,9 @@ let discover_test_stanzas ~index =
 let rule_key : string Eio.Fiber.key = Eio.Fiber.create_key ()
 let as_rule code f = Eio.Fiber.with_binding rule_key code f
 
-let project ?file_view ?file_content ?imports ?(index_is_partial = false)
-    ?whole_project_index ?on_read ?(named = []) ?(tracked = []) ~config
-    ~project_root ~analyze_set ~index () =
+let project ?file_view ?file_content ?imports ?object_imports
+    ?(index_is_partial = false) ?whole_project_index ?on_read ?(named = [])
+    ?(tracked = []) ~config ~project_root ~analyze_set ~index () =
   let index_memo = memo (fun () -> Lazy.force index) in
   let whole_index_memo =
     match whole_project_index with
@@ -308,6 +310,15 @@ let project ?file_view ?file_content ?imports ?(index_is_partial = false)
             Merlin.Cmt.imports
               ~root_dir:(string_of_path project_root)
               (string_of_path file));
+    object_imports_of =
+      (match object_imports with
+      | Some f -> f
+      | None ->
+          fun ~sources dir ->
+            Merlin.Cmt.object_imports
+              ~root_dir:(string_of_path project_root)
+              ~sources:(List.map string_of_path sources)
+              (string_of_path dir));
     unevaluated = no_unevaluated ();
     index_is_partial;
     on_read;
@@ -441,6 +452,11 @@ let file_content ctx filename =
   ctx.file_content_cache filename
 
 let imports ctx filename = ctx.imports_of filename
+
+let object_imports ctx ~sources dir =
+  ctx.object_imports_of
+    ~sources:(List.map (resolve ctx) sources)
+    (resolve ctx dir)
 
 let trees_held ctx =
   List.length (List.filter File_view.holds_tree (ctx.file_views ()))

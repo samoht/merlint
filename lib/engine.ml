@@ -350,7 +350,7 @@ let readers watched =
 
 let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
     ?(tracked = []) ~index ~whole_project_index ~index_is_partial ~file_view
-    ~file_content ~imports project_root =
+    ~file_content ~imports ~object_imports project_root =
   (* [Context.path] resolves a relative root (e.g. ".") against the cwd: the
      analyze_set paths derive from it via [Context.path_under], and
      [Context.project] requires those to be absolute so the file-view cache
@@ -378,7 +378,7 @@ let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
   let project_ctx =
     Context.project ~config ~project_root:project_root_path ~analyze_set ~index
       ~whole_project_index ~index_is_partial ~file_view ~file_content ~imports
-      ~on_read ~named ~tracked ()
+      ~object_imports ~on_read ~named ~tracked ()
   in
   let enabled_rules =
     Data.all_rules
@@ -889,6 +889,10 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
         (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
       ~imports:(fun file ->
         Merlin.imports backend (Context.string_of_path file))
+      ~object_imports:(fun ~sources dir ->
+        Merlin.object_imports backend
+          ~sources:(List.map Context.string_of_path sources)
+          (Context.string_of_path dir))
       project_root
   in
   let files_analyzed = List.length analyze_set in

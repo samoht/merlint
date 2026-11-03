@@ -8,32 +8,12 @@ let pp ppf { stanza; library } =
 
 module String_set = Set.Make (String)
 
-(* Union of the imports of every unit in [files]; [None] when any unit's
-   artefact is missing, no longer describes its source, or is the truncated one
-   the compiler leaves when the unit does not compile -- the stanza is skipped,
-   not judged. Deciding a dependency is dead from an artefact built before the
-   import was written, or from one that stops at the line the compiler gave up
-   on, would have this rule recommend removing a library the code goes on to
-   call. The imports are read through [ctx], whose reader shares the
-   backend's [.cmt] cache with the typed-tree reads. *)
-let stanza_imports ctx files =
-  List.fold_left
-    (fun acc file ->
-      match acc with
-      | None -> None
-      | Some set -> (
-          match Context.imports ctx file with
-          | Error _ -> None
-          | Ok units ->
-              Some
-                (List.fold_left (fun set u -> String_set.add u set) set units)))
-    (Some String_set.empty) files
-
 (* One buildable stanza with a [(libraries ...)] field, whatever its kind. *)
 type stanza = {
   name : string;
   dune : Fpath.t;
   files : Fpath.t list;
+  obj_dir : Fpath.t;
   libs : string list;
   links_all : bool;
   stubs : bool;
@@ -42,9 +22,9 @@ type stanza = {
 let library_stanzas pkg =
   Project_index.package_libraries pkg
   |> List.filter_map (fun lib ->
-      match Project_index.Library.source_dir lib with
-      | None -> None
-      | Some dir ->
+      match Project_index.Library.(source_dir lib, obj_dir lib) with
+      | None, _ | _, None -> None
+      | Some dir, Some obj_dir ->
           if Project_index.Library.gated lib then None
           else
             (* A [(re_export X)] entry exposes X to this library's own
@@ -55,6 +35,7 @@ let library_stanzas pkg =
                 name = Project_index.Library.local_name lib;
                 dune = Fpath.(dir / "dune");
                 files = Project_index.Library.files lib;
+                obj_dir;
                 libs =
                   Project_index.Library.deps lib
                   |> List.filter (fun l -> not (List.mem l re_exports));
@@ -79,6 +60,7 @@ let source_stanzas pkg =
                name = s.name;
                dune = Fpath.(s.dir / "dune");
                files = s.files;
+               obj_dir = s.obj_dir;
                libs = s.libraries;
                links_all = s.links_all;
                stubs = s.has_foreign_stubs;
@@ -136,12 +118,23 @@ let dead_dep ~note ~pkg ~imports ~stubs_stanza name =
   | Used | Unknown -> None
   | Unused -> Some name
 
+(* The imports are those of every unit Dune compiled into the stanza's object
+   directory, so a module a [(copy_files ...)] stanza or a rule brings in counts
+   as one of its source files does. A stanza is skipped, not judged, when a
+   unit's artefact is missing, no longer describes its source, or is the
+   truncated one the compiler leaves when the unit does not compile: deciding a
+   dependency is dead from an artefact built before the import was written, or
+   from one that stops at the line the compiler gave up on, would have this rule
+   recommend removing a library the code goes on to call. The imports are read
+   through [ctx], whose reader shares the backend's [.cmt] cache with the
+   typed-tree reads. *)
 let check_stanza ~note ctx ~resolve_pkg s =
   if s.links_all || s.files = [] then []
   else
-    match stanza_imports ctx (List.map (Context.resolve ctx) s.files) with
-    | None -> []
-    | Some imports ->
+    match Context.object_imports ctx ~sources:s.files s.obj_dir with
+    | Error _ -> []
+    | Ok imports ->
+        let imports = String_set.of_list imports in
         s.libs
         |> List.filter_map
              (dead_dep ~note ~pkg:resolve_pkg ~imports ~stubs_stanza:s.stubs)
@@ -186,14 +179,16 @@ let rule =
     ~hint:
       "A stanza's [(libraries ...)] entry is dead when no compilation unit of \
        that library or its reachable re-exports appears in the imports the \
-       compiler recorded in the stanza's [.cmt] files. Imports are matched by \
-       object name (an internal [wire.ml] of library [spy] is [Spy__Wire], \
-       never [Wire]), so doc comments and source-basename collisions cannot \
-       mask a dead entry. Remove the entry or use the library. [(re_export \
-       ...)] entries, stanzas with [-linkall], libraries built with [-linkall] \
-       in their [(library_flags ...)], C-shipping libraries under \
-       [(foreign_stubs ...)] stanzas, virtual-library implementations, and \
-       stanzas with missing, stale or partial artefacts (the truncated ones a \
-       failed compilation leaves) are not flagged."
+       compiler recorded for the units of the stanza's object directory, \
+       modules brought in by [(copy_files ...)] or written by a rule among \
+       them. Imports are matched by object name (an internal [wire.ml] of \
+       library [spy] is [Spy__Wire], never [Wire]), so doc comments and \
+       source-basename collisions cannot mask a dead entry. Remove the entry \
+       or use the library. [(re_export ...)] entries, stanzas with [-linkall], \
+       libraries built with [-linkall] in their [(library_flags ...)], \
+       C-shipping libraries under [(foreign_stubs ...)] stanzas, \
+       virtual-library implementations, and stanzas with missing, stale or \
+       partial artefacts (the truncated ones a failed compilation leaves) are \
+       not flagged."
     ~category:Rule.Project_structure ~examples:[] ~pp
     (Project_files { enumerate; files = (fun (_, _, files) -> files); check })

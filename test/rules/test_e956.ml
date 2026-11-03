@@ -1,4 +1,4 @@
-(* A library [app] linking [app.dep], whose one unit [app.ml] the project's
+(* A library [app] linking [app.dep], whose object directory the project's
    imports reader answers for. No artefact exists on disk, so only a rule that
    reads through that reader can judge the stanza. *)
 let with_project ?(files = []) f =
@@ -27,14 +27,19 @@ let with_project ?(files = []) f =
       in
       f dir index)
 
-(* The imports E956 judges a stanza by are the ones the project's reader gives,
-   the reader the engine shares with the typedtree reads, so a run unmarshals
-   each [.cmt] file once rather than once per reader. *)
+(* The imports E956 judges a stanza by are the ones the project's reader gives
+   for the stanza's object directory, the reader the engine shares with the
+   typedtree reads, so a run unmarshals each [.cmt] file once rather than once
+   per reader. The directory is asked, not the stanza's source files: a module
+   Dune copies or generates into it is no source file of the stanza. *)
 let test_reads_through_project () =
   with_project @@ fun dir index ->
   let asked = ref [] in
-  let imports file =
-    asked := Filename.basename (Merlint.Context.string_of_path file) :: !asked;
+  let object_imports ~sources obj_dir =
+    let rel p =
+      Merlint.Context.relative_to ~root:(Merlint.Context.path dir) p
+    in
+    asked := (rel obj_dir, List.map rel sources) :: !asked;
     Ok []
   in
   let ctx =
@@ -42,10 +47,13 @@ let test_reads_through_project () =
       ~project_root:(Merlint.Context.path dir)
       ~analyze_set:[ Merlint.Context.path (Filename.concat dir "lib/app.ml") ]
       ~index:(lazy index)
-      ~imports ()
+      ~object_imports ()
   in
   let findings = Merlint.Rule.Run.project Merlint.E956.rule ctx in
-  Alcotest.(check (list string)) "units asked of the reader" [ "app.ml" ] !asked;
+  Alcotest.(check (list (pair string (list string))))
+    "object directories asked of the reader"
+    [ ("lib/.app.objs", [ "lib/app.ml" ]) ]
+    !asked;
   Alcotest.(check int) "dead entries" 1 (List.length findings)
 
 let closure_findings dir index units =
@@ -55,7 +63,7 @@ let closure_findings dir index units =
       ~project_root:(Merlint.Context.path dir)
       ~analyze_set:[ Merlint.Context.path (Fpath.to_string source) ]
       ~index:(lazy index)
-      ~imports:(fun _ -> Ok units)
+      ~object_imports:(fun ~sources:_ _ -> Ok units)
       ()
   in
   Merlint.Rule.Run.project Merlint.E956.rule ctx
