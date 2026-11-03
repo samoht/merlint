@@ -1,0 +1,4 @@
+(library
+ (name merlint_test_log)
+ (wrapped false)
+ (libraries alcotest.engine logs logs.fmt logs.threaded fmt.tty))

@@ -43,6 +43,7 @@
   eio_main
   project-index
   dune-build-info
+  (base-threads :with-test)
   (self-exe :with-test)
   (alcotest :with-test)
   (mdx :with-test)))

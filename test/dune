@@ -9,6 +9,7 @@
   ; the .cmt and .cmti files of lib/, which Test_file_view reads as fixtures
   (alias ../lib/check))
  (libraries
+  merlint_test_log
   merlint
   merlint_doc
   merlin
@@ -28,8 +29,7 @@
   logs.fmt
   fmt
   re
-  self-exe
-  fmt.tty))
+  self-exe))
 
 ; Merlint lints its own sources: the linter must pass the rules it enforces.
 ; Run from the package root (chdir ..) so merlint resolves the real project root

@@ -1,4 +1,4 @@
-let () = Test_log.setup (Some Debug)
+let () = Log_setup.setup (Some Debug)
 
 let () =
   let suites =

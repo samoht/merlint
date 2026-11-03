@@ -1,6 +1,7 @@
 (test
  (name test)
  (libraries
+  merlint_test_log
   test_helpers
   merlint
   project-index
@@ -14,9 +15,8 @@
   merlin-lib.ocaml_parsing
   merlin-lib.ocaml_typing
   unix
-  logs.fmt
-  fmt
-  fmt.tty))
+  logs
+  fmt))
 
 (rule
  (alias dependency_collector)

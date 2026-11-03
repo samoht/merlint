@@ -1,14 +1,3 @@
-let setup log_level =
-  Fmt_tty.setup_std_outputs ();
-  Logs.set_level log_level;
-  let report src level ~over k msgf =
-    let app = (Alcotest_engine.Formatters.get_stdout () :> Format.formatter) in
-    let dst = (Alcotest_engine.Formatters.get_stderr () :> Format.formatter) in
-    let reporter = Logs_fmt.reporter ~app ~dst () in
-    reporter.Logs.report src level ~over k msgf
-  in
-  Logs.set_reporter { Logs.report }
-
 (* Logs exposes its reporter mutex to threading integrations. A no-op mutex
    with an entry gate forces the previously unprotected reporter to format two
    records at once. Thread-safe setup replaces that mutex before either call.
@@ -49,43 +38,36 @@ let reporting_from_workers () =
     Fun.protect
       ~finally:(fun () -> if not first then Atomic.set second_done true)
       (fun () ->
-        try
-          Logs.kmsg
-            (fun () -> ignore (Atomic.fetch_and_add completed 1))
-            ~src:source Logs.Debug
-            (fun m -> m "%a" print first);
-          Ok ()
-        with exn -> Error (Printexc.to_string exn))
+        Logs.kmsg
+          (fun () -> ignore (Atomic.fetch_and_add completed 1))
+          ~src:source Logs.Debug
+          (fun m -> m "%a" print first))
   in
   Fun.protect
     ~finally:(fun () ->
       Alcotest_engine.Formatters.set_stdout saved_app;
       Alcotest_engine.Formatters.set_stderr saved_dst;
-      setup saved_level;
+      Log_setup.setup saved_level;
       Logs.set_reporter saved_reporter)
     (fun () ->
       Logs.set_reporter_mutex ~lock ~unlock:(fun () -> ());
-      setup (Some Logs.Debug);
+      Log_setup.setup (Some Logs.Debug);
       (* Setup precedes capture: the reporter must consult the current getter,
          rather than cache the formatter that was installed with it. *)
       Alcotest_engine.Formatters.set_stderr dst;
       let first = Domain.spawn (fun () -> send true) in
       await first_inside;
       let second = Domain.spawn (fun () -> send false) in
-      let first = Domain.join first and second = Domain.join second in
+      Domain.join first;
+      Domain.join second;
       let captured = Buffer.contents output in
-      Alcotest.(check (result unit string))
-        "first record completes" (Ok ()) first;
-      Alcotest.(check (result unit string))
-        "second record completes" (Ok ()) second;
       Alcotest.(check bool)
         "one formatter is never entered concurrently" false (Atomic.get overlap);
       Alcotest.(check int)
         "both continuations run exactly once" 2 (Atomic.get completed);
       Alcotest.(check string)
         "current capture contains both complete records"
-        "test.exe: [DEBUG] first\ntest.exe: [DEBUG] second\n"
-        captured)
+        "test.exe: [DEBUG] first\ntest.exe: [DEBUG] second\n" captured)
 
 let suite =
   ( "log",
