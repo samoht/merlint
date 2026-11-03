@@ -32,7 +32,7 @@ build settles both, and the verdict is over a file that was read:
 
   $ merlint -r E105 lib.mli
   Dune root: $TESTCASE_ROOT/
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/lib.mli
   Building the file above, then analysing it again.
   Running merlint analysis...
@@ -265,7 +265,7 @@ directory holding it and reads it:
 
   $ merlint -r E105 scope/test/helpers/helper.ml
   Dune root: $TESTCASE_ROOT/scope
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/scope/test/helpers/helper.ml
   Building the file above, then analysing it again.
   Running merlint analysis...

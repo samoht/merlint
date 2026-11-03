@@ -6,7 +6,8 @@
   (package nox-csv)
   (package nox-loc)
   (package nox-utf8))
- (locks merlint-cram-dune))
+ (locks merlint-cram-dune)
+ (setup_scripts helpers.sh))
 
 (rule
  (alias runtest)

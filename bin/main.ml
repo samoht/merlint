@@ -4,7 +4,35 @@ let logs_src = Logs.Src.create "merlint" ~doc:"Merlint OCaml linter"
 
 module Log = (val Logs.src_log logs_src : Logs.LOG)
 
-let wrap_text ?(indent = 2) text = Console.Width.wrap ~indent 80 text
+(* A hint is one paragraph: its line feeds join its trimmed lines with a
+   space. *)
+let paragraph text =
+  String.split_on_char '\n' text |> List.map String.trim |> String.concat " "
+
+(* The words of a hint end at a run of spaces outside a backquoted run, so a
+   command the reader copies back is never split across lines. The last
+   backquote of an odd count closes nothing, so it opens nothing. *)
+let code_words text =
+  let n = String.length text in
+  let quotes =
+    String.fold_left (fun k c -> if c = '`' then k + 1 else k) 0 text
+  in
+  let words = ref [] and start = ref 0 and inside = ref false in
+  let seen = ref 0 in
+  for i = 0 to n - 1 do
+    let c = text.[i] in
+    if c = '`' then begin
+      incr seen;
+      if not (quotes mod 2 = 1 && !seen = quotes) then inside := not !inside
+    end;
+    if c = ' ' && (not !inside) && (i + 1 = n || text.[i + 1] <> ' ') then begin
+      words := String.sub text !start (i + 1 - !start) :: !words;
+      start := i + 1
+    end
+  done;
+  if !start < n then words := String.sub text !start (n - !start) :: !words;
+  List.rev !words
+
 let normalize_fpath path = Fpath.(path |> normalize |> rem_empty_seg)
 
 let relativize_rendered_issue text =
@@ -67,13 +95,11 @@ let print_issue_group (error_code, issues) =
       in
       (match rule_opt with
       | Some rule ->
-          let hint = Merlint.Rule.hint rule in
-          let wrapped_hint = wrap_text ~indent:2 hint in
-          String.split_on_char '\n' wrapped_hint
+          let hint = Console.View.text (paragraph (Merlint.Rule.hint rule)) in
+          Console.View.wrap ~words:code_words 78 hint
           |> List.iter (fun line ->
-              Fmt.pr "%a@."
-                (Console.Style.styled Console.Style.faint Fmt.string)
-                line)
+              Fmt.pr "  %a@." Console.View.pp
+                (Console.View.styled Console.Style.faint line))
       | None -> ());
 
       if List.length sorted_issues > 0 then
@@ -456,14 +482,16 @@ let print_summary_table issues_by_category =
     let issues_width = available - cat_width in
     let columns =
       [
-        Console.Table.column ~align:`Left ~max_width:cat_width "Category";
-        Console.Table.column ~align:`Left ~max_width:issues_width "Issues";
+        Console.Table.column ~max_width:cat_width (Console.View.text "Category");
+        Console.Table.column ~max_width:issues_width
+          (Console.View.text "Issues");
       ]
     in
+    let rows = List.map (List.map Console.View.text) rows in
     let table =
-      Console.Table.of_string_rows ~border:Console.Border.rounded columns rows
+      Console.Table.view ~border:Console.Border.rounded columns rows
     in
-    Fmt.pr "%a@." Console.Table.pp table)
+    Fmt.pr "%a@.@." Console.View.pp table)
 
 (* What to do about files nothing could be read for: merlint already tried the
    build whenever such a file was named, so the build itself needs looking at. *)
@@ -1590,7 +1618,7 @@ let main exclude_patterns rules_spec ~show_profile ~show_config ~build ~bail
     let ppf = if json_output then Fmt.stderr else Fmt.stdout in
     Eio_main.run @@ fun env ->
     let clock = Eio.Stdenv.clock env in
-    Console_eio.run ~clock ~ppf @@ fun _display ->
+    Console_eio.run ~clock:(Eio.Stdenv.mono_clock env) ~ppf @@ fun _root ->
     let mgr = Eio.Stdenv.process_mgr env in
     let fs = Eio.Stdenv.fs env in
     let domain_mgr = Eio.Stdenv.domain_mgr env in

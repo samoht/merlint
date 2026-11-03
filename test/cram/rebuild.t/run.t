@@ -34,7 +34,7 @@ reported:
 
   $ merlint -r E205 t/lib/mylib.ml
   Dune root: $TESTCASE_ROOT/t
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/t/lib/mylib.ml
   Building the file above, then analysing it again.
   Running merlint analysis...
@@ -114,7 +114,7 @@ artefact, and the warning says that rather than that no stanza compiles it:
   $ dune build --root t ./app/runner.exe 2>/dev/null
   $ rm -rf t/_build/default/app/.runner.eobjs/byte
   $ merlint -r E205 t/app/helper.ml 2>&1 | sed -n '2,3p'
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/t/app/helper.ml
 
 Merlint reads typedtrees from Dune's default context, so repairing one must not
@@ -165,7 +165,7 @@ neither reported nor called clean.
 
   $ merlint -r E105 u/lib/ulib.ml
   Dune root: $TESTCASE_ROOT/u
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/u/lib/ulib.ml
   Building the file above, then analysing it again.
   merlint: the project does not build: Command failed with exit code 1: Entering directory '$TESTCASE_ROOT/u'
@@ -261,7 +261,7 @@ it again, and the finding in the consumer is reported:
   > let p () = Printf.printf "%d\n" Dep.z
   > EOF
   $ merlint -r E205 v/user/user.ml 2>&1 | grep -E 'refused|Building|user.ml:|Summary'
-  ! 1 file was refused by the typechecker, so nothing describes it and the rules that read a typedtree were skipped. Fix the error the source carries, or build the module it names that nothing has compiled yet.
+  ! [merlint.engine] 1 file was refused by the typechecker, so nothing describes it and the rules that read a typedtree were skipped. Fix the error the source carries, or build the module it names that nothing has compiled yet.
   Building the file above, then analysing it again.
     - v/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
   Summary: ✗ 1 total issue (applied 1 rule)
@@ -288,7 +288,7 @@ artefact is in the build, so the second pass reads each from one:
   > let p () = Printf.printf "%d\n" w
   > EOF
   $ merlint -r E205 v/user/user.ml v/app/app.ml 2>&1 | grep -E 'refused|Building|\.ml:|Summary'
-  ! 1 file was refused by the typechecker, so nothing describes it and the rules that read a typedtree were skipped. Fix the error the source carries, or build the module it names that nothing has compiled yet.
+  ! [merlint.engine] 1 file was refused by the typechecker, so nothing describes it and the rules that read a typedtree were skipped. Fix the error the source carries, or build the module it names that nothing has compiled yet.
   Building the file above, then analysing it again.
     - v/app/app.ml:2:11: Consider using Fmt module instead of Printf for better formatting
     - v/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
@@ -310,6 +310,6 @@ unread once, not once per pass:
   >  (name main))
   > EOF
   $ merlint -r E205 t/bench/main.ml 2>&1 | grep -E 'typedtree|Building|Summary'
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   Building the file above, then analysing it again.
   Summary: ✗ 0 total issues (applied 1 rule, 1 file unchecked)

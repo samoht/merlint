@@ -65,7 +65,7 @@ and the rule answers on the artefact rather than on the absence of one:
 
   $ merlint -r E705 unbuilt/
   Dune root: $TESTCASE_ROOT/unbuilt/
-  ! 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   ! $TESTCASE_ROOT/unbuilt/fuzz/fuzz_parser.mli
   Building the file above, then analysing it again.
   Running merlint analysis...

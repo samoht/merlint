@@ -74,6 +74,6 @@ declaration at all.
   [4]
   $ merlint . 2>/dev/null | sed -E 's/applied [0-9]+ rules/applied N rules/' | tail -4
   Dune root: $TESTCASE_ROOT/pkg/
-  ! 2 files have no typedtree: a stanza compiles them, but this build tree holds no artefact for them, so the rules that read a typedtree were skipped. A build of the stanzas produces them.
+  ! [merlint.engine] 2 files have no typedtree: a stanza compiles them, but this build tree holds no artefact for them, so the rules that read a typedtree were skipped. A build of the stanzas produces them.
   ! $TESTCASE_ROOT/pkg/lib/demo.ml
   ! $TESTCASE_ROOT/pkg/lib/demo.mli

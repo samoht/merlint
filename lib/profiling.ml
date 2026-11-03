@@ -104,11 +104,11 @@ let aggregate_timings timings =
 let summary_columns =
   Console.Table.
     [
-      column "Operation";
-      column ~align:`Right "Count";
-      column ~align:`Right "Total (ms)";
-      column ~align:`Right "Avg (ms)";
-      column ~align:`Right "% Time";
+      column (Console.View.text "Operation");
+      column ~align:`Right (Console.View.text "Count");
+      column ~align:`Right (Console.View.text "Total (ms)");
+      column ~align:`Right (Console.View.text "Avg (ms)");
+      column ~align:`Right (Console.View.text "% Time");
     ]
 
 let summary_rows ~merlin_time:(merlin_time, parse_time) ~file_rules_time
@@ -159,10 +159,10 @@ let print_summary t =
     in
     Fmt.pr "@.[Profiling Summary]@.";
     let table =
-      Console.Table.of_string_rows ~border:Console.Border.none summary_columns
-        rows
+      Console.Table.view ~border:Console.Border.none summary_columns
+        (List.map (List.map Console.View.text) rows)
     in
-    Console.Table.pp Format.std_formatter table;
+    Fmt.pr "%a@." Console.View.pp table;
     (* Sections that enter compiler-libs serialise on one lock; [blocked]
        counts the entries that stopped a domain until another released it. *)
     let lock = Merlin.Cl_lock.stats () in
@@ -248,20 +248,21 @@ let print_file_summary t =
       let columns =
         Console.Table.
           [
-            column "File";
-            column ~align:`Right "Merlin (ms)";
-            column ~align:`Right "Rules (ms)";
-            column ~align:`Right "#Rules";
-            column ~align:`Right "Total (ms)";
+            column (Console.View.text "File");
+            column ~align:`Right (Console.View.text "Merlin (ms)");
+            column ~align:`Right (Console.View.text "Rules (ms)");
+            column ~align:`Right (Console.View.text "#Rules");
+            column ~align:`Right (Console.View.text "Total (ms)");
           ]
       in
       let rows = format_file_rows sorted in
 
       Fmt.pr "@.[Top Slowest Files]@.";
       let table =
-        Console.Table.of_string_rows ~border:Console.Border.none columns rows
+        Console.Table.view ~border:Console.Border.none columns
+          (List.map (List.map Console.View.text) rows)
       in
-      Console.Table.pp Format.std_formatter table
+      Fmt.pr "%a@." Console.View.pp table
 
 let aggregate_rule_timings timings =
   let rule_timings =
@@ -336,16 +337,17 @@ let print_rule_summary t =
         let columns =
           Console.Table.
             [
-              column "Rule";
-              column "Type";
-              column ~align:`Right "Calls";
-              column ~align:`Right "Total (ms)";
-              column ~align:`Right "Avg (ms)";
+              column (Console.View.text "Rule");
+              column (Console.View.text "Type");
+              column ~align:`Right (Console.View.text "Calls");
+              column ~align:`Right (Console.View.text "Total (ms)");
+              column ~align:`Right (Console.View.text "Avg (ms)");
             ]
         in
 
         Fmt.pr "@.[Top Slowest Rules]@.";
         let table =
-          Console.Table.of_string_rows ~border:Console.Border.none columns rows
+          Console.Table.view ~border:Console.Border.none columns
+            (List.map (List.map Console.View.text) rows)
         in
-        Console.Table.pp Format.std_formatter table
+        Fmt.pr "%a@." Console.View.pp table
