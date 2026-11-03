@@ -118,8 +118,16 @@ let check_package package =
   let depends_set = P.depends package |> Dep_deps.String_set.of_list in
   let build_set = P.build_depends package |> Dep_deps.String_set.of_list in
   let depends_set = Dep_deps.String_set.union depends_set build_set in
-  P.runtime_library_uses package
-  |> List.filter_map (check_lib_use ~package:(P.name package) ~depends_set)
+  let runtime = P.runtime_library_uses package in
+  let test_set =
+    Dep_deps.String_set.union depends_set
+      (P.test_depends package |> Dep_deps.String_set.of_list)
+  in
+  List.filter_map (check_lib_use ~package:(P.name package) ~depends_set) runtime
+  @ (P.test_library_uses package
+    |> List.filter (fun library -> not (List.mem library runtime))
+    |> List.filter_map
+         (check_lib_use ~package:(P.name package) ~depends_set:test_set))
 
 (* For stale-table findings, attribute the issue to the .ml file holding
    [gating_table]. The exact line/column is in [table_loc] inside the
