@@ -25,6 +25,11 @@ An additional consumer links only [carrier_two], which re-exports the empty
 [Wire] without importing either empty carrier. Disabling implicit transitive
 dependencies proves those re-exports supply the import. Their dependency is
 live even though no carrier wrapper appears in the consumer's typed imports.
+The [copied] test stanza compiles two modules that are no source file of its
+directory: [codec.ml], brought in by a [(copy_files ...)] glob, imports
+[wire], and [generated.ml], written by a rule, imports [spy]. Its own
+[copied.ml] imports neither, so both entries are live only through units the
+stanza's object directory holds.
 
 Build good fixture project:
   $ (cd good && dune build @check)
@@ -33,7 +38,7 @@ Build good fixture project:
   Dune root: $TESTCASE_ROOT/good/
   Running merlint analysis...
   
-  Analyzing 7 files
+  Analyzing 9 files
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)

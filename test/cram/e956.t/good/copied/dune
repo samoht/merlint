@@ -1,0 +1,13 @@
+; copied.ml imports neither library: [wire] is imported by the copy of
+; ../shared/codec.ml and [spy] by the generated.ml the rule writes.
+
+(test
+ (name copied)
+ (libraries wire spy))
+
+(copy_files ../shared/codec.{ml,mli})
+
+(rule
+ (with-stdout-to
+  generated.ml
+  (echo "let v = Spy.greet\n")))
