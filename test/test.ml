@@ -1,19 +1,9 @@
-let setup_log log_level =
-  Fmt_tty.setup_std_outputs ();
-  Logs.set_level log_level;
-  let report src level ~over k msgf =
-    let app = (Alcotest_engine.Formatters.get_stdout () :> Format.formatter) in
-    let dst = (Alcotest_engine.Formatters.get_stderr () :> Format.formatter) in
-    let reporter = Logs_fmt.reporter ~app ~dst () in
-    reporter.Logs.report src level ~over k msgf
-  in
-  Logs.set_reporter { Logs.report }
-
-let () = setup_log (Some Debug)
+let () = Test_log.setup (Some Debug)
 
 let () =
   let suites =
     [
+      Test_log.suite;
       Test_categories.suite;
       Test_file_kind.suite;
       Test_config.suite;
