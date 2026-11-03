@@ -73,6 +73,7 @@ let reporting_from_workers () =
       await first_inside;
       let second = Domain.spawn (fun () -> send false) in
       let first = Domain.join first and second = Domain.join second in
+      let captured = Buffer.contents output in
       Alcotest.(check (result unit string))
         "first record completes" (Ok ()) first;
       Alcotest.(check (result unit string))
@@ -84,7 +85,7 @@ let reporting_from_workers () =
       Alcotest.(check string)
         "current capture contains both complete records"
         "test.exe: [DEBUG] first\ntest.exe: [DEBUG] second\n"
-        (Buffer.contents output))
+        captured)
 
 let suite =
   ( "log",
