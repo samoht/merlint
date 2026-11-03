@@ -96,19 +96,16 @@ let test_stanzas idx =
   |> List.filter (fun (s : Project_index.source_stanza) -> s.enabled)
 
 (* The units the compiled test stanzas linking a library import, read once per
-   library. A test whose artefact is missing or stale adds nothing, so the
-   module stays reported as untested rather than taken as tested on an old
-   build. *)
+   library from every unit of each stanza's object directory, so a module a
+   [(copy_files ...)] stanza or a rule brings into the test counts. A stanza
+   whose artefacts are missing or stale adds nothing, so the module stays
+   reported as untested rather than taken as tested on an old build. *)
 let test_imports ctx stanzas =
   let memo = Hashtbl.create 16 in
   let imports_of (s : Project_index.source_stanza) =
-    List.fold_left
-      (fun acc file ->
-        match Context.imports ctx (Context.resolve ctx file) with
-        | Ok units ->
-            List.fold_left (fun acc u -> String_set.add u acc) acc units
-        | Error _ -> acc)
-      String_set.empty s.files
+    match Context.object_imports ctx ~sources:s.files s.obj_dir with
+    | Ok units -> String_set.of_list units
+    | Error _ -> String_set.empty
   in
   fun lib ->
     let names =
