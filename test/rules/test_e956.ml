@@ -122,7 +122,7 @@ let test_target_declarations stanzas expected () =
              Merlint.Context.path Fpath.(v dir / "test" / name |> to_string))
            [ "one.ml"; "two.ml" ])
       ~index:(lazy index)
-      ~imports:(fun _ -> Ok [])
+      ~object_imports:(fun ~sources:_ _ -> Ok [])
       ()
   in
   let messages =
