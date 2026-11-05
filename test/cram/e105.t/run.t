@@ -186,7 +186,8 @@ argument also returns a delayed function instead of propagating:
   $ merlint --build --json -r E105 context_format_good.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[],"reading":[]}
 
-A module re-export and a renamed compiler intrinsic still propagate the
+A module re-export, a restated Printexc whose raise_with_backtrace is still
+the compiler's intrinsic, and a renamed compiler intrinsic still propagate the
 exception. A same-named ordinary function that returns does not:
   $ merlint --build --json -r E105 reexport_good.ml
   {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[],"reading":[]}
