@@ -62,6 +62,10 @@ let raiser path (value : Ocaml_typing.Types.value_description) =
          && List.mem primitive.prim_name
               [ "%raise"; "%reraise"; "%raise_notrace" ] ->
       Some (0, 1, None)
+  | Val_prim primitive
+    when primitive.prim_arity = 2
+         && String.equal primitive.prim_name "%raise_with_backtrace" ->
+      Some (0, 2, None)
   | _ ->
       Option.bind (resolved_name path) (fun name -> List.assoc_opt name raisers)
 
