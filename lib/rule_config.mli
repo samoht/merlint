@@ -37,9 +37,12 @@ val is_wildcard_excluded : t -> file:string -> bool
     not lint these files at all", so their skips are not suppressed findings and
     are kept out of the suppression statistics. *)
 
-val matches_pattern : string -> string -> bool
-(** [matches_pattern pattern file] is [true] when [file] matches the glob
-    [pattern]. [*] matches within a path segment, [**] across segments. *)
+val matcher : string list -> string -> bool
+(** [matcher patterns file] is [true] when [file] matches one of the globs
+    [patterns]. [*] matches within a path segment, [**] across segments, and a
+    pattern with no glob character names one path. Apply it to [patterns] once:
+    that compiles them, and each file then costs a set lookup and a match per
+    glob. *)
 
 val pp : t Fmt.t
 (** [pp] is a pretty-printer for exclusions. *)

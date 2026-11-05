@@ -695,6 +695,7 @@ let drop_excluded_files ~project_root ~exclude files =
   | [] -> files
   | patterns ->
       let root = Fpath.v project_root in
+      let matches = Rule_config.matcher patterns in
       let excluded file =
         let raw = Fpath.to_string file in
         let rel =
@@ -702,11 +703,7 @@ let drop_excluded_files ~project_root ~exclude files =
           | Some r -> Fpath.to_string r
           | None -> raw
         in
-        List.exists
-          (fun p ->
-            Rule_config.matches_pattern p rel
-            || Rule_config.matches_pattern p raw)
-          patterns
+        matches rel || matches raw
       in
       List.filter (fun f -> not (excluded f)) files
 

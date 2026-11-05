@@ -24,6 +24,27 @@ let test_single_pattern_single_rule () =
     "doesn't match different file" false
     (Rule_config.should_exclude exclusions ~rule:"E100" ~file:"lib/foo.ml")
 
+(* A path the overlay reads as absent is a pattern with no glob character: it
+   names that path alone, whatever regex characters the name holds, and the
+   globs beside it keep their meaning. *)
+let test_matcher () =
+  let matches =
+    Rule_config.matcher [ "lib/a+b.ml"; "lib/c.ml"; "test/*.ml"; "vendor/**" ]
+  in
+  let check name want file = Alcotest.(check bool) name want (matches file) in
+  check "a literal path" true "lib/c.ml";
+  check "a literal with a regex character" true "lib/a+b.ml";
+  check "no prefix of a literal" false "lib/c.mli";
+  check "no suffix of a literal" false "x/lib/c.ml";
+  check "a dot is no wildcard" false "lib/cxml";
+  check "a segment glob" true "test/foo.ml";
+  check "a segment glob stays in its segment" false "test/sub/foo.ml";
+  check "a deep glob" true "vendor/a/b/c.ml";
+  check "nothing else" false "src/foo.ml";
+  Alcotest.(check bool)
+    "no pattern matches nothing" false
+    (Rule_config.matcher [] "lib/c.ml")
+
 let test_multiple_patterns () =
   let exclusions =
     Rule_config.empty
@@ -142,6 +163,7 @@ let suite =
   ( "rule_config",
     [
       ("empty", `Quick, test_empty);
+      ("matcher", `Quick, test_matcher);
       ("single pattern single rule", `Quick, test_single_pattern_single_rule);
       ("multiple patterns", `Quick, test_multiple_patterns);
       ("wildcard patterns", `Quick, test_wildcard_patterns);

@@ -14,11 +14,8 @@ type rule_pattern = {
           mirroring how users write them. *)
 }
 
-type t = rule_pattern list
-
-let empty = []
-let add pattern exclusions = pattern :: exclusions
-let merge a b = a @ b
+type exclusion = { rule : rule_pattern; matches : string -> bool }
+type t = exclusion list
 
 (** Convert glob pattern to regex pattern *)
 let regex_of_glob pattern =
@@ -47,16 +44,33 @@ let regex_of_glob pattern =
   let regex_str = String.concat "" (List.map (String.make 1) regex_chars) in
   "^" ^ regex_str ^ "$"
 
-(** Check if a file path matches a glob pattern *)
-let matches_pattern pattern file =
-  try
-    let regex_pattern = regex_of_glob pattern in
-    let regex = Re.compile (Re.Perl.re regex_pattern) in
-    Re.execp regex file
-  with Re.Perl.Parse_error | Re.Perl.Not_supported ->
-    (* If pattern compilation fails, fall back to simple string matching *)
-    String.starts_with ~prefix:pattern file
-    || String.ends_with ~suffix:pattern file
+(* The test of one glob, its regex compiled here and only here: a matcher is
+   asked once per file or finding, so a compile per question costs them all
+   again. [Re] locks a compiled regex, so domains may share one. *)
+let glob pattern =
+  match Re.compile (Re.Perl.re (regex_of_glob pattern)) with
+  | regex -> Re.execp regex
+  | exception (Re.Perl.Parse_error | Re.Perl.Not_supported) ->
+      (* If pattern compilation fails, fall back to simple string matching *)
+      fun file ->
+        String.starts_with ~prefix:pattern file
+        || String.ends_with ~suffix:pattern file
+
+let is_literal =
+  String.for_all (function '*' | '?' | '[' | ']' -> false | _ -> true)
+
+module String_set = Set.Make (String)
+
+let matcher patterns =
+  let literals, globs = List.partition is_literal patterns in
+  let literals = String_set.of_list literals in
+  let globs = List.map glob globs in
+  fun file ->
+    String_set.mem file literals || List.exists (fun g -> g file) globs
+
+let empty = []
+let add rule exclusions = { rule; matches = glob rule.pattern } :: exclusions
+let merge a b = a @ b
 
 (* The file path the user wrote in [merlint.toml] is relative to that
    config's directory. Strip the [config_dir] prefix from [file] before
@@ -83,12 +97,9 @@ let should_exclude exclusions ~rule ~file =
     else rule_pattern = rule_code
   in
   List.exists
-    (fun pattern ->
+    (fun { rule = pattern; matches } ->
       let rel = config_relative_file ~config_dir:pattern.config_dir file in
-      let pattern_matches =
-        matches_pattern pattern.pattern file
-        || matches_pattern pattern.pattern rel
-      in
+      let pattern_matches = matches file || matches rel in
       let rule_matches =
         List.exists
           (fun rule_pattern -> rule_matches_pattern rule_pattern rule)
@@ -108,16 +119,15 @@ let should_exclude exclusions ~rule ~file =
    suppression stats. *)
 let is_wildcard_excluded exclusions ~file =
   List.exists
-    (fun pattern ->
+    (fun { rule = pattern; matches } ->
       List.mem "*" pattern.rules
       &&
       let rel = config_relative_file ~config_dir:pattern.config_dir file in
-      matches_pattern pattern.pattern file
-      || matches_pattern pattern.pattern rel)
+      matches file || matches rel)
     exclusions
 
 let pp ppf exclusions =
-  let pp_pattern ppf p =
+  let pp_pattern ppf { rule = p; _ } =
     Fmt.pf ppf "%s = %a" p.pattern
       Fmt.(list ~sep:(const string ", ") string)
       p.rules
@@ -126,7 +136,7 @@ let pp ppf exclusions =
 
 let equal exclusions1 exclusions2 =
   List.equal
-    (fun p1 p2 ->
+    (fun { rule = p1; _ } { rule = p2; _ } ->
       p1.pattern = p2.pattern && p1.rules = p2.rules
       && p1.config_dir = p2.config_dir)
     exclusions1 exclusions2
