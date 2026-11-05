@@ -204,10 +204,62 @@ the caller's formal handler or returns it as typed data. It also works when
 the handler returns a deferred computation. Same-named local fallbacks and
 replacement exceptions do not satisfy that contract.
 
-  $ merlint --build --json -r E105 good_routing.ml > routing.json
-  $ python3 -c 'import json; r=json.load(open("routing.json")); assert r["passed"] and r["issues"] == []; print("original exception reaches caller")'
-  original exception reaches caller
-  $ merlint --build --json -r E105 bad_routing.ml > lost.json
+  $ merlint --build -r E105 good_routing.ml
+  Dune root: $TESTCASE_ROOT/
+  Running merlint analysis...
+  
+  Analyzing 1 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  Summary: ✓ 0 total issues (applied 1 rule)
+  ✓ All checks passed!
+  $ merlint --build -r E105 bad_routing.ml
+  Dune root: $TESTCASE_ROOT/
+  Running merlint analysis...
+  
+  Analyzing 1 files
+  
+  ✗ Code Quality (5 total issues)
+    [E105] Catch-all Exception Handler (5 issues)
+    A handler that matches every exception (with _, with e, | exception _, |
+    exception e) and discards it also catches Eio.Cancel.Cancelled and program
+    defects such as Not_found or Invalid_argument: a cancelled fiber carries on
+    with a made-up answer and a bug reads as an ordinary failure. Match the
+    exceptions the call can raise, such as Eio.Io (Eio.Fs.E (Not_found _), _) or
+    Unix.Unix_error (ENOENT, _, _), and let the rest propagate. Clean up with
+    Fun.protect ~finally or Switch.on_release, or re-raise the bound exception
+    with Printexc.raise_with_backtrace. Passing the original exception to a formal
+    handler or returning it as typed data makes the handling choice explicit for
+    the caller.
+    - bad_routing.ml:5:16: Catch-all exception handler found. This can hide unexpected errors.
+    - bad_routing.ml:9:7: Catch-all exception handler found. This can hide unexpected errors.
+    - bad_routing.ml:15:7: Catch-all exception handler found. This can hide unexpected errors.
+    - bad_routing.ml:21:7: Catch-all exception handler found. This can hide unexpected errors.
+    - bad_routing.ml:27:16: Catch-all exception handler found. This can hide unexpected errors.
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  ╭──────────────┬───────────────────────────────────╮
+  │ Category     │ Issues                            │
+  ├──────────────┼───────────────────────────────────┤
+  │ Code Quality │ 5 (5 catch-all exception handler) │
+  ╰──────────────┴───────────────────────────────────╯
+  
+  
+  Summary: ✗ 5 total issues (applied 1 rule)
+  ✗ Some checks failed. See details above.
+    Run `merlint help E105` for the rule's description, hint, and good/bad examples.
   [1]
-  $ python3 -c 'import json; r=json.load(open("lost.json")); assert [(i["code"], i["location"]["file"], i["location"]["start"]["line"]) for i in r["issues"]] == [("E105", "bad_routing.ml", n) for n in [5, 9, 15, 21, 27]]; print("all five fallback handlers remain errors")'
-  all five fallback handlers remain errors
