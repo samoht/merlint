@@ -242,7 +242,36 @@ let ends_with_block doc =
   | Some (tag, stop) -> stop = String.length doc && is_block_tag tag
   | None -> false
 
+(* Only blanks stand between the line's start and offset [i]. *)
+let starts_line doc i =
+  let rec back j =
+    j < 0
+    || doc.[j] = '\n'
+    || ((doc.[j] = ' ' || doc.[j] = '\t') && back (j - 1))
+  in
+  back (i - 1)
+
+(* The prose of [doc]: all of it before its first structured tag, an [@] that
+   starts a line outside every element. A tag's text is metadata, so it neither
+   owes a sentence's period nor supplies one. *)
+let prose doc =
+  let len = String.length doc in
+  let tag i =
+    doc.[i] = '@' && i + 1 < len && is_tag_char doc.[i + 1] && starts_line doc i
+  in
+  let rec walk i opened =
+    if i >= len then len
+    else if opened = 0 && tag i then i
+    else
+      match step doc i with
+      | Plain next | Whole (_, next) -> walk next opened
+      | Enter (_, next) -> walk next (opened + 1)
+      | Leave next -> walk next (max 0 (opened - 1))
+  in
+  String.sub doc 0 (walk 0 0)
+
 let check_ends_with_period ~doc issues =
+  let doc = prose doc in
   let trimmed = String.trim doc in
   let has_list_markers =
     Re.execp (Re.compile (Re.str "- ")) doc
