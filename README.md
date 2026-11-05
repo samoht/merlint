@@ -51,7 +51,6 @@ Summary: ✗ 3 total issues
 
 On macOS or Linux, the quickest way is the Homebrew tap:
 
-<!-- $MDX skip -->
 ```sh
 $ brew install samoht/monopam/merlint
 ```
@@ -61,7 +60,6 @@ once and then `brew install merlint`.
 
 Or install with opam:
 
-<!-- $MDX skip -->
 ```sh
 $ opam install merlint
 ```
@@ -69,7 +67,6 @@ $ opam install merlint
 If opam cannot find the package, it has not yet landed in the public
 `opam-repository`. Add the overlay repository, then install it:
 
-<!-- $MDX skip -->
 ```sh
 $ opam repo add samoht https://tangled.org/gazagnaire.org/opam-overlay.git
 $ opam update
@@ -87,10 +84,6 @@ $ opam install merlint
 
 ## Usage
 
-The test suite runs the commands below but does not compare their output,
-since the file count and the totals differ from one project to the next.
-
-<!-- $MDX non-deterministic=output -->
 ```sh
 $ # Analyse the entire project
 $ merlint
@@ -212,7 +205,6 @@ which the shell reads modulo 256.
 To see what a rule means and how to fix it, and to render the rule
 reference, ask `merlint help`:
 
-<!-- $MDX skip -->
 ```sh
 $ merlint help E100                                       # one rule, with examples
 $ merlint help config                                     # the merlint.toml reference
