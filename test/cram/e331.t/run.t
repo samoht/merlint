@@ -125,10 +125,54 @@ declarations. The implementation and its public signature preserve the getter
 and constructor names; an unrelated nested module cannot excuse a prefix.
 These source declarations need no compiler artefacts.
 
-  $ merlint --json -r E331 good_distinctions.ml good_distinctions.mli > distinctions.json
-  $ python3 -c 'import json; r=json.load(open("distinctions.json")); assert r["issues"] == []; print("getter and constructor remain distinct")'
-  getter and constructor remain distinct
-  $ merlint --json -r E331 bad_namespace.ml > namespace.json
+  $ merlint -r E331 good_distinctions.ml good_distinctions.mli
+  Dune root: $TESTCASE_ROOT/
+  Running merlint analysis...
+  
+  Analyzing 2 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  Summary: ✓ 0 total issues (applied 1 rule)
+  ✓ All checks passed!
+  $ merlint -r E331 bad_namespace.ml
+  Dune root: $TESTCASE_ROOT/
+  Running merlint analysis...
+  
+  Analyzing 1 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✗ Naming Conventions (1 total issues)
+    [E331] Redundant Function Prefixes (1 issue)
+    Functions prefixed with 'create_', 'make_', 'get_', or 'find_' can often omit
+    the prefix when the remaining name is descriptive enough. For example,
+    'create_user' can be just 'user', 'make_widget' can be 'widget', 'get_name'
+    can be 'name', and 'find_user' can be 'user' (returning option). Keep the
+    prefix only when it adds meaningful distinction or when the bare name would be
+    ambiguous. In modules, 'Module.create_module' should be 'Module.v'.
+    - bad_namespace.ml:6:0: Function 'get_output' has redundant 'get_' prefix - consider 'output' instead. Get_ functions can often omit the prefix when the function name alone is descriptive.
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  ╭────────────────────┬───────────────────────────────────╮
+  │ Category           │ Issues                            │
+  ├────────────────────┼───────────────────────────────────┤
+  │ Naming Conventions │ 1 (1 redundant function prefixes) │
+  ╰────────────────────┴───────────────────────────────────╯
+  
+  
+  Summary: ✗ 1 total issue (applied 1 rule)
+  ✗ Some checks failed. See details above.
+    Run `merlint help E331` for the rule's description, hint, and good/bad examples.
   [1]
-  $ python3 -c 'import json; r=json.load(open("namespace.json")); assert len(r["issues"]) == 1; i=r["issues"][0]; assert i["code"] == "E331" and "get_output" in i["message"]; print("other namespace does not excuse prefix")'
-  other namespace does not excuse prefix
