@@ -1,5 +1,6 @@
-(** Shared helpers for the dep-declaration rules (E941..E944): predicates over
-    library / package names that say "treat this as out-of-scope". *)
+(** Shared helpers for the dep-declaration rules (E941..E944, E961, E962):
+    predicates over library / package names that say "treat this as
+    out-of-scope". *)
 
 module String_set : Set.S with type elt = string
 
@@ -65,6 +66,35 @@ val note_unresolved :
     does; that test is what tells the two apart, so a name it clears is one the
     rule has decided rather than one it gave up on. Pass
     {!Context.cannot_evaluate} partially applied to the calling rule's code. *)
+
+val is_base_marker : string -> bool
+(** [is_base_marker name] is [true] for the [base-*] packages opam installs with
+    every compiler ([base-unix], [base-threads], ...): virtual markers that
+    provide no library of their own. *)
+
+val base_markers : string list -> String_set.t
+(** [base_markers libraries] is the set of markers [libraries] justify:
+    [base-unix] when one of them is [unix] or below it, and likewise
+    [base-threads] and [base-bigarray]. A declared marker is used exactly when a
+    stanza links its library. *)
+
+val provides_libraries : Project_index.Package.t -> string -> bool
+(** [provides_libraries pkg name] is [true] when the index of [pkg] knows a
+    package [name] that provides at least one library. A package that provides
+    only binaries is run by name from rules and cram tests that need not say so,
+    so a rule reporting a dependency nothing uses leaves it alone. *)
+
+val closed_runtime_library_uses : Project_index.Package.t -> string list
+(** [closed_runtime_library_uses pkg] is every library [pkg]'s runtime stanzas
+    name ({!Project_index.Package.runtime_library_uses}), closed over the
+    [(libraries ...)] of [pkg]'s own libraries and of each private library they
+    reach, whichever package's directory holds it: a private library is compiled
+    into [pkg]'s artefacts, while a public one carries its own dependencies. *)
+
+val bin_use_packages : Project_index.Package.t -> String_set.t
+(** [bin_use_packages pkg] is the set of packages providing a binary [pkg]'s
+    dune files run as [%{bin:NAME}]. A tool runs at build or test time and is
+    never linked, so such a package is a test-scope use of [pkg]. *)
 
 val run_per_package :
   check_package:(Project_index.Package.t -> 'a list) ->

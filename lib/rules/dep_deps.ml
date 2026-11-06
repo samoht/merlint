@@ -1,5 +1,6 @@
-(** Shared helpers for the dep-declaration rules (E941..E944): predicates over
-    library / package names that say "treat this as out-of-scope". *)
+(** Shared helpers for the dep-declaration rules (E941..E944, E961, E962):
+    predicates over library / package names that say "treat this as
+    out-of-scope". *)
 
 module String_set = Set.Make (String)
 
@@ -93,6 +94,68 @@ let note_unresolved ~note ~package ~what name =
       (match what with `Library -> "library" | `Binary -> "binary")
       name
       (Project_index.Package.name package)
+
+module P = Project_index.Package
+
+let is_base_marker name = String.starts_with ~prefix:"base-" name
+
+let base_markers libraries =
+  List.filter_map
+    (fun library ->
+      match top_namespace library with
+      | ("unix" | "threads" | "bigarray") as top -> Some ("base-" ^ top)
+      | _ -> None)
+    libraries
+  |> String_set.of_list
+
+let provides_libraries package name =
+  match Project_index.package (P.index package) name with
+  | None -> false
+  | Some dep_pkg -> Project_index.package_libraries dep_pkg <> []
+
+let closed_runtime_library_uses package =
+  let index = P.index package in
+  let libs = Project_index.package_libraries package in
+  let name = Project_index.Library.name in
+  let own_names = List.rev_map name libs |> String_set.of_list in
+  let deps_by_name =
+    let tbl = Hashtbl.create 32 in
+    List.iter
+      (fun lib ->
+        Hashtbl.replace tbl (name lib) (Project_index.Library.deps lib))
+      libs;
+    fun n -> match Hashtbl.find_opt tbl n with None -> [] | Some xs -> xs
+  in
+  (* A private (package-less) library reached through this package's stanzas --
+     even one whose source lives under another package's directory -- is
+     compiled into this package's binary, so its [(libraries ...)] are direct
+     runtime deps of this package and must be followed. A public library
+     resolves to its own opam package, which carries those deps transitively, so
+     the closure stops there. *)
+  let private_lib_deps n =
+    match Project_index.libraries_of_name index n with
+    | lib :: _ when Project_index.Library.public_name lib = None ->
+        Project_index.Library.deps lib
+    | _ -> []
+  in
+  let uses = P.runtime_library_uses package in
+  let reachable = ref String_set.empty in
+  let rec visit n =
+    if String_set.mem n !reachable then ()
+    else begin
+      reachable := String_set.add n !reachable;
+      if String_set.mem n own_names then List.iter visit (deps_by_name n)
+      else List.iter visit (private_lib_deps n)
+    end
+  in
+  List.iter visit uses;
+  String_set.elements !reachable
+
+let bin_use_packages package =
+  P.bin_uses package
+  |> List.filter (fun bin -> not (is_project_target bin))
+  |> List.filter_map (Project_index.package_of_binary (P.index package))
+  |> List.fold_left (fun acc p -> String_set.add p acc) String_set.empty
 
 (** [run_per_package ~check_package index] applies [check_package] to every
     {!Project_index.source_package_list}, attaches an [opam_loc]-derived

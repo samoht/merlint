@@ -132,6 +132,8 @@ let () =
       Test_e958.suite;
       Test_e959.suite;
       Test_e960.suite;
+      Test_e961.suite;
+      Test_e962.suite;
       Test_script.suite;
       Test_dep_deps.suite;
       Test_interop.suite;

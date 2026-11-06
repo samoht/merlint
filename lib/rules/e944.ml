@@ -71,6 +71,11 @@ let split_lib lib =
       let sub = String.sub lib (i + 1) (String.length lib - i - 1) in
       Some (parent, sub)
 
+let required_depopt library =
+  match split_lib library with
+  | None -> None
+  | Some (parent, sub) -> Option.map fst (lookup_gate parent sub)
+
 (* Once per index build, confirm every table entry's depopt is actually
    declared as a [depopts:] of its parent. A stale entry produces a
    diagnostic [E944] payload pointing at the table itself so the

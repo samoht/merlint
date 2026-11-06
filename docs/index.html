@@ -2710,6 +2710,20 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>An OS sandbox, a secret scanner or a reviewer reads a file by its name: ossl.p12 is a private key and its chain to each of them, whatever its bytes, and a sandbox that denies reads of such a path refuses every checkout of the tree that holds it. Rename the file to what it is (a test vector ossl.p12 becomes ossl.der). The rule reads the basename, so a directory named pkcs12 or a source whose name contains id_rsa elsewhere is not judged.</p></div>
 </div>
+<div class="error-card" id="E961">
+    <div>
+        <span class="error-code">E961</span>
+        <span class="error-title">Missing test dependency</span>
+    </div>
+    <div class="error-hint"><p>A library named in the [(libraries ...)] of a [(test ...)] / [(tests ...)] stanza, of a private executable attached to [runtest], or of an [(mdx ...)] stanza (which dune links against [mdx.test] and [mdx.top]) resolves to an opam package that must appear in the package's [depends:], as a runtime, [{build}] or [{with-test}] entry. Otherwise [opam install --with-test] from a fresh switch cannot build the tests. In a hand-written [&lt;pkg&gt;.opam], add [&quot;P&quot; {with-test}]; in a [dune-project] [(package (depends ...))] stanza, add [(P :with-test)]. Builtin libraries (unix, str, threads, ...), build-tool packages dune resolves separately (ocaml, dune, js_of_ocaml), [conf-*] system wrappers and the package's own libraries are exempt.</p></div>
+</div>
+<div class="error-card" id="E962">
+    <div>
+        <span class="error-code">E962</span>
+        <span class="error-title">Unused test dependency</span>
+    </div>
+    <div class="error-hint"><p>A [{with-test}] entry of [depends:] is installed by [opam install --with-test] for the package's tests, so it must be a package one of the package's stanzas uses: a library named in the [(libraries ...)] of a test, an [(mdx ...)] stanza, a private or public executable or a library, or a binary run as [%{bin:NAME}]. A [base-unix], [base-threads] or [base-bigarray] marker is used when a stanza links [unix], [threads] or [bigarray]. A package that provides no library (a tool a cram test runs by name), [conf-*] system wrappers and build-tool packages (dune, ocaml) are exempt, and an entry also listed as a runtime dependency is E943's to judge.</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>

@@ -35,50 +35,6 @@ let example_lib_for libs ~package ~dep =
   |> List.find_opt (fun lib -> List.mem dep (packages_of_lib ~note package lib))
   |> Option.value ~default:dep
 
-let dep_provides_ocaml_libraries package name =
-  match Project_index.package (P.index package) name with
-  | None -> false
-  | Some dep_pkg -> Project_index.package_libraries dep_pkg <> []
-
-let closed_runtime_library_uses package =
-  let index = P.index package in
-  let libs = Project_index.package_libraries package in
-  let name = Project_index.Library.name in
-  let own_names = List.rev_map name libs |> Dep_deps.String_set.of_list in
-  let deps_by_name =
-    let tbl = Hashtbl.create 32 in
-    List.iter
-      (fun lib ->
-        Hashtbl.replace tbl (name lib) (Project_index.Library.deps lib))
-      libs;
-    fun n -> match Hashtbl.find_opt tbl n with None -> [] | Some xs -> xs
-  in
-  (* A private (package-less) library reached through this package's stanzas --
-     even one whose source lives under another package's directory -- is
-     compiled into this package's binary, so its [(libraries ...)] are direct
-     runtime deps of this package and must be followed. A public library
-     resolves to its own opam package, which carries those deps transitively, so
-     the closure stops there. *)
-  let private_lib_deps n =
-    match Project_index.libraries_of_name index n with
-    | lib :: _ when Project_index.Library.public_name lib = None ->
-        Project_index.Library.deps lib
-    | _ -> []
-  in
-  let uses = P.runtime_library_uses package in
-  let reachable = ref Dep_deps.String_set.empty in
-  let rec visit n =
-    if Dep_deps.String_set.mem n !reachable then ()
-    else begin
-      reachable := Dep_deps.String_set.add n !reachable;
-      if Dep_deps.String_set.mem n own_names then
-        List.iter visit (deps_by_name n)
-      else List.iter visit (private_lib_deps n)
-    end
-  in
-  List.iter visit uses;
-  Dep_deps.String_set.elements !reachable
-
 let has_public_artifact package =
   Project_index.package_libraries package
   |> List.exists (fun lib ->
@@ -87,33 +43,30 @@ let has_public_artifact package =
      |> List.exists (fun (stanza : Project_index.source_stanza) ->
          stanza.public_names <> [])
 
-(* Packages providing a binary referenced via [%{bin:X}] in this package. Such
-   tools are build/test scope, never runtime-linked, so they are counted as
-   test-scope reaches: a plain runtime [depends:] entry whose only use is such a
-   tool is then flagged misclassified (suggest [{with-test}]) rather than unused
-   (remove). E941 accepts the same tool in any scope. *)
-let bin_use_packages package =
-  P.bin_uses package
-  |> List.filter (fun bin -> not (Dep_deps.is_project_target bin))
-  |> List.filter_map (Project_index.package_of_binary (P.index package))
-  |> List.fold_left
-       (fun acc p -> Dep_deps.String_set.add p acc)
-       Dep_deps.String_set.empty
+(* The packages a scope's library uses reach: each library's provider, and a
+   [base-*] marker through the compiler library it stands for, as [base-unix]
+   through [unix], since a marker provides no library of its own. *)
+let scope_packages ~note package uses =
+  Dep_deps.String_set.union
+    (resolve_pkgs ~note package uses)
+    (Dep_deps.base_markers uses)
 
 let check_package ~note package =
   let pkg_name = P.name package in
   let has_public_artifact = has_public_artifact package in
-  let runtime_uses = closed_runtime_library_uses package in
+  let runtime_uses = Dep_deps.closed_runtime_library_uses package in
   let test_uses = P.test_library_uses package in
   let dev_uses = P.dev_library_uses package in
-  let runtime_pkgs = resolve_pkgs ~note package runtime_uses in
+  let runtime_pkgs = scope_packages ~note package runtime_uses in
   let test_pkgs =
     Dep_deps.String_set.union
-      (resolve_pkgs ~note package test_uses)
-      (bin_use_packages package)
+      (scope_packages ~note package test_uses)
+      (Dep_deps.bin_use_packages package)
   in
-  let dev_pkgs = resolve_pkgs ~note package dev_uses in
-  let runtime_depends = P.depends package in
+  let dev_pkgs = scope_packages ~note package dev_uses in
+  let finding dep used_via suggest =
+    Some { package = pkg_name; misclassified_dep = dep; used_via; suggest }
+  in
   List.filter_map
     (fun dep ->
       if String.equal dep pkg_name then None
@@ -121,34 +74,16 @@ let check_package ~note package =
       else if Dep_deps.String_set.mem dep Dep_deps.build_tools then None
       else if Dep_deps.String_set.mem dep runtime_pkgs then None
       else if Dep_deps.String_set.mem dep test_pkgs then
-        let used_via = example_lib_for test_uses ~package ~dep in
-        Some
-          {
-            package = pkg_name;
-            misclassified_dep = dep;
-            used_via = Some used_via;
-            suggest = Test;
-          }
+        finding dep (Some (example_lib_for test_uses ~package ~dep)) Test
       else if Dep_deps.String_set.mem dep dev_pkgs then
-        let used_via = example_lib_for dev_uses ~package ~dep in
-        Some
-          {
-            package = pkg_name;
-            misclassified_dep = dep;
-            used_via = Some used_via;
-            suggest = Dev_setup;
-          }
-      else if has_public_artifact && dep_provides_ocaml_libraries package dep
-      then
-        Some
-          {
-            package = pkg_name;
-            misclassified_dep = dep;
-            used_via = None;
-            suggest = Remove;
-          }
+        finding dep (Some (example_lib_for dev_uses ~package ~dep)) Dev_setup
+      else if
+        has_public_artifact
+        && (Dep_deps.is_base_marker dep
+           || Dep_deps.provides_libraries package dep)
+      then finding dep None Remove
       else None)
-    runtime_depends
+    (P.depends package)
 
 let check (ctx : Context.project) =
   let note = Dep_deps.resolution_note ctx ~rule:code in
