@@ -1,0 +1,13 @@
+(executable
+ (name test))
+
+(rule
+ (with-stdout-to
+  cases.inc
+  (run %{exe:test.exe} dune-rules)))
+
+(rule
+ (alias runtest)
+ (package pkg)
+ (action
+  (diff cases/dune.inc cases.inc)))

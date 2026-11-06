@@ -1,0 +1,9 @@
+(rule
+ (target generated.sexp)
+ (deps
+  (:gates
+   (glob_files *.inc)))
+ (action
+  (with-stdout-to
+   %{target}
+   (cat %{gates}))))
