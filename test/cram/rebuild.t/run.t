@@ -86,10 +86,11 @@ second one on top of it:
   $ merlint -v --build -r E205 t/lib/mylib.ml 2>&1 | grep '^Running: '
   Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '_build' '@_build/default/lib/check'
 
-An executable helper is compiled by the executable target that owns it. The
-directory check alias asks Dune for its typedtree, while the exact target makes
-the stanza build even in a composed workspace whose scoped alias is empty. Both
-belong to the same repair:
+An executable helper's typedtree is the byte compile of its module, in the
+object directory of the stanza that owns it. The directory check alias asks
+Dune for it, and the exact target names it whatever the alias holds. Neither
+is the executable, whose link would compile the whole closure natively for a
+typedtree the byte compile writes:
 
   $ mkdir -p t/app
   $ cat > t/app/dune <<'EOF'
@@ -105,7 +106,8 @@ belong to the same repair:
   > EOF
   $ rm -rf t/_build
   $ merlint -v -r E205 t/app/helper.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '_build' '@_build/default/app/check' '_build/default/app/runner.exe'
+  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '_build' '@_build/default/app/check' '_build/default/app/.runner.eobjs/byte/dune__exe__Helper.cmt'
+  $ test ! -e t/_build/default/app/runner.exe
 
 A build tree can lose an artefact its stanza still names. Built once, then
 stripped of the executable's typedtrees, the helper has a stanza and no
