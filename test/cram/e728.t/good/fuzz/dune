@@ -34,3 +34,16 @@
   (progn
    (run %{exe:fuzz.exe} --gen-corpus corpus)
    (run afl-fuzz -V 60 -i corpus -o _fuzz -- %{exe:fuzz.exe} @@))))
+
+; A rule that compares two files runs no runner: what it reads is its own.
+
+(rule
+ (with-stdout-to
+  printed
+  (echo "x")))
+
+(rule
+ (aliases runtest check)
+ (package pkg)
+ (action
+  (diff committed printed)))
