@@ -107,8 +107,8 @@ Test executable modules are not flagged - bin/common.ml should not require a tes
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
 
-Test a case runner: test.bc.exe prints the rules that test/cases/dune loads with
-(dynamic_include ../cases.inc), so @runtest runs its modules and
+Test a case runner: test.bc.exe prints the rules that test/cases/dune includes
+from their committed copy, dune.inc, so @runtest runs its modules and
 test/test_config.ml covers lib/config.ml:
   $ (cd cases && dune build @check)
 

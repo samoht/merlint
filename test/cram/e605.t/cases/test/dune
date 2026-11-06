@@ -7,3 +7,9 @@
  (with-stdout-to
   cases.inc
   (run %{exe:test.bc.exe} dune-rules)))
+
+(rule
+ (aliases runtest check)
+ (package runner)
+ (action
+  (diff cases/dune.inc cases.inc)))
