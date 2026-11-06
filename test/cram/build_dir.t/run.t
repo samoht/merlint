@@ -55,13 +55,13 @@ requests are the source directories' own:
   Dune root: $TESTCASE_ROOT/t
     - lib/mylib.ml:1:11: Consider using Fmt module instead of Printf for better formatting
 
-An executable helper is built by the executable target that owns it, named the
-same way:
+An executable helper's typedtree is built in the object directory of the
+stanza that owns it, named the same way, and no executable is linked:
 
   $ merlint -v -r E205 app/helper.ml 2>&1 | grep '^Running: '
-  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '$TESTCASE_ROOT/out' '@app/check' 'app/runner.exe'
-  $ ../out/default/app/runner.exe
-  x
+  Running: dune build --root '$TESTCASE_ROOT/t/' --build-dir '$TESTCASE_ROOT/out' '@app/check' 'app/.runner.eobjs/byte/dune__exe__Helper.cmt'
+  $ test -f ../out/default/app/.runner.eobjs/byte/dune__exe__Helper.cmt
+  $ test ! -e ../out/default/app/runner.exe
   $ test ! -e _build/default
 
 A relative build directory is below the root, and the requests name its
