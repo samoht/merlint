@@ -75,8 +75,8 @@ let parse_dune ctx file =
 
 (* The files a [(dynamic_include FILE)] of [dir]'s tree loads, as paths of the
    source tree: dune builds each one and reads its stanzas in place of the
-   include. A Dune_cases driver attaches its properties to runtest this way,
-   printing the rules into FILE. *)
+   include. A driver that prints its rules into FILE attaches its properties
+   to runtest this way. *)
 let dynamic_includes ctx dir =
   Project_index.dune_dirs (Context.index ctx)
   |> List.filter_map (fun d ->
@@ -184,7 +184,7 @@ let rule =
     ~hint:
       "Each fuzz directory should have (rule (alias runtest) ...) for \
        property-based testing during dune test, written in its dune file or \
-       printed by its driver into a file a (dynamic_include ...) of its tree \
-       loads, and (rule (alias fuzz) ...) using fuzz.exe --gen-corpus for AFL \
-       fuzzing campaigns."
+       printed by its driver into a file a dune file of its tree includes, as \
+       nox-dune.cases documents, and (rule (alias fuzz) ...) using fuzz.exe \
+       --gen-corpus for AFL fuzzing campaigns."
     ~examples:[] ~pp (Project check)

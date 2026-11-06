@@ -2087,6 +2087,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>%{bin:NAME} and %{exe:PATH} make the program a dependency of the rule that names them, so a module written from its path cannot compile before the program is built and linked, natively: dune build @check of the directory, which runs nothing, builds it. Write the path the build lays out instead (&quot;../../bin/main.exe&quot;) and depend on the program in the rules that run it (a test's or a cram's (deps ...)).</p></div>
 </div>
+<div class="error-card" id="E528">
+    <div>
+        <span class="error-code">E528</span>
+        <span class="error-title">Rules Loaded by Running a Private Executable</span>
+    </div>
+    <div class="error-hint"><p>dune builds the FILE of a (dynamic_include FILE) as it loads the directory's rules, and an opam install, dune build -p PKG @install, loads every directory of the package with none of the libraries only its tests link. A FILE printed by an executable no stanza installs makes the install build and run that executable. Commit the printed rules as dune.inc beside an (include dune.inc), print them into a build target, and compare the two with (rule (aliases runtest check) (package PKG) (action (diff DIR/dune.inc FILE))), which dune promote updates, as nox-dune.cases documents.</p></div>
+</div>
 <h2 id="testing">Testing</h2>
 <div class="category">E600-E699 • Test coverage and test quality issues</div>
 <div class="error-card" id="E600">
@@ -2314,7 +2321,7 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
         <span class="error-code">E724</span>
         <span class="error-title">Missing Fuzz Build Rules</span>
     </div>
-    <div class="error-hint"><p>Each fuzz directory should have (rule (alias runtest) ...) for property-based testing during dune test, written in its dune file or printed by its driver into a file a (dynamic_include ...) of its tree loads, and (rule (alias fuzz) ...) using fuzz.exe --gen-corpus for AFL fuzzing campaigns.</p></div>
+    <div class="error-hint"><p>Each fuzz directory should have (rule (alias runtest) ...) for property-based testing during dune test, written in its dune file or printed by its driver into a file a dune file of its tree includes, as nox-dune.cases documents, and (rule (alias fuzz) ...) using fuzz.exe --gen-corpus for AFL fuzzing campaigns.</p></div>
 </div>
 <div class="error-card" id="E725">
     <div>

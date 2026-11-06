@@ -18,8 +18,8 @@ Build bad fixture project:
     [E724] Missing Fuzz Build Rules (1 issue)
     Each fuzz directory should have (rule (alias runtest) ...) for property-based
     testing during dune test, written in its dune file or printed by its driver
-    into a file a (dynamic_include ...) of its tree loads, and (rule (alias fuzz)
-    ...) using fuzz.exe --gen-corpus for AFL fuzzing campaigns.
+    into a file a dune file of its tree includes, as nox-dune.cases documents, and
+    (rule (alias fuzz) ...) using fuzz.exe --gen-corpus for AFL fuzzing campaigns.
     - bad/fuzz/dune:1:0: Fuzz directory 'bad/fuzz/' is missing both (rule (alias runtest) ...) and (rule (alias fuzz) ...) build rules
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
@@ -104,8 +104,8 @@ so no rule runs the properties under runtest:
     [E724] Missing Fuzz Build Rules (1 issue)
     Each fuzz directory should have (rule (alias runtest) ...) for property-based
     testing during dune test, written in its dune file or printed by its driver
-    into a file a (dynamic_include ...) of its tree loads, and (rule (alias fuzz)
-    ...) using fuzz.exe --gen-corpus for AFL fuzzing campaigns.
+    into a file a dune file of its tree includes, as nox-dune.cases documents, and
+    (rule (alias fuzz) ...) using fuzz.exe --gen-corpus for AFL fuzzing campaigns.
     - bad-cases/fuzz/dune:1:0: Fuzz directory 'bad-cases/fuzz/' is missing (rule (alias runtest) ...) for property-based testing
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
