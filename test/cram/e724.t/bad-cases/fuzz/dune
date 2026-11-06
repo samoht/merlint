@@ -1,12 +1,13 @@
 (executable
- (name fuzz))
+ (name fuzz)
+ (modes byte_complete exe))
 
-; fuzz.exe prints the rules that run its properties; cases/dune loads them.
+; fuzz.bc.exe prints the rules that run its properties; cases/dune loads them.
 
 (rule
  (with-stdout-to
   cases.inc
-  (run %{exe:fuzz.exe} dune-rules)))
+  (run %{exe:fuzz.bc.exe} dune-rules)))
 
 (rule
  (alias fuzz)

@@ -1,8 +1,9 @@
 (executable
  (name test)
+ (modes byte_complete exe)
  (libraries runner))
 
 (rule
  (with-stdout-to
   cases.inc
-  (run %{exe:test.exe} dune-rules)))
+  (run %{exe:test.bc.exe} dune-rules)))
