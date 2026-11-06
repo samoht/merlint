@@ -1,0 +1,3 @@
+opam-version: "2.0"
+synopsis: "Links logs.threaded in its test"
+depends: [ "ocaml" "dune" "logs" {with-test} "base-threads" {with-test} ]

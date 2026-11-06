@@ -1,0 +1,3 @@
+opam-version: "2.0"
+synopsis: "Declares base-unix but links no unix"
+depends: [ "ocaml" "dune" "base-unix" ]

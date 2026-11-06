@@ -1,0 +1,4 @@
+(executable
+ (name pkgc_tool)
+ (public_name pkgc-tool)
+ (package pkg-c))

@@ -1,0 +1,4 @@
+(library
+ (name links_unix)
+ (public_name links-unix)
+ (libraries unix))

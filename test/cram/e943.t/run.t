@@ -138,3 +138,47 @@ Build installed fixture project:
   
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
+
+A base-unix marker provides no library: a stanza reaches it through unix.
+links-unix links unix and declares base-unix; no-unix declares it and links
+nothing, so its marker is unused.
+
+  $ merlint -r E943 markers/
+  Dune root: $TESTCASE_ROOT/markers/
+  Running merlint analysis...
+  
+  Analyzing 0 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✗ Project Structure (1 total issues)
+    [E943] Misclassified runtime dependency (1 issue)
+    A dep used only from [(test ...)] / [(tests ...)] or a runtest-attached
+    private executable belongs in [:with-test]. A dep used only from a private
+    executable that's not attached to [runtest] (generator, benchmark, dev tool)
+    belongs in [:with-dev-setup]. Add the appropriate filter: in a hand-written
+    [<pkg>.opam], wrap the entry as ["alcotest" {with-test}] or ["bench"
+    {with-dev-setup}]; in a [dune-project] [(package (depends ...))] stanza, write
+    [(alcotest :with-test)] or [(bench :with-dev-setup)]. A dep not reached by any
+    stanza in this package should be removed from this package; a sibling
+    executable must declare its own dependency. Build-tool packages dune resolves
+    separately (dune, dune-configurator, js_of_ocaml, ocaml) and [conf-*] system
+    wrappers are exempt.
+    - markers/no-unix/no-unix.opam:1:0: no-unix.opam declares base-unix in [depends:], but base-unix is not reached by any stanza in package no-unix. Move it to the package that uses it, or remove it.
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  ╭───────────────────┬────────────────────────────────────────╮
+  │ Category          │ Issues                                 │
+  ├───────────────────┼────────────────────────────────────────┤
+  │ Project Structure │ 1 (1 misclassified runtime dependency) │
+  ╰───────────────────┴────────────────────────────────────────╯
+  
+  
+  Summary: ✗ 1 total issue (applied 1 rule)
+  ✗ Some checks failed. See details above.
+    Run `merlint help E943` for the rule's description, hint, and good/bad examples.
+  [1]

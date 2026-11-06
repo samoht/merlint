@@ -1,0 +1,8 @@
+(test
+ (name test_main)
+ (libraries pkg-a.helper threads.posix pkg_b_main))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{bin:pkgc-tool})))

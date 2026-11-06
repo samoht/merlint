@@ -1,0 +1,3 @@
+opam-version: "2.0"
+synopsis: "Lists what its tests and mdx stanza link"
+depends: [ "ocaml" "dune" "pkg-a" {with-test} "mdx" {with-test} ]

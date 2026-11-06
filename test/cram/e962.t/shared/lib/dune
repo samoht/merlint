@@ -1,0 +1,7 @@
+(library
+ (name x)
+ (public_name x))
+
+(library
+ (name y)
+ (public_name y))

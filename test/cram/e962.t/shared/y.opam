@@ -1,0 +1,3 @@
+opam-version: "2.0"
+synopsis: "Shares the root's package-less test"
+depends: [ "ocaml" "dune" "pkg-a" {with-test} ]
