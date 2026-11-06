@@ -2,7 +2,8 @@ type payload = { dune_file : string; aliases : string list; dep : string }
 
 (* The executables a rule runs, the files it hands one as arguments and the
    seeds of its corpus are what a runner rule may depend on; any other file it
-   declares is one the runner reads. *)
+   declares is one the runner reads. A rule that runs nothing, such as a diff
+   of two files, runs no runner. *)
 let is_runner_input ~arguments = function
   | Dune.File.Rule.Source_tree ("corpus" | "input") -> true
   | Source_tree _ | Glob _ | Universe -> false
@@ -38,10 +39,12 @@ let check_dir ctx dir =
         in
         Dune.File.rules dune
         |> List.concat_map (fun rule ->
-            match Dune.File.Rule.aliases rule with
-            | [] -> []
-            | aliases ->
-                let arguments = List.concat (Dune.File.Rule.run_actions rule) in
+            match
+              (Dune.File.Rule.aliases rule, Dune.File.Rule.run_actions rule)
+            with
+            | [], _ | _, [] -> []
+            | aliases, runs ->
+                let arguments = List.concat runs in
                 Dune.File.Rule.deps rule @ Dune.File.Rule.action_deps rule
                 |> List.filter (fun dep -> not (is_runner_input ~arguments dep))
                 |> List.map (fun dep ->
