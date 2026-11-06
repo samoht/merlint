@@ -8,9 +8,9 @@ Build bad fixture project:
   $ merlint --build -r E527 bad/
   Dune root: $TESTCASE_ROOT/bad/
   Running merlint analysis...
-
-  Analyzing 3 files
-
+  
+  Analyzing 2 files
+  
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
@@ -28,7 +28,15 @@ Build bad fixture project:
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
-
+  
+  ╭───────────────────┬────────────────────────────────────────────────────────╮
+  │ Category          │ Issues                                                 │
+  ├───────────────────┼────────────────────────────────────────────────────────┤
+  │ Project Structure │ 2 (2 generated module waits for a program it does not  │
+  │                   │ run)                                                   │
+  ╰───────────────────┴────────────────────────────────────────────────────────╯
+  
+  
   Summary: ✗ 2 total issues (applied 1 rule)
   ✗ Some checks failed. See details above.
     Run `merlint help E527` for the rule's description, hint, and good/bad examples.
@@ -44,9 +52,9 @@ Build good fixture project:
   $ merlint --build -r E527 good/
   Dune root: $TESTCASE_ROOT/good/
   Running merlint analysis...
-
-  Analyzing 3 files
-
+  
+  Analyzing 2 files
+  
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
@@ -55,6 +63,6 @@ Build good fixture project:
   ✓ Test Quality (0 total issues)
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
-
+  
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!

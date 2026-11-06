@@ -2080,6 +2080,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>Add (implicit_transitive_deps false) to &lt;package&gt;/dune-project (or (implicit_transitive_deps false-if-hidden-includes-supported) if you need to keep compatibility with OCaml &lt; 5.2). Then audit each (libraries ...) clause to list any transitive deps the package actually uses directly. This makes (re_export ...) meaningful again and prevents deps from leaking into downstream opam depends via META requires.</p></div>
 </div>
+<div class="error-card" id="E527">
+    <div>
+        <span class="error-code">E527</span>
+        <span class="error-title">Generated module waits for a program it does not run</span>
+    </div>
+    <div class="error-hint"><p>%{bin:NAME} and %{exe:PATH} make the program a dependency of the rule that names them, so a module written from its path cannot compile before the program is built and linked, natively: dune build @check of the directory, which runs nothing, builds it. Write the path the build lays out instead (&quot;../../bin/main.exe&quot;) and depend on the program in the rules that run it (a test's or a cram's (deps ...)).</p></div>
+</div>
 <h2 id="testing">Testing</h2>
 <div class="category">E600-E699 • Test coverage and test quality issues</div>
 <div class="error-card" id="E600">

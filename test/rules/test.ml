@@ -54,6 +54,7 @@ let () =
       Test_e524.suite;
       Test_e525.suite;
       Test_e526.suite;
+      Test_e527.suite;
       Test_e600.suite;
       Test_e605.suite;
       Test_e606.suite;
