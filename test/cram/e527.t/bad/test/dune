@@ -1,0 +1,10 @@
+(test
+ (name t)
+ (package pkg))
+
+(rule
+ (with-stdout-to
+  paths.ml
+  (progn
+   (echo "let tool = \"%{exe:../bin/tool.exe}\"\n")
+   (echo "let installed = \"%{bin:tool}\"\n"))))

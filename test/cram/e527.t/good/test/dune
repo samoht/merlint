@@ -1,0 +1,14 @@
+(test
+ (name t)
+ (package pkg)
+ (deps ../bin/tool.exe))
+
+(rule
+ (with-stdout-to
+  paths.ml
+  (echo "let tool = \"../bin/tool.exe\"\n")))
+
+(rule
+ (with-stdout-to
+  gen.ml
+  (run %{exe:../bin/tool.exe})))
