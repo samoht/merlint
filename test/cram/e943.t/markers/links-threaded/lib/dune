@@ -1,0 +1,4 @@
+(library
+ (name links_threaded)
+ (public_name links-threaded)
+ (libraries logs logs.threaded))

@@ -1,0 +1,3 @@
+opam-version: "2.0"
+synopsis: "Links logs.threaded and declares base-threads"
+depends: [ "ocaml" "dune" "logs" "base-threads" ]

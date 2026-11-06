@@ -141,7 +141,9 @@ Build installed fixture project:
 
 A base-unix marker provides no library: a stanza reaches it through unix.
 links-unix links unix and declares base-unix; no-unix declares it and links
-nothing, so its marker is unused.
+nothing, so its marker is unused. links-threaded declares base-threads,
+the depopt logs gates logs.threaded on (E944), so linking logs.threaded
+reaches it.
 
   $ merlint -r E943 markers/
   Dune root: $TESTCASE_ROOT/markers/
