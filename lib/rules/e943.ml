@@ -45,11 +45,14 @@ let has_public_artifact package =
 
 (* The packages a scope's library uses reach: each library's provider, and a
    [base-*] marker through the compiler library it stands for, as [base-unix]
-   through [unix], since a marker provides no library of its own. *)
+   through [unix], since a marker provides no library of its own, and the
+   depopt a linked sub-library is gated on, which E944 asks for, as
+   [base-threads] for [logs.threaded]. *)
 let scope_packages ~note package uses =
-  Dep_deps.String_set.union
-    (resolve_pkgs ~note package uses)
-    (Dep_deps.base_markers uses)
+  List.filter_map E944.required_depopt uses
+  |> Dep_deps.String_set.of_list
+  |> Dep_deps.String_set.union (resolve_pkgs ~note package uses)
+  |> Dep_deps.String_set.union (Dep_deps.base_markers uses)
 
 let check_package ~note package =
   let pkg_name = P.name package in
