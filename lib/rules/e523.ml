@@ -88,7 +88,7 @@ let check_dune path contents =
   in
   match Dune.of_string (Dune.Codec.file ()) contents with
   | Error _ -> None
-  | Ok dune when Dune.File.has_nontrivial_include_subdirs dune -> None
+  | Ok dune when Dune.File.include_subdirs dune <> `No -> None
   | Ok dune -> (
       match Dune.File.module_stanzas dune with
       | [] -> None

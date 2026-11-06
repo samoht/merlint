@@ -961,7 +961,10 @@ let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
    typedtree-backed rules read, so merlint runs that build itself and looks
    again, once per run. It runs after a pass rather than before one, so it
    fires on the files a run really failed to read rather than on every
-   out-of-date artefact. The build also covers the [recovered] files, typed from
+   out-of-date artefact. Of an executable's module it asks for the module's own
+   typedtree, which the byte compile writes, and never for the executable,
+   whose link compiles the stanza's closure natively. The build also covers the
+   [recovered] files, typed from
    source in that pass: rebuilding what an unread file depends on would leave
    their artefacts compiled against the interfaces it replaced, and the second
    pass would refuse them as inconsistent. Refusal is what is left when the
@@ -984,7 +987,7 @@ let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index mgr
           (fun (targets, scopes) file ->
             let file = Fpath.v file in
             let file_targets =
-              Project_index.executable_targets_of_source (index ()) file
+              Project_index.typedtree_targets_of_source (index ()) file
             in
             (List.rev_append file_targets targets, Fpath.parent file :: scopes))
           ([], []) files
