@@ -1,4 +1,15 @@
-type payload = { package : string; missing_dep : string; library : string }
+type kind =
+  | Missing  (** The package lists the provider in no scope. *)
+  | Cycle
+      (** The provider depends back on the package, so no scope of the package's
+          opam file can hold it. *)
+
+type payload = {
+  package : string;
+  missing_dep : string;
+  library : string;
+  kind : kind;
+}
 
 module P = Project_index.Package
 module S = Dep_deps.String_set
@@ -24,12 +35,18 @@ let check_use ~note ~package ~declared ~own library =
         Dep_deps.note_unresolved ~note ~package ~what:`Library library;
         None
     | Some lib ->
-        let used_pkg = P.name (Project_index.Library.package lib) in
-        if
-          used_pkg = P.name package
-          || is_exempt used_pkg || S.mem used_pkg declared
-        then None
-        else Some { package = P.name package; missing_dep = used_pkg; library }
+        let used = Project_index.Library.package lib in
+        let used_pkg = P.name used in
+        let finding kind =
+          Some
+            { package = P.name package; missing_dep = used_pkg; library; kind }
+        in
+        if String.equal used_pkg (P.name package) || is_exempt used_pkg then
+          None
+        else if Dep_deps.reaches used ~target:(P.name package) then
+          finding Cycle
+        else if S.mem used_pkg declared then None
+        else finding Missing
 
 (* One finding per missing package, naming the first library that needs it: a
    test linking five libraries of one package lacks one declaration. *)
@@ -54,10 +71,19 @@ let check (ctx : Context.project) =
     (Context.index ctx)
 
 let pp ppf p =
-  Fmt.pf ppf
-    "%s's tests use library %s (from package %s), but %s.opam lists %s in no \
-     scope [opam install --with-test] installs. Add it under [{with-test}]."
-    p.package p.library p.missing_dep p.package p.missing_dep
+  match p.kind with
+  | Missing ->
+      Fmt.pf ppf
+        "%s's tests use library %s (from package %s), but %s.opam lists %s in \
+         no scope [opam install --with-test] installs. Add it under \
+         [{with-test}]."
+        p.package p.library p.missing_dep p.package p.missing_dep
+  | Cycle ->
+      Fmt.pf ppf
+        "%s's tests use library %s (from package %s), but %s depends on %s, so \
+         declaring it makes a cycle opam cannot install. Give the stanza \
+         [(package %s)], whose install has both."
+        p.package p.library p.missing_dep p.missing_dep p.package p.missing_dep
 
 let rule =
   Rule.v ~code ~title:"Missing test dependency" ~category:Rule.Project_structure
@@ -72,5 +98,8 @@ let rule =
        [dune-project] [(package (depends ...))] stanza, add [(P :with-test)]. \
        Builtin libraries (unix, str, threads, ...), build-tool packages dune \
        resolves separately (ocaml, dune, js_of_ocaml), [conf-*] system \
-       wrappers and the package's own libraries are exempt."
+       wrappers and the package's own libraries are exempt. When P depends, \
+       through its runtime or [{build}] entries, on the package under test, no \
+       entry can hold it: opam cannot install the cycle. The test belongs to \
+       P: give its stanza [(package P)]."
     ~examples:[] ~pp (Project check)

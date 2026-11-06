@@ -96,6 +96,12 @@ val bin_use_packages : Project_index.Package.t -> String_set.t
     dune files run as [%{bin:NAME}]. A tool runs at build or test time and is
     never linked, so such a package is a test-scope use of [pkg]. *)
 
+val reaches : Project_index.Package.t -> target:string -> bool
+(** [reaches pkg ~target] is [true] when [target] is among the source packages
+    [pkg]'s runtime and [{build}] depends reach, transitively: the packages
+    [opam install pkg] installs first. A package the index did not scan is not
+    followed. *)
+
 val run_per_package :
   check_package:(Project_index.Package.t -> 'a list) ->
   Project_index.t ->

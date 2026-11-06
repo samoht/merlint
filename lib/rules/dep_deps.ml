@@ -157,6 +157,23 @@ let bin_use_packages package =
   |> List.filter_map (Project_index.package_of_binary (P.index package))
   |> List.fold_left (fun acc p -> String_set.add p acc) String_set.empty
 
+let reaches package ~target =
+  let index = P.index package in
+  let rec visit seen name =
+    if String_set.mem name seen then seen
+    else
+      match Project_index.package index name with
+      | Some p when Option.is_some (P.source_dir p) ->
+          List.fold_left visit (String_set.add name seen)
+            (P.depends p @ P.build_depends p)
+      | _ -> seen
+  in
+  let seen =
+    List.fold_left visit String_set.empty
+      (P.depends package @ P.build_depends package)
+  in
+  String_set.mem target seen
+
 (** [run_per_package ~check_package index] applies [check_package] to every
     {!Project_index.source_package_list}, attaches an [opam_loc]-derived
     location to each payload, and concatenates the results. The shared driver
