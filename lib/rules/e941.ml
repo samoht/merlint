@@ -180,10 +180,8 @@ let check_package ~note package =
    file is installed alone, where an in-tree name cannot resolve. *)
 let check (ctx : Context.project) =
   let note = Dep_deps.resolution_note ctx ~rule:code in
-  Dep_deps.run_per_package
-    ~check_package:(fun pkg ->
+  Dep_deps.run_per_package ctx ~rule:code ~check_package:(fun pkg ->
       if P.is_dependency_only pkg then [] else check_package ~note pkg)
-    (Context.index ctx)
 
 let pp_use ppf (p : payload) =
   match p.used_via with

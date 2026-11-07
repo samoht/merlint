@@ -70,10 +70,8 @@ let check_package package =
   |> List.map (fun dep -> { package = name; unused_dep = dep })
 
 let check (ctx : Context.project) =
-  Dep_deps.run_per_package
-    ~check_package:(fun pkg ->
+  Dep_deps.run_per_package ctx ~rule:code ~check_package:(fun pkg ->
       if P.is_dependency_only pkg then [] else check_package pkg)
-    (Context.index ctx)
 
 let pp ppf p =
   Fmt.pf ppf

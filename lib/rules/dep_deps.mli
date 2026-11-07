@@ -103,9 +103,12 @@ val reaches : Project_index.Package.t -> target:string -> bool
     followed. *)
 
 val run_per_package :
+  Context.project ->
+  rule:string ->
   check_package:(Project_index.Package.t -> 'a list) ->
-  Project_index.t ->
   'a Issue.t list
-(** [run_per_package ~check_package index] applies [check_package] to every
-    {!Project_index.source_package_list}, attaches an {!opam_loc} to each
-    payload, and concatenates the results. *)
+(** [run_per_package ctx ~rule ~check_package] applies [check_package] to every
+    {!Project_index.source_package_list} of [ctx]'s index, attaches an
+    {!opam_loc} to each payload, and concatenates the results. It notes each of
+    a package's {!Project_index.Package.inputs} as read by [rule]
+    ({!Context.note_read}): its findings change with any of them. *)

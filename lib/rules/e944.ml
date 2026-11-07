@@ -142,13 +142,15 @@ let table_file =
   | Some i -> String.sub __LOC__ 0 i
   | None -> "merlint/lib/rules/e944.ml"
 
+let code = "E944"
+
 let check (ctx : Context.project) =
   let index = Context.index ctx in
   let stale_loc = Location.in_file table_file in
   let stale =
     self_check_warnings index |> List.map (fun p -> Issue.v ~loc:stale_loc p)
   in
-  let findings = Dep_deps.run_per_package ~check_package index in
+  let findings = Dep_deps.run_per_package ctx ~rule:code ~check_package in
   stale @ findings
 
 let pp ppf p =
@@ -169,7 +171,7 @@ let pp ppf p =
       p.sublib p.table_loc
 
 let rule =
-  Rule.v ~code:"E944" ~title:"Optional sub-library missing depopt declaration"
+  Rule.v ~code ~title:"Optional sub-library missing depopt declaration"
     ~category:Rule.Project_structure
     ~hint:
       "When you use [X.suffix] from package X, X's installation might have \

@@ -174,13 +174,15 @@ let reaches package ~target =
   in
   String_set.mem target seen
 
-(** [run_per_package ~check_package index] applies [check_package] to every
-    {!Project_index.source_package_list}, attaches an [opam_loc]-derived
-    location to each payload, and concatenates the results. The shared driver
-    for package-level dep-declaration rules. *)
-let run_per_package ~check_package index =
+(* A package's findings answer for every file its index entry was read from,
+   so each is noted as the rule's read: a change to any of them has the rule
+   read again. *)
+let run_per_package ctx ~rule ~check_package =
   List.concat_map
     (fun pkg ->
+      List.iter
+        (fun f -> Context.note_read ctx ~rule (Context.resolve ctx f))
+        (P.inputs pkg);
       let loc = opam_loc pkg in
       check_package pkg |> List.map (fun p -> Issue.v ~loc p))
-    (Project_index.source_package_list index)
+    (Project_index.source_package_list (Context.index ctx))

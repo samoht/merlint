@@ -1,3 +1,5 @@
+let code = "E932"
+
 type payload =
   | Package_dep of { package : string }
   | Library_dep of { package : string; library : string }
@@ -31,7 +33,7 @@ let check_package pkg =
       |> List.map (fun lib ->
           Library_dep { package; library = Project_index.Library.name lib })
 
-let check ctx = Context.index ctx |> Dep_deps.run_per_package ~check_package
+let check ctx = Dep_deps.run_per_package ctx ~rule:code ~check_package
 
 let pp ppf = function
   | Package_dep { package } ->
@@ -43,7 +45,7 @@ let pp ppf = function
         package library
 
 let rule =
-  Rule.v ~code:"E932" ~title:"Protocol probe dependency"
+  Rule.v ~code ~title:"Protocol probe dependency"
     ~hint:
       "Every package tagged [protocol] must depend on [probe], and each public \
        protocol library in that package must link [probe] in its [(libraries \

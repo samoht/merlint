@@ -1304,11 +1304,12 @@ let index_roots_of_files = function
 
 (* The run's index and the whole tree's, from one scan: the whole one is
    assembled from the same partials on first demand. *)
-let build_project_views ~fs ~monorepo ?roots ?installed ?switch_root () =
+let build_project_views ~fs ~monorepo ?overlay ?roots ?installed ?switch_root ()
+    =
   let t0 = Unix.gettimeofday () in
   let scoped, whole =
-    Project_index.build_views ~cache:Project_index_code.digest ?roots ?installed
-      ?switch_root ~fs ~monorepo ()
+    Project_index.build_views ~cache:Project_index_code.digest ?overlay ?roots
+      ?installed ?switch_root ~fs ~monorepo ()
   in
   Log.info (fun m ->
       m "Project_index.build: %.0f ms" ((Unix.gettimeofday () -. t0) *. 1000.0));
@@ -1337,7 +1338,8 @@ let installed_index_mode rule_filter =
   in
   if dep_rule_enabled then Project_index.Referenced else Project_index.Skip
 
-(* The two indexes a run reads, from one scan made on first access.
+(* The two indexes a run reads, from one scan made on first access, each
+   reading the tree as [overlay] has it.
 
    The first is scoped to what this run was asked about. Every rule reads it,
    and the ones that answer "I cannot tell" rather than guess when it is
@@ -1348,11 +1350,11 @@ let installed_index_mode rule_filter =
    sibling package provides reads as a module nobody provides. It is assembled
    from the partials the first one's scan made, only if such a rule reads it,
    and a caller that narrowed nothing gets the first one back. *)
-let project_indexes ~fs ~monorepo ~installed ~index_roots =
+let project_indexes ~fs ~monorepo ~overlay ~installed ~index_roots =
   let switch_root = Option.map Fpath.v (Sys.getenv_opt "OPAM_SWITCH_PREFIX") in
   let views =
     lazy
-      (build_project_views ~fs ~monorepo ?roots:index_roots ~installed
+      (build_project_views ~fs ~monorepo ~overlay ?roots:index_roots ~installed
          ?switch_root ())
   in
   let build_index () = fst (Lazy.force views) in
@@ -1362,7 +1364,7 @@ let project_indexes ~fs ~monorepo ~installed ~index_roots =
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
     ?(include_vendored = false) ?(json_output = false)
-    ?(overlay = Overlay.empty) ?watch ?(fix = false) files =
+    ?(overlay = Project_index.Overlay.empty) ?watch ?(fix = false) files =
   let load_file = Overlay.load overlay (load_file_via_eio fs) in
   let files, project_root =
     match redirect_analysis files with
@@ -1392,7 +1394,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   in
   let installed = installed_index_mode rule_filter in
   let build_index, whole_index =
-    project_indexes ~fs ~monorepo ~installed ~index_roots
+    project_indexes ~fs ~monorepo ~overlay ~installed ~index_roots
   in
   let build =
     if build then
@@ -1462,7 +1464,9 @@ let overlay_flag =
     "Read files as $(docv) says, the overlay of $(b,go build -overlay): a JSON \
      object whose $(b,Replace) member maps each path, absolute or relative to \
      the working directory, to the file holding the contents to read in its \
-     place, or to the empty string for a path to leave out of the run."
+     place, or to the empty string for a path to leave out of the run. The \
+     project index reads its $(b,dune), $(b,dune-project) and $(b,.opam) files \
+     through it too."
   in
   Arg.(value & opt (some file) None & info [ "overlay" ] ~docv:"FILE" ~doc)
 
@@ -1541,8 +1545,10 @@ let parse_rule_filter rules_spec =
 let reading_flag =
   let doc =
     "Name in the JSON report's $(b,reading) each rule that read the source \
-     $(docv) (repeatable): an $(b,--overlay) run that replaces it can answer \
-     differently for those rules and for no other."
+     $(docv) (repeatable), or, judging a package, read $(docv) as one of the \
+     package's $(b,.opam), $(b,dune-project) or $(b,dune) files: an \
+     $(b,--overlay) run that replaces it can answer differently for those \
+     rules and for no other."
   in
   Arg.(value & opt_all string [] & info [ "reading" ] ~docv:"FILE" ~doc)
 
@@ -1585,7 +1591,7 @@ let paths_from flag = function
 (* An overlay merlint cannot read is refused: a run that read the files as
    they are would answer a question the caller did not ask. *)
 let parse_overlay = function
-  | None -> Overlay.empty
+  | None -> Project_index.Overlay.empty
   | Some path -> (
       match Overlay.of_file path with
       | Ok overlay -> overlay

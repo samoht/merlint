@@ -72,3 +72,59 @@ read:
   1
   $ merlint -r E405 --overlay ../wrong.json lib/mylib.mli > /dev/null 2>&1
   [4]
+
+The project index reads the tree's dune, dune-project and opam files through
+the overlay too, so a rule that judges a package's metadata judges the overlaid
+files. Package a's library links b, a sibling package's library, which a.opam
+does not declare:
+
+  $ cd ..
+  $ rm -rf p && mkdir -p p/a/lib p/b/lib
+  $ echo '(lang dune 3.0)' > p/dune-project
+  $ for x in a b; do
+  >   echo '(lang dune 3.0)' > p/$x/dune-project
+  >   echo 'opam-version: "2.0"' > p/$x/$x.opam
+  >   echo 'let x = 1' > p/$x/lib/$x.ml
+  > done
+  $ echo '(library (name a) (public_name a) (libraries b))' > p/a/lib/dune
+  $ echo '(library (name b) (public_name b))' > p/b/lib/dune
+  $ echo '(library (name a) (public_name a))' > unlinked
+  $ echo 'opam-version: "2.0"
+  > depends: ["b"]' > declared
+  $ cd p
+  $ merlint -r E941 a/lib/a.ml 2>&1 | grep -E -e '- a/' -e 'Summary'
+    - a/a.opam:1:0: a uses library b (from package b) via the (libraries ...) of a, but b is missing from a.opam's [depends:]. Add it.
+  Summary: ✗ 1 total issue (applied 1 rule)
+
+Read with a dune file that links nothing, or with an opam file that declares
+b, it has no finding:
+
+  $ printf '{"Replace": {"a/lib/dune": "%s/../unlinked"}}\n' "$PWD" > ../dune.json
+  $ merlint -r E941 --overlay ../dune.json a/lib/a.ml 2>&1 | grep -E -e '- a/' -e 'Summary'
+  Summary: ✓ 0 total issues (applied 1 rule)
+  $ printf '{"Replace": {"a/a.opam": "%s/../declared"}}\n' "$PWD" > ../opam.json
+  $ merlint -r E941 --overlay ../opam.json a/lib/a.ml 2>&1 | grep -E -e '- a/' -e 'Summary'
+  Summary: ✓ 0 total issues (applied 1 rule)
+
+A dune file the overlay reads as absent is no entry of its directory, so no
+library of a links b:
+
+  $ echo '{"Replace": {"a/lib/dune": ""}}' > ../nodune.json
+  $ merlint -r E941 --overlay ../nodune.json a/lib/a.ml 2>&1 | grep -E -e '- a/' -e 'Summary'
+  Summary: ✗ 0 total issues (applied 1 rule, 1 file unchecked)
+
+The run that reads the tree's own files after them finds what it found before:
+an overlaid scan stores nothing the next run reuses, though the listing it
+changed has the same stat as the tree's.
+
+  $ merlint -r E941 a/lib/a.ml 2>&1 | grep -E -e '- a/' -e 'Summary'
+    - a/a.opam:1:0: a uses library b (from package b) via the (libraries ...) of a, but b is missing from a.opam's [depends:]. Add it.
+  Summary: ✗ 1 total issue (applied 1 rule)
+
+A rule judging a package reads its opam, dune-project and dune files, so
+--reading names it for any of them:
+
+  $ merlint -r E941 --json --reading a/lib/dune a/lib/a.ml 2>/dev/null | grep -o '"reading":\[[^]]*\]'
+  "reading":["E941"]
+  $ merlint -r E941 --json --reading a/a.opam a/lib/a.ml 2>/dev/null | grep -o '"reading":\[[^]]*\]'
+  "reading":["E941"]

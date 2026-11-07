@@ -1,3 +1,5 @@
+let code = "E942"
+
 type payload = { package : string; library : string }
 
 module P = Project_index.Package
@@ -34,8 +36,8 @@ let check (ctx : Context.project) =
   match ctx.config.disallowed_libraries with
   | [] -> []
   | disallowed ->
-      Dep_deps.run_per_package ~check_package:(check_package disallowed)
-        (Context.index ctx)
+      Dep_deps.run_per_package ctx ~rule:code
+        ~check_package:(check_package disallowed)
 
 let pp ppf { package; library } =
   Fmt.pf ppf
@@ -45,7 +47,7 @@ let pp ppf { package; library } =
     package library
 
 let rule =
-  Rule.v ~code:"E942" ~title:"Disallowed library dependency"
+  Rule.v ~code ~title:"Disallowed library dependency"
     ~category:Rule.Project_structure
     ~hint:
       "This package links or declares a dependency banned by the \
