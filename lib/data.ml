@@ -55,6 +55,7 @@ let all_rules =
     E526.rule;
     E527.rule;
     E528.rule;
+    E529.rule;
     E600.rule;
     E605.rule;
     E606.rule;
