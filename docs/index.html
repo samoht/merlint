@@ -2738,6 +2738,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>A [{with-test}] entry of [depends:] is installed by [opam install --with-test] for the package's tests, so it must be a package one of the package's stanzas uses: a library named in the [(libraries ...)] of a test, an [(mdx ...)] stanza, a private or public executable or a library, or a binary run as [%{bin:NAME}]. A [base-unix], [base-threads] or [base-bigarray] marker is used when a stanza links [unix], [threads] or [bigarray]. A package that provides no library (a tool a cram test runs by name), [conf-*] system wrappers and build-tool packages (dune, ocaml) are exempt, and an entry also listed as a runtime dependency is E943's to judge.</p></div>
 </div>
+<div class="error-card" id="E963">
+    <div>
+        <span class="error-code">E963</span>
+        <span class="error-title">Typing page outside @check</span>
+    </div>
+    <div class="error-hint"><p>A test page that prints a value's type ('# M.f;;' answered by '- : ...') pins an interface: a change to it must fail the build's check, not only its tests, which run later. Dune runs an mdx page under @runtest alone, so a package keeps such pages below its test/typing/, whose dune attaches the whole subtree to @check with (rule (alias check) (deps (alias_rec runtest)) (action (progn))).</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>

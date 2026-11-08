@@ -1,0 +1,5 @@
+(rule
+ (alias check)
+ (deps
+  (alias_rec runtest))
+ (action (progn)))
