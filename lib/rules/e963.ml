@@ -1,5 +1,4 @@
 type place = Outside | Unattached of string
-
 type payload = { page : string; phrase : string; place : place }
 
 (* A phrase that is a value's path alone, answered by its type: the toplevel
