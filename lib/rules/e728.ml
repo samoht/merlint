@@ -12,7 +12,7 @@ let is_runner_input ~arguments = function
       || Filename.check_suffix f ".exe"
       || Filename.check_suffix f ".bc"
       || List.mem f arguments
-  | Other -> true
+  | Alias _ | Other -> true
 
 let pp_dep ppf = function
   | Dune.File.Rule.Source_tree d -> Fmt.pf ppf "(source_tree %s)" d
@@ -21,6 +21,8 @@ let pp_dep ppf = function
       Fmt.pf ppf "(%s %s)"
         (if recursive then "glob_files_rec" else "glob_files")
         pattern
+  | Alias { name; recursive } ->
+      Fmt.pf ppf "(%s %s)" (if recursive then "alias_rec" else "alias") name
   | Universe -> Fmt.string ppf "(universe)"
   | Other -> Fmt.string ppf "(...)"
 
