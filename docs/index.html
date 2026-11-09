@@ -2741,9 +2741,9 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
 <div class="error-card" id="E963">
     <div>
         <span class="error-code">E963</span>
-        <span class="error-title">Typing page outside @check</span>
+        <span class="error-title">Typing page outside test/typing</span>
     </div>
-    <div class="error-hint"><p>A test page that prints a value's type ('# M.f;;' answered by '- : ...') pins an interface: a change to it must fail the build's check, not only its tests, which run later. Dune runs an mdx page under @runtest alone, so a package keeps such pages below its test/typing/, whose dune attaches the whole subtree to @check with (rule (alias check) (deps (alias_rec runtest)) (action (progn))).</p></div>
+    <div class="error-hint"><p>A test page that prints a value's type ('# M.f;;' answered by '- : ...') pins an interface. A package keeps such pages below its test/typing/, so one alias, that tree's recursive runtest, builds every page that pins one of its interfaces, and nothing else.</p></div>
 </div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
