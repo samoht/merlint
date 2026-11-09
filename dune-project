@@ -35,6 +35,7 @@
   nox-opam
   nox-toml
   nox-json
+  nox-git
   nox-git-eio
   console
   console-eio

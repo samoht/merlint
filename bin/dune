@@ -18,4 +18,5 @@
   version
   project-index
   project-index.code
+  nox-git
   nox-git-eio))

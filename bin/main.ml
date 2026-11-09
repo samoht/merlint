@@ -1058,10 +1058,10 @@ let read_index ~fs root =
   | exception Eio.Io (e, _) -> err_io e
   | git_dir, _ -> (
       match Eio.Path.load (at Fpath.(git_dir / "index")) with
-      | exception Eio.Io (Eio.Fs.E (Not_found _), _) -> Ok Git_eio.Index.empty
+      | exception Eio.Io (Eio.Fs.E (Not_found _), _) -> Ok Git.Index.empty
       | exception Eio.Io (e, _) -> err_io e
       | s -> (
-          match Git_eio.Index.of_string s with
+          match Git.Index.of_string s with
           | Ok i -> Ok i
           | Error (`Msg m) -> Error m))
 
@@ -1079,9 +1079,9 @@ let tracked_files ~fs ~json_output root =
             (refuse_internal ~json_output ~project_root:root)
             "the Git index at %s cannot be read: %s" root m
       | Ok index ->
-          Git_eio.Index.entries index
-          |> List.filter_map (fun (e : Git_eio.Index.entry) ->
-              match (e.mode, Git_eio.Index.stage e) with
+          Git.Index.entries index
+          |> List.filter_map (fun (e : Git.Index.entry) ->
+              match (e.mode, Git.Index.stage e) with
               | (Regular | Executable), Merged ->
                   Some Fpath.(root_path // v e.name)
               | _ -> None))
