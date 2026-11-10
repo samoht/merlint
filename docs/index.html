@@ -2745,6 +2745,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>A test page that prints a value's type ('# M.f;;' answered by '- : ...') pins an interface. A package keeps such pages below its test/typing/, so one alias, that tree's recursive runtest, builds every page that pins one of its interfaces, and nothing else.</p></div>
 </div>
+<div class="error-card" id="E964">
+    <div>
+        <span class="error-code">E964</span>
+        <span class="error-title">Mdx page beside a test</span>
+    </div>
+    <div class="error-hint"><p>An mdx stanza takes no alias of its own: a page is compiled only by its directory's runtest, so a check that compiles pages builds the runtest of each directory that holds its pages alone, and runs no test there. A page beside a test, a runtest rule, inline tests, a dynamic include or a cram page goes to a directory of its own.</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>

@@ -135,4 +135,5 @@ let all_rules =
     E961.rule;
     E962.rule;
     E963.rule;
+    E964.rule;
   ]
