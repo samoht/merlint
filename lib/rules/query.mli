@@ -52,6 +52,17 @@ module Expr : sig
   val body :
     Ocaml_typing.Typedtree.expression -> Ocaml_typing.Typedtree.expression
   (** [body expr] unwraps function expressions to their body expression. *)
+
+  val applies_format :
+    format:Ocaml_typing.Typedtree.expression ->
+    Ocaml_typing.Typedtree.expression ->
+    bool
+  (** [applies_format ~format expr] is [true] when [expr]'s type is the result
+      type of [format], a [format4] or [format6] value: the application [expr]
+      supplied every argument [format] names, whatever abbreviation of that
+      result type the context gave it. It compares type nodes, so it reads
+      neither [Env] nor [Load_path]; [false] when [format]'s type is not a
+      format type. *)
 end
 
 module Pattern : sig

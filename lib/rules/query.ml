@@ -77,6 +77,30 @@ module Expr = struct
     match expr.T.exp_desc with
     | Texp_function (_, Tfunction_body inner) -> body inner
     | _ -> expr
+
+  (* A format's final type parameter is the result of applying a formatting
+     function to every argument the format names. Only Stdlib's [format4] and
+     [format6] carry that meaning, so the path's head must be a compilation
+     unit. *)
+  let format_result (format : T.expression) =
+    match Ocaml_typing.Types.get_desc format.exp_type with
+    | Tconstr (path, parameters, _)
+      when Ocaml_typing.Ident.persistent (Ocaml_typing.Path.head path) -> (
+        match (Path.parts path, parameters) with
+        | [ "Stdlib"; "format4" ], [ _; _; _; result ] -> Some result
+        | ( ([ "Stdlib"; "format6" ] | [ "CamlinternalFormatBasics"; "format6" ]),
+            [ _; _; _; _; _; result ] ) ->
+            Some result
+        | _ -> None)
+    | _ -> None
+
+  let applies_format ~format expr =
+    match format_result format with
+    | Some result ->
+        Int.equal
+          (Ocaml_typing.Types.get_id result)
+          (Ocaml_typing.Types.get_id expr.T.exp_type)
+    | None -> false
 end
 
 module Pattern = struct

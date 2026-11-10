@@ -78,17 +78,25 @@ let suggestion_for_construct path =
   | [] -> "Fmt.kstr (fun s -> _ s) \"...\""
 
 (* A partially applied format is a function passed to a mapper, not a string
-   passed to a continuation. Expand aliases before checking its actual result. *)
+   passed to a continuation. [Fmt.str]'s result is a string when the
+   application's type is its format's result type, whichever abbreviation
+   ([String.t], a local alias) the context gave it, or, for a format that is
+   not a literal and so does not tie its arguments to its result, when that type
+   is [string] itself. Expanding an abbreviation instead would read interfaces
+   through [Load_path], which merlin's compiler refuses outside
+   [Local_store.with_store]. *)
 let is_formatted_string (expr : T.expression) =
   Query.Expr.calls expr [ "Fmt"; "str" ]
   &&
-  match
-    Ocaml_typing.Types.get_desc
-      (Ocaml_typing.Ctype.expand_head expr.exp_env expr.exp_type)
-  with
-  | Tconstr (path, [], _) ->
-      Ocaml_typing.Path.same path Ocaml_typing.Predef.path_string
-  | _ -> false
+  match Query.Expr.application expr with
+  | _, format :: _ -> (
+      Query.Expr.applies_format ~format expr
+      ||
+      match Ocaml_typing.Types.get_desc expr.exp_type with
+      | Tconstr (path, [], _) ->
+          Ocaml_typing.Path.same path Ocaml_typing.Predef.path_string
+      | _ -> false)
+  | _, [] -> false
 
 let is_unary_fmt_str_arg args =
   match args with [ arg ] -> is_formatted_string arg | _ -> false

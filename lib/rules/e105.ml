@@ -97,30 +97,13 @@ let aliases ids bindings =
     bindings
   @ ids
 
-(* A format6's final parameter is the return type after all format arguments.
-   The application's result must be that type node, even when that result is
-   itself a function type. Merely checking the result's shape is insufficient. *)
-let format_result (format : T.expression) =
-  match Ocaml_typing.Types.get_desc format.exp_type with
-  | Tconstr (path, parameters, _) -> (
-      match (resolved_name path, parameters) with
-      | Some "format4", [ _; _; _; result ] -> Some result
-      | ( Some ("format6" | "CamlinternalFormatBasics.format6"),
-          [ _; _; _; _; _; result ] ) ->
-          Some result
-      | _ -> None)
-  | _ -> None
-
+(* The application's result must be the format's result type node, even when
+   that result is itself a function type. Merely checking the result's shape is
+   insufficient. *)
 let format_applied (body : T.expression) positional index =
   match List.nth_opt positional index with
   | None -> false
-  | Some format -> (
-      match format_result format with
-      | Some result ->
-          Int.equal
-            (Ocaml_typing.Types.get_id result)
-            (Ocaml_typing.Types.get_id body.exp_type)
-      | None -> false)
+  | Some format -> Query.Expr.applies_format ~format body
 
 let raised_argument ids path value args body =
   match raiser path value with
