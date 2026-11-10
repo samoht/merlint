@@ -88,8 +88,8 @@ let check (ctx : Context.project) =
 
 let pp ppf { page; phrase } =
   Fmt.pf ppf
-    "%s prints a type (%s) outside a test/typing/ tree, so no alias names it \
-     among the pages that pin an interface. Move the page below the package's \
+    "%s prints a type (%s) outside a test/typing/ tree, where a package keeps \
+     the pages that pin an interface. Move the page below the package's \
      test/typing/."
     page phrase
 

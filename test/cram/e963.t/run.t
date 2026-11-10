@@ -19,7 +19,7 @@ printing the same type is no test page.
     an interface. A package keeps such pages below its test/typing/, so one alias,
     that tree's recursive runtest, builds every page that pins one of its
     interfaces, and nothing else.
-    - bad/a/test/sig/sig.md:4:0: bad/a/test/sig/sig.md prints a type (# List.length;;) outside a test/typing/ tree, so no alias names it among the pages that pin an interface. Move the page below the package's test/typing/.
+    - bad/a/test/sig/sig.md:4:0: bad/a/test/sig/sig.md prints a type (# List.length;;) outside a test/typing/ tree, where a package keeps the pages that pin an interface. Move the page below the package's test/typing/.
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
   
