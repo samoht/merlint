@@ -1,0 +1,3 @@
+(test (name t))
+
+(mdx (files p.md))
