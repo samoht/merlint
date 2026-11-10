@@ -9,8 +9,8 @@ Test bad example - should flag generic f (Fmt.str ...) but NOT specialized failw
   Analyzing 1 files
   
   ✓ Code Quality (0 total issues)
-  ✗ Code Style (7 total issues)
-    [E217] Prefer the matching Fmt helper over (Fmt.str ...) (7 issues)
+  ✗ Code Style (8 total issues)
+    [E217] Prefer the matching Fmt helper over (Fmt.str ...) (8 issues)
     Most calls of the shape [<f> (Fmt.str ...)] have a direct [Fmt.X] equivalent
     that avoids the intermediate [Fmt.str] string allocation and reads better: -
     [Buffer.add_string buf (Fmt.str ...)] -> [Fmt.pf (Fmt.with_buffer buf) "..."]
@@ -30,6 +30,7 @@ Test bad example - should flag generic f (Fmt.str ...) but NOT specialized failw
     - bad.ml:15:20: Wrap with [Fmt.pr "...@."] instead of [... (Fmt.str ...)]
     - bad.ml:16:20: Wrap with [Fmt.epr "...@."] instead of [... (Fmt.str ...)]
     - bad.ml:17:19: Wrap with [Fmt.pr "..."] instead of [... (Fmt.str ...)]
+    - bad.ml:27:23: Wrap with [Fmt.kstr take "..."] instead of [... (Fmt.str ...)]
   ✓ Naming Conventions (0 total issues)
   ✓ Documentation (0 total issues)
   ✓ Project Structure (0 total issues)
@@ -40,12 +41,12 @@ Test bad example - should flag generic f (Fmt.str ...) but NOT specialized failw
   ╭────────────┬────────────────────────────────────────────────────────╮
   │ Category   │ Issues                                                 │
   ├────────────┼────────────────────────────────────────────────────────┤
-  │ Code Style │ 7 (7 prefer the matching fmt helper over (fmt.str      │
+  │ Code Style │ 8 (8 prefer the matching fmt helper over (fmt.str      │
   │            │ ...))                                                  │
   ╰────────────┴────────────────────────────────────────────────────────╯
   
   
-  Summary: ✗ 7 total issues (applied 1 rule)
+  Summary: ✗ 8 total issues (applied 1 rule)
   ✗ Some checks failed. See details above.
     Run `merlint help E217` for the rule's description, hint, and good/bad examples.
   [1]

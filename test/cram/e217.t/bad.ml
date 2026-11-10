@@ -19,3 +19,9 @@ let put_string s = print_string (Fmt.str "%s" s)
 (* Specialized cases handled by E215/E216/E616 are NOT flagged here. *)
 let crash msg = failwith (Fmt.str "crash: %s" msg)
 let bad_arg n = invalid_arg (Fmt.str "n: %d" n)
+
+(* [take]'s parameter has type [String.t], which Stdlib's interface declares as
+   an abbreviation of [string], so the [Fmt.str] application's type is that
+   abbreviation. Reading it must not need Stdlib's interface. *)
+let take (s : String.t) = ignore s
+let take_formatted n = take (Fmt.str "n=%d" n)
