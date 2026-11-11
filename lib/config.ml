@@ -3,6 +3,7 @@
 type t = {
   max_complexity : int;
   max_function_length : int;
+  max_module_length : int;
   max_nesting : int;
   exempt_data_definitions : bool; (* Don't check length for pure data *)
   max_underscores_in_name : int;
@@ -31,6 +32,7 @@ let default =
   {
     max_complexity = 10;
     max_function_length = 50;
+    max_module_length = 4000;
     max_nesting = 4;
     exempt_data_definitions = true;
     max_underscores_in_name = 4;
@@ -73,6 +75,7 @@ let known_keys =
   [
     "max_complexity";
     "max_function_length";
+    "max_module_length";
     "max_nesting";
     "exempt_data_definitions";
     "max_underscores_in_name";
@@ -151,6 +154,7 @@ let apply_config ~file config key value : t =
   | "max_complexity" -> { config with max_complexity = parse_int value }
   | "max_function_length" ->
       { config with max_function_length = parse_int value }
+  | "max_module_length" -> { config with max_module_length = parse_int value }
   | "max_nesting" -> { config with max_nesting = parse_int value }
   | "exempt_data_definitions" ->
       { config with exempt_data_definitions = parse_bool value }
@@ -223,6 +227,7 @@ let equal a b =
     [
       a.max_complexity = b.max_complexity;
       a.max_function_length = b.max_function_length;
+      a.max_module_length = b.max_module_length;
       a.max_nesting = b.max_nesting;
       a.exempt_data_definitions = b.exempt_data_definitions;
       a.max_underscores_in_name = b.max_underscores_in_name;
@@ -244,13 +249,13 @@ let compare = compare
 
 let pp ppf t =
   Fmt.pf ppf
-    "@[<v>{ max_complexity = %d; max_function_length = %d; max_nesting = %d; \
-     exempt_data_definitions = %b; max_underscores_in_name = %d; \
-     min_name_length_underscore = %d; topics = [%s]; disallowed_modules = \
-     [%s]; disallowed_libraries = [%s]; allow_obj_magic = %b; allow_str_module \
-     = %b; allow_catch_all_exceptions = %b; require_ocamlformat_file = %b; \
-     require_mli_files = %b }@]"
-    t.max_complexity t.max_function_length t.max_nesting
+    "@[<v>{ max_complexity = %d; max_function_length = %d; max_module_length = \
+     %d; max_nesting = %d; exempt_data_definitions = %b; \
+     max_underscores_in_name = %d; min_name_length_underscore = %d; topics = \
+     [%s]; disallowed_modules = [%s]; disallowed_libraries = [%s]; \
+     allow_obj_magic = %b; allow_str_module = %b; allow_catch_all_exceptions = \
+     %b; require_ocamlformat_file = %b; require_mli_files = %b }@]"
+    t.max_complexity t.max_function_length t.max_module_length t.max_nesting
     t.exempt_data_definitions t.max_underscores_in_name
     t.min_name_length_underscore
     (String.concat "; " t.topics)

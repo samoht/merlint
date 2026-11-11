@@ -4,6 +4,7 @@ let all_rules =
   [
     E001.rule;
     E005.rule;
+    E015.rule;
     E010.rule;
     E100.rule;
     E101.rule;

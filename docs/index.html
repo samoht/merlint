@@ -408,6 +408,72 @@ pre code {
 </div>
 </div></div>
 </div>
+<div class="error-card" id="E015">
+    <div>
+        <span class="error-code">E015</span>
+        <span class="error-title">Long Modules</span>
+    </div>
+    <div class="error-hint"><p>This issue means a module's implementation is too long to hold in mind or to review as one unit. Fix it by splitting the module along the concerns it mixes, each part with its own interface, and keeping the original module as the composition of the parts. Raising the bound or excluding the file does not fix it. Tests count: split a long test module by the module or the behaviour each group of cases covers.</p><div class="examples-grid">
+<div class="example bad">
+  <h4>BAD</h4>
+  <pre><code>(* <span class="cn">One</span> <span class="kw">module</span> that parses a configuration <span class="kw">and</span> renders it: two concerns, <span class="kw">and</span>
+   the <span class="kw">module</span> grows <span class="kw">with</span> both. *)
+
+<span class="kw">type</span> entry = { key : string; value : string }
+
+<span class="kw">let</span> parse_line line =
+  <span class="kw">match</span> <span class="cn">String</span>.index_opt line '=' <span class="kw">with</span>
+  | <span class="cn">None</span> -&gt; <span class="cn">None</span>
+  | <span class="cn">Some</span> i -&gt;
+      <span class="kw">let</span> key = <span class="cn">String</span>.trim (<span class="cn">String</span>.sub line <span class="nu">0</span> i) <span class="kw">in</span>
+      <span class="kw">let</span> value =
+        <span class="cn">String</span>.trim (<span class="cn">String</span>.sub line (i + <span class="nu">1</span>) (<span class="cn">String</span>.length line - i - <span class="nu">1</span>))
+      <span class="kw">in</span>
+      <span class="cn">Some</span> { key; value }
+
+<span class="kw">let</span> parse text =
+  <span class="cn">String</span>.split_on_char '\n' text |&gt; <span class="cn">List</span>.filter_map parse_line
+
+<span class="kw">let</span> find entries key =
+  <span class="cn">List</span>.find_map (<span class="kw">fun</span> e -&gt; <span class="kw">if</span> e.key = key <span class="kw">then</span> <span class="cn">Some</span> e.value <span class="kw">else</span> <span class="cn">None</span>) entries
+
+<span class="kw">let</span> render_entry buf { key; value } =
+  <span class="cn">Buffer</span>.add_string buf key;
+  <span class="cn">Buffer</span>.add_string buf &quot; = &quot;;
+  <span class="cn">Buffer</span>.add_string buf value;
+  <span class="cn">Buffer</span>.add_char buf '\n'
+
+<span class="kw">let</span> render entries =
+  <span class="kw">let</span> buf = <span class="cn">Buffer</span>.create <span class="nu">64</span> <span class="kw">in</span>
+  <span class="cn">List</span>.iter (render_entry buf) entries;
+  <span class="cn">Buffer</span>.contents buf
+</code></pre>
+</div>
+<div class="example good">
+  <h4>GOOD</h4>
+  <pre><code><span class="cm">(* The parser alone; the renderer is its own module, Good_render. *)</span>
+
+<span class="kw">type</span> entry = { key : string; value : string }
+
+<span class="kw">let</span> parse_line line =
+  <span class="kw">match</span> <span class="cn">String</span>.index_opt line '=' <span class="kw">with</span>
+  | <span class="cn">None</span> -&gt; <span class="cn">None</span>
+  | <span class="cn">Some</span> i -&gt;
+      <span class="kw">let</span> key = <span class="cn">String</span>.trim (<span class="cn">String</span>.sub line <span class="nu">0</span> i) <span class="kw">in</span>
+      <span class="kw">let</span> value =
+        <span class="cn">String</span>.trim (<span class="cn">String</span>.sub line (i + <span class="nu">1</span>) (<span class="cn">String</span>.length line - i - <span class="nu">1</span>))
+      <span class="kw">in</span>
+      <span class="cn">Some</span> { key; value }
+
+<span class="kw">let</span> parse text =
+  <span class="cn">String</span>.split_on_char '\n' text |&gt; <span class="cn">List</span>.filter_map parse_line
+
+<span class="kw">let</span> find entries key =
+  <span class="cn">List</span>.find_map (<span class="kw">fun</span> e -&gt; <span class="kw">if</span> e.key = key <span class="kw">then</span> <span class="cn">Some</span> e.value <span class="kw">else</span> <span class="cn">None</span>) entries
+</code></pre>
+</div>
+</div></div>
+</div>
 <div class="error-card" id="E010">
     <div>
         <span class="error-code">E010</span>

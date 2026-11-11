@@ -1,0 +1,3 @@
+# The fixture lowers the bound so that its example stays short; the
+# default, 4000 lines, is checked on a generated module below.
+max_module_length = 30

@@ -1114,6 +1114,73 @@ let collect xs =
 ```
 
 
+### [E015] Long Modules
+
+This issue means a module's implementation is too long to hold in mind or to review as one unit. Fix it by splitting the module along the concerns it mixes, each part with its own interface, and keeping the original module as the composition of the parts. Raising the bound or excluding the file does not fix it. Tests count: split a long test module by the module or the behaviour each group of cases covers.
+
+**Examples:**
+
+**Bad:**
+```ocaml
+(* One module that parses a configuration and renders it: two concerns, and
+   the module grows with both. *)
+
+type entry = { key : string; value : string }
+
+let parse_line line =
+  match String.index_opt line '=' with
+  | None -> None
+  | Some i ->
+      let key = String.trim (String.sub line 0 i) in
+      let value =
+        String.trim (String.sub line (i + 1) (String.length line - i - 1))
+      in
+      Some { key; value }
+
+let parse text =
+  String.split_on_char '\n' text |> List.filter_map parse_line
+
+let find entries key =
+  List.find_map (fun e -> if e.key = key then Some e.value else None) entries
+
+let render_entry buf { key; value } =
+  Buffer.add_string buf key;
+  Buffer.add_string buf " = ";
+  Buffer.add_string buf value;
+  Buffer.add_char buf '\n'
+
+let render entries =
+  let buf = Buffer.create 64 in
+  List.iter (render_entry buf) entries;
+  Buffer.contents buf
+
+```
+
+**Good:**
+```ocaml
+(* The parser alone; the renderer is its own module, Good_render. *)
+
+type entry = { key : string; value : string }
+
+let parse_line line =
+  match String.index_opt line '=' with
+  | None -> None
+  | Some i ->
+      let key = String.trim (String.sub line 0 i) in
+      let value =
+        String.trim (String.sub line (i + 1) (String.length line - i - 1))
+      in
+      Some { key; value }
+
+let parse text =
+  String.split_on_char '\n' text |> List.filter_map parse_line
+
+let find entries key =
+  List.find_map (fun e -> if e.key = key then Some e.value else None) entries
+
+```
+
+
 **Complexity Management**: Break down functions with high 
              cyclomatic complexity into smaller, focused helper functions with 
              clear names.

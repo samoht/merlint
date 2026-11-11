@@ -273,6 +273,7 @@ let find_user_id json =
              should be refactored.";
           Rule "E005";
           Rule "E010";
+          Rule "E015";
           Paragraph
             "**Complexity Management**: Break down functions with high \n\
             \             cyclomatic complexity into smaller, focused helper \

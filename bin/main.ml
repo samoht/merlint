@@ -1513,6 +1513,7 @@ let show_configuration files =
   Fmt.pr "@.Settings:@.";
   Fmt.pr "  max_complexity: %d@." config.max_complexity;
   Fmt.pr "  max_function_length: %d@." config.max_function_length;
+  Fmt.pr "  max_module_length: %d@." config.max_module_length;
   Fmt.pr "  max_nesting: %d@." config.max_nesting;
   Fmt.pr "  exempt_data_definitions: %b@." config.exempt_data_definitions;
   Fmt.pr "  max_underscores_in_name: %d@." config.max_underscores_in_name;

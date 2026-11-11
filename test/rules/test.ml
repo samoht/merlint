@@ -5,6 +5,7 @@ let () =
     [
       Test_e001.suite;
       Test_e005.suite;
+      Test_e015.suite;
       Test_e010.suite;
       Test_e100.suite;
       Test_e101.suite;
