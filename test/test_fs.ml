@@ -23,6 +23,18 @@ let test_parallel_map_propagates_exception () =
   in
   Alcotest.(check bool) "propagates" true raised
 
+(* A job runs on a domain whose minor heap is at least 4M words, whatever the
+   runtime's default: the pool's domains share every minor collection. *)
+let test_parallel_map_sizes_minor_heap () =
+  with_pool @@ fun pool ->
+  let sizes =
+    Merlint.Fs.parallel_map pool [ 1; 2; 3; 4 ] (fun _ ->
+        (Gc.get ()).minor_heap_size)
+  in
+  Alcotest.(check bool)
+    "every job's domain" true
+    (List.for_all (fun words -> words >= 4 * 1024 * 1024) sizes)
+
 let suite =
   ( "fs",
     [
@@ -31,4 +43,6 @@ let suite =
       Alcotest.test_case "parallel_map empty" `Quick test_parallel_map_empty;
       Alcotest.test_case "parallel_map propagates exception" `Quick
         test_parallel_map_propagates_exception;
+      Alcotest.test_case "parallel_map sizes the minor heap" `Quick
+        test_parallel_map_sizes_minor_heap;
     ] )

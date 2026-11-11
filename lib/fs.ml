@@ -63,9 +63,24 @@ let read_file path =
 
 let default_domain_count () = max 1 (Domain.recommended_domain_count () - 1)
 
+(* Every domain of a pool stops for each minor collection any of them makes,
+   and a run's allocation is short-lived (0.2% of its bytes promoted), so a
+   pool domain runs on a minor heap of at least [pool_minor_heap_words] (32 MB)
+   rather than the runtime's 256k words. A domain's minor heap is its own, so
+   each job sizes the one it runs on, once. *)
+let pool_minor_heap_words = 4 * 1024 * 1024
+
+let size_minor_heap () =
+  let gc = Gc.get () in
+  if gc.minor_heap_size < pool_minor_heap_words then
+    Gc.set { gc with minor_heap_size = pool_minor_heap_words }
+
 let parallel_map pool xs f =
   Eio.Fiber.List.map
-    (fun x -> Eio.Executor_pool.submit_exn pool ~weight:1.0 (fun () -> f x))
+    (fun x ->
+      Eio.Executor_pool.submit_exn pool ~weight:1.0 (fun () ->
+          size_minor_heap ();
+          f x))
     xs
 
 let with_pool dm ?domain_count k =

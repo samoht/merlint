@@ -43,7 +43,9 @@ val parallel_map : Eio.Executor_pool.t -> 'a list -> ('a -> 'b) -> 'b list
     Results are returned in [xs] order. Caller must guarantee that [f] is safe
     to run concurrently across domains -- merlint's rules walk typedtree records
     with no global mutable state, which qualifies; rules that mutate shared
-    accumulators must serialise on their own. *)
+    accumulators must serialise on their own. The domain a job runs on has a
+    minor heap of at least 4M words: each pool domain stops for every minor
+    collection of any of them, so fewer collections spare them all. *)
 
 val default_domain_count : unit -> int
 (** [default_domain_count ()] is the runtime's recommended domain count, minus
