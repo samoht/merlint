@@ -7,6 +7,7 @@ val lines : string -> int
 
 val rule : Rule.t
 (** [rule] is the E015 rule definition. It reads a [.ml] file's bytes only, so
-    it needs no typed tree. A finding's measure is the module's line count: a
-    gate that compares two readings of a change counts a long module the change
-    lengthens as a new finding, and one it shortens or leaves as long as not. *)
+    it needs no typed tree. A module a dune rule generates is skipped. A
+    finding's measure is the module's line count: a gate that compares two
+    readings of a change counts a long module the change lengthens as a new
+    finding, and one it shortens or leaves as long as not. *)

@@ -8,7 +8,14 @@ let lines content =
 
 let check (ctx : Context.file) =
   let filename = Context.filename ctx in
-  if not (Filename.check_suffix filename ".ml") then []
+  let generated () =
+    match ctx.Context.project_index with
+    | Some idx ->
+        Project_index.is_generated_source_file idx
+          (Project_index.Path.fpath (Context.file_path ctx))
+    | None -> false
+  in
+  if (not (Filename.check_suffix filename ".ml")) || generated () then []
   else
     let threshold = ctx.Context.config.max_module_length in
     let lines = lines (Context.content ctx) in
@@ -33,7 +40,8 @@ let rule =
        or to review as one unit. Fix it by splitting the module along the \
        concerns it mixes, each part with its own interface, and keeping the \
        original module as the composition of the parts. Raising the bound or \
-       excluding the file does not fix it. Tests count: split a long test \
+       excluding the file does not fix it. A module a dune rule generates is \
+       skipped: its generator answers for it. Tests count: split a long test \
        module by the module or the behaviour each group of cases covers."
     ~examples:
       [ Example.bad Examples.E015.bad_ml; Example.good Examples.E015.good_ml ]

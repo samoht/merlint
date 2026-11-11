@@ -413,7 +413,7 @@ pre code {
         <span class="error-code">E015</span>
         <span class="error-title">Long Modules</span>
     </div>
-    <div class="error-hint"><p>This issue means a module's implementation is too long to hold in mind or to review as one unit. Fix it by splitting the module along the concerns it mixes, each part with its own interface, and keeping the original module as the composition of the parts. Raising the bound or excluding the file does not fix it. Tests count: split a long test module by the module or the behaviour each group of cases covers.</p><div class="examples-grid">
+    <div class="error-hint"><p>This issue means a module's implementation is too long to hold in mind or to review as one unit. Fix it by splitting the module along the concerns it mixes, each part with its own interface, and keeping the original module as the composition of the parts. Raising the bound or excluding the file does not fix it. A module a dune rule generates is skipped: its generator answers for it. Tests count: split a long test module by the module or the behaviour each group of cases covers.</p><div class="examples-grid">
 <div class="example bad">
   <h4>BAD</h4>
   <pre><code>(* <span class="cn">One</span> <span class="kw">module</span> that parses a configuration <span class="kw">and</span> renders it: two concerns, <span class="kw">and</span>

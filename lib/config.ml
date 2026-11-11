@@ -32,7 +32,7 @@ let default =
   {
     max_complexity = 10;
     max_function_length = 50;
-    max_module_length = 4000;
+    max_module_length = 2000;
     max_nesting = 4;
     exempt_data_definitions = true;
     max_underscores_in_name = 4;

@@ -1,0 +1,13 @@
+; generated.ml is written by run.t, 2001 lines long; the rule makes it a
+; generated module, which E015 skips.
+
+(library
+ (name gen))
+
+(rule
+ (targets generated.ml)
+ (mode fallback)
+ (action
+  (with-stdout-to
+   generated.ml
+   (echo "let v = 0"))))

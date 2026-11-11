@@ -1161,7 +1161,7 @@ let collect xs =
 
 ### [E015] Long Modules
 
-This issue means a module's implementation is too long to hold in mind or to review as one unit. Fix it by splitting the module along the concerns it mixes, each part with its own interface, and keeping the original module as the composition of the parts. Raising the bound or excluding the file does not fix it. Tests count: split a long test module by the module or the behaviour each group of cases covers.
+This issue means a module's implementation is too long to hold in mind or to review as one unit. Fix it by splitting the module along the concerns it mixes, each part with its own interface, and keeping the original module as the composition of the parts. Raising the bound or excluding the file does not fix it. A module a dune rule generates is skipped: its generator answers for it. Tests count: split a long test module by the module or the behaviour each group of cases covers.
 
 **Examples:**
 

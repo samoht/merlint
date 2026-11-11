@@ -1,4 +1,5 @@
-Build fixture project:
+Build fixture project, with a long module a dune rule generates:
+  $ for i in $(seq 2001); do echo "let v$i = $i"; done > gen/generated.ml
   $ dune build @check
 
 The fixture's merlint.toml lowers the bound to 30 lines. A module over it is
@@ -15,8 +16,9 @@ flagged, with its line count as the finding's measure:
     review as one unit. Fix it by splitting the module along the concerns it
     mixes, each part with its own interface, and keeping the original module as
     the composition of the parts. Raising the bound or excluding the file does not
-    fix it. Tests count: split a long test module by the module or the behaviour
-    each group of cases covers.
+    fix it. A module a dune rule generates is skipped: its generator answers for
+    it. Tests count: split a long test module by the module or the behaviour each
+    group of cases covers.
     - bad.ml:1:0: Module is 31 lines long (threshold: 30)
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
@@ -61,11 +63,11 @@ The same code split into two modules, each under the bound, passes:
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
 
-The default bound is 4000 lines: a module of 4000 lines passes and one of 4001
+The default bound is 2000 lines: a module of 2000 lines passes and one of 2001
 is flagged.
   $ rm merlint.toml
-  $ for i in $(seq 4000); do echo "let v$i = $i"; done > at_bound.ml
-  $ for i in $(seq 4001); do echo "let v$i = $i"; done > over_bound.ml
+  $ for i in $(seq 2000); do echo "let v$i = $i"; done > at_bound.ml
+  $ for i in $(seq 2001); do echo "let v$i = $i"; done > over_bound.ml
   $ merlint --build -r E015 at_bound.ml over_bound.ml
   Dune root: $TESTCASE_ROOT/
   Running merlint analysis...
@@ -78,9 +80,10 @@ is flagged.
     review as one unit. Fix it by splitting the module along the concerns it
     mixes, each part with its own interface, and keeping the original module as
     the composition of the parts. Raising the bound or excluding the file does not
-    fix it. Tests count: split a long test module by the module or the behaviour
-    each group of cases covers.
-    - over_bound.ml:1:0: Module is 4001 lines long (threshold: 4000)
+    fix it. A module a dune rule generates is skipped: its generator answers for
+    it. Tests count: split a long test module by the module or the behaviour each
+    group of cases covers.
+    - over_bound.ml:1:0: Module is 2001 lines long (threshold: 2000)
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
   ✓ Documentation (0 total issues)
@@ -100,3 +103,23 @@ is flagged.
   ✗ Some checks failed. See details above.
     Run `merlint help E015` for the rule's description, hint, and good/bad examples.
   [1]
+
+A module a dune rule generates is the generator's to keep short: the rule
+skips it, as the rules that skip generated sources do.
+  $ merlint --build -r E015 gen/generated.ml
+  Dune root: $TESTCASE_ROOT
+  Running merlint analysis...
+  
+  Analyzing 1 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  Summary: ✓ 0 total issues (applied 1 rule)
+  ✓ All checks passed!

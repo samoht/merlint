@@ -9,7 +9,7 @@ let test_default_config () =
   Alcotest.check Alcotest.int "max_complexity" 10 config.max_complexity;
   Alcotest.check Alcotest.int "max_function_length" 50
     config.max_function_length;
-  Alcotest.check Alcotest.int "max_module_length" 4000 config.max_module_length;
+  Alcotest.check Alcotest.int "max_module_length" 2000 config.max_module_length;
   Alcotest.check Alcotest.int "max_nesting" 4 config.max_nesting;
   Alcotest.check Alcotest.bool "require_ocamlformat_file" true
     config.require_ocamlformat_file
@@ -93,7 +93,7 @@ let test_other_spelling_refused () =
 let all_keys =
   "max_complexity = 15\n\
    max_function_length = 100\n\
-   max_module_length = 3000\n\
+   max_module_length = 1500\n\
    max_nesting = 5\n\
    exempt_data_definitions = true\n\
    max_underscores_in_name = 2\n\
@@ -119,7 +119,7 @@ let test_documented_keys_accepted () =
   let loaded = Config.load dir in
   Alcotest.check Alcotest.int "max_complexity applied" 15 loaded.max_complexity;
   Alcotest.check Alcotest.int "max_nesting applied" 5 loaded.max_nesting;
-  Alcotest.check Alcotest.int "max_module_length applied" 3000
+  Alcotest.check Alcotest.int "max_module_length applied" 1500
     loaded.max_module_length;
   Alcotest.check
     Alcotest.(list string)

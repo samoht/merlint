@@ -10,7 +10,7 @@
 let example_settings =
   "max_complexity = 15              # cyclomatic complexity (default 10)\n\
    max_function_length = 100        # function length in lines (default 50)\n\
-   max_module_length = 3000         # .ml length in lines (default 4000)\n\
+   max_module_length = 1500         # .ml length in lines (default 2000)\n\
    max_nesting = 5                  # max nesting depth (default 4)\n\
    exempt_data_definitions = true   # don't measure pure-data length\n\n\
    max_underscores_in_name = 2      # max underscores in identifiers\n\
