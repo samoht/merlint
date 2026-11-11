@@ -10,6 +10,7 @@ let all_rules =
     E101.rule;
     E105.rule;
     E106.rule;
+    E107.rule;
     E110.rule;
     E200.rule;
     E205.rule;

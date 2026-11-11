@@ -912,6 +912,48 @@ pre code {
 </div>
 </div></div>
 </div>
+<div class="error-card" id="E107">
+    <div>
+        <span class="error-code">E107</span>
+        <span class="error-title">Discarded result</span>
+    </div>
+    <div class="error-hint"><p>Discarding a result with ignore or a wildcard binding drops its Error: the failure it reports is lost and the program goes on as if the call had succeeded. Handle the Error, return it, or raise it. Where both outcomes are acceptable, as in a fuzz test that only asks a parser not to raise, say so with a match that names both: [match f x with Ok _ | Error _ -&gt; ()].</p><div class="examples-grid">
+<div class="example bad">
+  <h4>BAD</h4>
+  <pre><code><span class="kw">let</span> write path data =
+  <span class="kw">if</span> path = &quot;&quot; <span class="kw">then</span> <span class="cn">Error</span> (`<span class="cn">Msg</span> &quot;empty path&quot;) <span class="kw">else</span> <span class="cn">Ok</span> (<span class="cn">String</span>.length data)
+
+<span class="kw">let</span> save path data = ignore (write path data)
+<span class="kw">let</span> save_piped path data = write path data |&gt; ignore
+<span class="kw">let</span> save_applied path data = ignore @@ write path data
+<span class="kw">let</span> save_bound path data = <span class="kw">let</span> _ = write path data <span class="kw">in</span> ()
+<span class="kw">let</span> save_named path data = <span class="kw">let</span> _written = write path data <span class="kw">in</span> ()
+</code></pre>
+</div>
+<div class="example good">
+  <h4>GOOD</h4>
+  <pre><code><span class="kw">let</span> write path data =
+  <span class="kw">if</span> path = &quot;&quot; <span class="kw">then</span> <span class="cn">Error</span> (`<span class="cn">Msg</span> &quot;empty path&quot;) <span class="kw">else</span> <span class="cn">Ok</span> (<span class="cn">String</span>.length data)
+
+<span class="kw">let</span> save path data =
+  <span class="kw">match</span> write path data <span class="kw">with</span>
+  | <span class="cn">Ok</span> _ -&gt; <span class="cn">Ok</span> ()
+  | <span class="cn">Error</span> _ <span class="kw">as</span> e -&gt; e
+
+<span class="kw">let</span> save_or_fail path data =
+  <span class="kw">match</span> write path data <span class="kw">with</span>
+  | <span class="cn">Ok</span> _ -&gt; ()
+  | <span class="cn">Error</span> (`<span class="cn">Msg</span> m) -&gt; failwith m
+
+<span class="cm">(* What ignore drops here is a count, not an error. *)</span>
+<span class="kw">let</span> count path = ignore (<span class="cn">String</span>.length path)
+
+<span class="cm">(* A fuzz test asks only that the parser does not raise: both outcomes pass. *)</span>
+<span class="kw">let</span> fuzz data = <span class="kw">match</span> write &quot;fuzz&quot; data <span class="kw">with</span> <span class="cn">Ok</span> _ | <span class="cn">Error</span> _ -&gt; ()
+</code></pre>
+</div>
+</div></div>
+</div>
 <div class="error-card" id="E110">
     <div>
         <span class="error-code">E110</span>

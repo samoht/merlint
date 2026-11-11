@@ -691,6 +691,51 @@ let safe_wrapper () =
 ```
 
 
+**No Discarded Errors**: A result is matched, returned or raised; `ignore` or `let _ =` on one drops its `Error`.
+
+### [E107] Discarded result
+
+Discarding a result with ignore or a wildcard binding drops its Error: the failure it reports is lost and the program goes on as if the call had succeeded. Handle the Error, return it, or raise it. Where both outcomes are acceptable, as in a fuzz test that only asks a parser not to raise, say so with a match that names both: [match f x with Ok _ | Error _ -> ()].
+
+**Examples:**
+
+**Bad:**
+```ocaml
+let write path data =
+  if path = "" then Error (`Msg "empty path") else Ok (String.length data)
+
+let save path data = ignore (write path data)
+let save_piped path data = write path data |> ignore
+let save_applied path data = ignore @@ write path data
+let save_bound path data = let _ = write path data in ()
+let save_named path data = let _written = write path data in ()
+
+```
+
+**Good:**
+```ocaml
+let write path data =
+  if path = "" then Error (`Msg "empty path") else Ok (String.length data)
+
+let save path data =
+  match write path data with
+  | Ok _ -> Ok ()
+  | Error _ as e -> e
+
+let save_or_fail path data =
+  match write path data with
+  | Ok _ -> ()
+  | Error (`Msg m) -> failwith m
+
+(* What ignore drops here is a count, not an error. *)
+let count path = ignore (String.length path)
+
+(* A fuzz test asks only that the parser does not raise: both outcomes pass. *)
+let fuzz data = match write "fuzz" data with Ok _ | Error _ -> ()
+
+```
+
+
 **No Silenced Warnings**: Fix underlying issues instead of silencing compiler warnings with attributes like `[@warning "-nn"]`.
 
 ### [E110] Silenced Warning

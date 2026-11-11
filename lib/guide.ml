@@ -212,6 +212,10 @@ let find_user_id json =
              Always match on specific exceptions.";
           Rule "E105";
           Paragraph
+            "**No Discarded Errors**: A result is matched, returned or raised; \
+             `ignore` or `let _ =` on one drops its `Error`.";
+          Rule "E107";
+          Paragraph
             "**No Silenced Warnings**: Fix underlying issues instead of \
              silencing compiler warnings with attributes like `[@warning \
              \"-nn\"]`.";
