@@ -1,0 +1,3 @@
+(library
+ (name pkg_c)
+ (public_name pkg-c))

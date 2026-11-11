@@ -1,0 +1,3 @@
+(library
+ (name pkg_d_helper)
+ (public_name pkg-d.helper))

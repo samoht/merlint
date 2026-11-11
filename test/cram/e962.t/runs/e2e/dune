@@ -1,0 +1,14 @@
+(executable
+ (name by_path)
+ (modules by_path)
+ (libraries pkg-a.helper))
+
+(executable
+ (name by_exe)
+ (modules by_exe)
+ (libraries pkg-b.helper))
+
+(executable
+ (name by_shared)
+ (modules by_shared)
+ (libraries pkg-d.helper))

@@ -1,0 +1,24 @@
+(rule
+ (target out.txt)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ../by_path.exe))))
+
+(rule
+ (alias runtest)
+ (package x)
+ (action
+  (diff out.expected out.txt)))
+
+(rule
+ (alias runtest)
+ (package x)
+ (action
+  (run %{exe:../by_exe.exe})))
+
+(rule
+ (alias runtest)
+ (package x)
+ (action
+  (run %{bin:c-tool})))

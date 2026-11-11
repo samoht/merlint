@@ -86,10 +86,13 @@ let rule =
        --with-test] for the package's tests, so it must be a package one of \
        the package's stanzas uses: a library named in the [(libraries ...)] of \
        a test, an [(mdx ...)] stanza, a private or public executable or a \
-       library, or a binary run as [%{bin:NAME}]. A [base-unix], \
-       [base-threads] or [base-bigarray] marker is used when a stanza links \
-       [unix], [threads] or [bigarray]. A package that provides no library (a \
-       tool a cram test runs by name), [conf-*] system wrappers and build-tool \
-       packages (dune, ocaml) are exempt, and an entry also listed as a \
-       runtime dependency is E943's to judge."
+       library, an executable a rule of its [runtest] runs (by [%{exe:...}], \
+       by a path, or to build a file the rule reads), or a binary run as \
+       [%{bin:NAME}]. A package-less [runtest] rule of a root with several \
+       packages runs under each one's [runtest]. A [base-unix], [base-threads] \
+       or [base-bigarray] marker is used when a stanza links [unix], [threads] \
+       or [bigarray]. A package that provides no library (a tool a cram test \
+       runs by name), [conf-*] system wrappers and build-tool packages (dune, \
+       ocaml) are exempt, and an entry also listed as a runtime dependency is \
+       E943's to judge."
     ~examples:[] ~pp (Project check)
