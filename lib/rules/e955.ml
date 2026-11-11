@@ -18,7 +18,7 @@ let allowed_names pkg =
 
 type module_ = {
   module_name : string;
-  file : Context.path;
+  file : Project_index.Path.t;
   allowed : string list;
 }
 

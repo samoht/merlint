@@ -244,7 +244,7 @@ let visit_expr state (expr : T.expression) =
 let init ctx =
   {
     filename = Context.filename ctx;
-    file = Context.fpath_of_path (Context.file_path ctx);
+    file = Project_index.Path.fpath (Context.file_path ctx);
     source = lazy (Context.content ctx);
     issues = ref [];
   }

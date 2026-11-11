@@ -8,7 +8,9 @@ let takes_output_dir scripts =
   || Interop.script_contains ~dir:scripts ~file:"generate.sh" ~affix:"${1"
 
 let issue_for_oracle (d : Interop.oracle_dir) =
-  let scripts = Path.fpath Path.(d.path / "scripts") in
+  let scripts =
+    Project_index.Path.fpath Project_index.Path.(d.path / "scripts")
+  in
   let gen = Fpath.(scripts / "generate.sh") in
   if (not (Fs.file_exists gen)) || takes_output_dir scripts then None
   else

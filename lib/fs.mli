@@ -18,12 +18,9 @@ val stats : unit -> stats
 val reset_stats : unit -> unit
 (** [reset_stats ()] zeroes every counter. Call once at the start of a run. *)
 
-val readdir : Fpath.t -> string array
-(** [readdir dir] is [Sys.readdir dir] with the call counted. *)
-
 val readdir_or_empty : Fpath.t -> string list
-(** [readdir_or_empty dir] is [readdir dir |> Array.to_list], or [[]] when
-    [readdir dir] raises [Sys_error]. *)
+(** [readdir_or_empty dir] is the entries of [dir], or [[]] when [dir] cannot be
+    read. The call is counted. *)
 
 val is_directory : Fpath.t -> bool
 (** [is_directory p] is [Sys.is_directory p] with the call counted. This is
@@ -35,9 +32,6 @@ val file_exists : Fpath.t -> bool
 val with_open_in : Fpath.t -> (in_channel -> 'a) -> 'a
 (** [with_open_in p f] is [f ic] with [ic] the text channel on [p], closed when
     [f] returns or raises. The open is counted. *)
-
-val with_open_in_bin : Fpath.t -> (in_channel -> 'a) -> 'a
-(** [with_open_in_bin p f] is {!with_open_in} for binary mode. *)
 
 val read_file : Fpath.t -> string
 (** [read_file p] is the contents of [p], read through {!with_open_in}.

@@ -8,12 +8,12 @@ let parse_dune ctx file =
 
 (* Whether [dir] holds a cram page, a [NAME.t] file or directory. *)
 let cram_pages dir =
-  match Sys.readdir (Path.to_string dir) with
+  match Sys.readdir (Project_index.Path.to_string dir) with
   | names -> Array.exists (fun n -> Filename.check_suffix n ".t") names
   | exception Sys_error _ -> false
 
 let check_dir ctx dir =
-  let file = Path.(dir / "dune") in
+  let file = Project_index.Path.(dir / "dune") in
   match parse_dune ctx file with
   | Some dune
     when Dune.File.mdx_stanzas dune <> []
@@ -21,8 +21,8 @@ let check_dir ctx dir =
     ->
       [
         Issue.v
-          ~loc:(Location.in_file (Context.string_of_path file))
-          { dune = Path.display file };
+          ~loc:(Loc.in_file (Fpath.v (Project_index.Path.to_string file)))
+          { dune = Project_index.Path.display file };
       ]
   | Some _ | None -> []
 

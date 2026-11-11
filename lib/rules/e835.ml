@@ -8,7 +8,9 @@ let first_bad_script scripts =
   |> List.find_opt (script_has_break_system_packages scripts)
 
 let issue_for_oracle (d : Interop.oracle_dir) =
-  let scripts = Path.fpath Path.(d.path / "scripts") in
+  let scripts =
+    Project_index.Path.fpath Project_index.Path.(d.path / "scripts")
+  in
   if not (Fs.file_exists scripts) then None
   else
     match first_bad_script scripts with

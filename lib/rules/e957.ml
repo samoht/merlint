@@ -100,12 +100,12 @@ let issue_for_file ctx ~package ~declared ~licence file =
         None
       else
         let display =
-          Loc.current_dir_relative (Context.fpath_of_path path)
+          Loc.current_dir_relative (Project_index.Path.fpath path)
           |> Fpath.to_string
         in
         let loc =
-          Location.v ~file:display ~start_line:line ~start_col:0 ~end_line:line
-            ~end_col:0
+          Merlin.Location.v ~file:display ~start_line:line ~start_col:0
+            ~end_line:line ~end_col:0
         in
         Some
           (Issue.v ~loc

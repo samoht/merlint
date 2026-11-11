@@ -32,7 +32,7 @@ let is_codec_pkg pkg =
   let tags = P.tags pkg in
   List.mem "codec" tags && not (List.mem "eio" tags)
 
-type module_ = { module_name : string; file : Context.path }
+type module_ = { module_name : string; file : Project_index.Path.t }
 
 (* The top-level module of each library in a codec package: the [.ml] whose
    basename matches the library name (the [foo.ml] of library [foo]). The six

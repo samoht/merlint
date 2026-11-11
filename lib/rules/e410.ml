@@ -1,4 +1,8 @@
-type payload = { value_name : string; location : Location.t; issue : string }
+type payload = {
+  value_name : string;
+  location : Merlin.Location.t;
+  issue : string;
+}
 
 let doc_signature labels =
   let arg = function

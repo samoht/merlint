@@ -32,21 +32,18 @@ let is_test filename = is_test_path (Fpath.v filename)
 let is_unit_companion_module basename =
   String.ends_with ~suffix:"_intf" basename
 
-let is_in_private_library_path index fp =
+let is_in_private_library index fp =
   let fp = Fpath.normalize fp in
   Project_index.libraries_of_file index fp
   |> List.exists (fun lib ->
       Option.is_none (Project_index.Library.public_name lib))
-
-let is_in_private_library index filename =
-  is_in_private_library_path index (Fpath.v filename)
 
 let process_lines_with_location filename content f =
   let lines = String.split_on_char '\n' content in
   List.concat_map
     (fun (line_idx, line) ->
       let location =
-        Location.v ~file:filename ~start_line:(line_idx + 1) ~start_col:0
+        Merlin.Location.v ~file:filename ~start_line:(line_idx + 1) ~start_col:0
           ~end_line:(line_idx + 1) ~end_col:(String.length line)
       in
       match f line_idx line location with

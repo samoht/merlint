@@ -24,8 +24,8 @@ let check (ctx : Context.project) =
   Interop.oracle_dirs_for ctx
   |> List.concat_map (fun (d : Interop.oracle_dir) ->
       [
-        ("dune", Path.(d.path / "dune"));
-        ("traces/dune", Path.(d.path / "traces" / "dune"));
+        ("dune", Project_index.Path.(d.path / "dune"));
+        ("traces/dune", Project_index.Path.(d.path / "traces" / "dune"));
       ]
       |> List.concat_map (fun (rel, path) ->
           match parse ctx path with
@@ -35,7 +35,9 @@ let check (ctx : Context.project) =
               |> List.filter (fun r ->
                   runs_generate_sh r && not (regen_gated r))
               |> List.map (fun _ ->
-                  let loc = Location.in_file (Interop.display_child d rel) in
+                  let loc =
+                    Loc.in_file (Fpath.v (Interop.display_child d rel))
+                  in
                   Issue.v ~loc { dir = Interop.display d; file = rel })))
 
 let pp ppf { dir; file } =

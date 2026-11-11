@@ -21,15 +21,15 @@ let payload_string (payload : Parsetree.payload) =
       Some doc
   | _ -> None
 
-type comment = { text : string; loc : Location.t; offset : int }
+type comment = { text : string; loc : Merlin.Location.t; offset : int }
 type t = { by_range : (int * int, comment) Hashtbl.t }
 
 let position (p : Lexing.position) =
-  { Location.line = p.pos_lnum; col = p.pos_cnum - p.pos_bol }
+  { Merlin.Location.line = p.pos_lnum; col = p.pos_cnum - p.pos_bol }
 
 let merlin_loc ~filename (loc : Warnings.loc) =
   {
-    Location.file = filename;
+    Merlin.Location.file = filename;
     start = position loc.loc_start;
     end_ = position loc.loc_end;
   }

@@ -49,12 +49,12 @@ let issue_for_package ~topics pkg =
       let loc =
         match Project_index.Package.opam_path pkg with
         | Some path -> loc_in_project path
-        | None -> Location.in_file opam
+        | None -> Loc.in_file (Fpath.v opam)
       in
       Some (Issue.v ~loc { package = name; opam; findings })
 
 let check (ctx : Context.project) =
-  let root = Context.fpath_of_path (Context.project_root ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   if not (opted_in root) then []
   else
     let topics =

@@ -48,7 +48,7 @@ let package_issues ctx root pkg =
     |> List.filter_map (issue_for_module pkg claimed prefix)
 
 let check (ctx : Context.project) =
-  let root = Context.fpath_of_path (Context.project_root ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   Fs.readdir_or_empty root |> List.concat_map (package_issues ctx root)
 
 let pp ppf { package = _; file } =

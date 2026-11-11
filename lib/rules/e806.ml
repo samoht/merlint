@@ -4,7 +4,9 @@ let check (ctx : Context.project) =
   let dirs = Interop.oracle_dirs_for ctx in
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
-      let scripts = Path.fpath Path.(d.path / "scripts") in
+      let scripts =
+        Project_index.Path.fpath Project_index.Path.(d.path / "scripts")
+      in
       let has_go =
         Fs.readdir_or_empty scripts
         |> List.exists (fun f -> Filename.check_suffix f ".go")

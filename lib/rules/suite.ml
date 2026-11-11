@@ -1,6 +1,6 @@
 module T = Ocaml_typing.Typedtree
 
-type binding = { loc : Location.t; name : string option; empty : bool }
+type binding = { loc : Merlin.Location.t; name : string option; empty : bool }
 type expected = Alcotest | Alcobar
 
 let rec strip_open (expr : T.expression) =

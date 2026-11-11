@@ -317,7 +317,7 @@ let source ~load_file ~index source_filename =
     Merlin.Source.with_materialized_files source materialized_files )
 
 let file_view ?profiling ?service ~load_file ~index ~backend filename =
-  let source_filename = Context.string_of_path filename in
+  let source_filename = Project_index.Path.to_string filename in
   let content, source = source ~load_file ~index source_filename in
   let typedtree () =
     (* Only OCaml units have a typedtree. A grammar/lexer source (.mly/.mll) or
@@ -334,11 +334,11 @@ let file_view ?profiling ?service ~load_file ~index ~backend filename =
 (* The rules that take the view or contents of one of [watched], and the
    [on_read] that tells them, safe to call from any domain. *)
 let readers watched =
-  let watched = List.map Context.string_of_path watched in
+  let watched = List.map Project_index.Path.to_string watched in
   let lock = Mutex.create () in
   let codes = Hashtbl.create 8 in
   let on_read ~rule file =
-    if List.mem (Context.string_of_path file) watched then
+    if List.mem (Project_index.Path.to_string file) watched then
       Mutex.protect lock (fun () -> Hashtbl.replace codes rule ())
   in
   let reading () =
@@ -351,28 +351,29 @@ let readers watched =
 let setup_analysis ~filter ~analyze_set ?(watch = []) ?(named = [])
     ?(tracked = []) ~index ~whole_project_index ~index_is_partial ~file_view
     ~file_content ~imports ~object_imports project_root =
-  (* [Context.path] resolves a relative root (e.g. ".") against the cwd: the
-     analyze_set paths derive from it via [Context.path_under], and
+  (* [Project_index.Path.v] resolves a relative root (e.g. ".") against the cwd: the
+     analyze_set paths derive from it via [Project_index.Path.under], and
      [Context.project] requires those to be absolute so the file-view cache
      keys canonicalize. *)
-  let project_root_path = Context.path project_root in
-  let project_root = Context.string_of_path project_root_path in
+  let project_root_path = Project_index.Path.v project_root in
+  let project_root = Project_index.Path.to_string project_root_path in
   let config = Config.load project_root in
   let analyze_set =
     List.map
       (fun file ->
-        Context.path_under ~root:project_root_path (Fpath.to_string file))
+        Project_index.Path.under ~root:project_root_path (Fpath.to_string file))
       analyze_set
   in
   let under file =
-    Context.path_under ~root:project_root_path (Fpath.to_string file)
+    Project_index.Path.under ~root:project_root_path (Fpath.to_string file)
   in
   let named = List.map under named and tracked = List.map under tracked in
   let on_read, reading =
     readers
       (List.map
          (fun file ->
-           Context.path_under ~root:project_root_path (Fpath.to_string file))
+           Project_index.Path.under ~root:project_root_path
+             (Fpath.to_string file))
          watch)
   in
   let project_ctx =
@@ -418,7 +419,7 @@ let split_excluded ~config_for ~code issues =
         match Rule.Run.location r with
         | None -> true
         | Some loc ->
-            let file = loc.Location.file in
+            let file = loc.Merlin.Location.file in
             let cfg : Config.t = config_for file in
             let skip, count = exclusion_decision cfg.exclusions ~code ~file in
             if count then excluded := { rule = code; file } :: !excluded;
@@ -444,7 +445,10 @@ let file_is_vendored index file =
 let finding_is_vendored index r =
   match Rule.Run.location r with
   | None -> false
-  | Some loc -> file_is_vendored index (Path.fpath (Path.v loc.Location.file))
+  | Some loc ->
+      file_is_vendored index
+        (Project_index.Path.fpath
+           (Project_index.Path.v loc.Merlin.Location.file))
 
 let run_one_project_job ?profiling ~project_ctx ~config_for ~keep job =
   let code = Rule.Run.project_job_code job in
@@ -573,7 +577,7 @@ let run_file_scoped_rules ?profiling ~file_rules ~pass_rules file_ctx =
 let analyze_single_file ?profiling ~project_ctx ~config_for ~project_root:_
     ~file_rules ~pass_rules filepath =
   let filename = Context.resolve project_ctx filepath in
-  let filename_s = Context.string_of_path filename in
+  let filename_s = Project_index.Path.to_string filename in
   let config = config_for filename_s in
   let excluded_acc = ref [] in
   let outcome =
@@ -811,7 +815,7 @@ let fail_analysis_error fmt =
 (* A file's contents as [load_file] reads them, the caller's overlay
    included; a file it cannot read is an analysis error, as a rule expects. *)
 let file_content ~load_file file =
-  let f = Context.string_of_path file in
+  let f = Project_index.Path.to_string file in
   try load_file f
   with (Eio.Io _ | Sys_error _) as e ->
     fail_analysis_error "Failed to read file %s: %a" f Fmt.exn e
@@ -885,11 +889,11 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
       ~file_view:
         (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
       ~imports:(fun file ->
-        Merlin.imports backend (Context.string_of_path file))
+        Merlin.imports backend (Project_index.Path.to_string file))
       ~object_imports:(fun ~sources dir ->
         Merlin.object_imports backend
-          ~sources:(List.map Context.string_of_path sources)
-          (Context.string_of_path dir))
+          ~sources:(List.map Project_index.Path.to_string sources)
+          (Project_index.Path.to_string dir))
       project_root
   in
   let files_analyzed = List.length analyze_set in

@@ -31,7 +31,7 @@ val exposes_state_machine : Project_index.Package.t -> bool
 type machine_module = {
   package : string;  (** The owning package name. *)
   module_name : string;  (** The lowercased module basename (e.g. ["state"]). *)
-  file : Context.path;  (** The resolved [.ml] source path. *)
+  file : Project_index.Path.t;  (** The resolved [.ml] source path. *)
 }
 (** The type for the implementation files of state-machine modules. *)
 

@@ -14,7 +14,7 @@ let check_package pkg =
   then []
   else
     let opam = opam_path pkg in
-    [ Issue.v ~loc:(Location.in_file opam) { package = P.name pkg } ]
+    [ Issue.v ~loc:(Loc.in_file (Fpath.v opam)) { package = P.name pkg } ]
 
 let check (ctx : Context.project) =
   Context.index ctx |> Project_index.source_package_list

@@ -12,7 +12,7 @@ let findings fixture =
   in
   let ctx =
     Merlint.Context.project ~config:Merlint.Config.default
-      ~project_root:(Merlint.Context.path (Fpath.to_string root))
+      ~project_root:(Project_index.Path.v (Fpath.to_string root))
       ~analyze_set:[]
       ~index:(lazy index)
       ()

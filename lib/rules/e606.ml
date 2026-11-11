@@ -11,8 +11,8 @@ let issue_for_file mod_to_libs resolved file =
       match Project.Query.test_file_library mod_to_libs basename with
       | Some lib when not (List.mem lib resolved) ->
           let loc =
-            Location.v ~file:(Fpath.to_string file) ~start_line:1 ~start_col:0
-              ~end_line:1 ~end_col:0
+            Merlin.Location.v ~file:(Fpath.to_string file) ~start_line:1
+              ~start_col:0 ~end_line:1 ~end_col:0
           in
           Some (Issue.v ~loc { test_module = basename; library_name = lib })
       | _ -> None)

@@ -2,7 +2,7 @@ type payload = { dir : string }
 
 let dune_file ctx (dir : Interop.oracle_dir) =
   try
-    Context.file_content ctx Path.(dir.path / "dune")
+    Context.file_content ctx Project_index.Path.(dir.path / "dune")
     |> Dune.of_string (Dune.Codec.file ())
     |> Result.to_option
   with File_view.Analysis_error _ -> None
@@ -23,7 +23,9 @@ let check (ctx : Context.project) =
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
       if d.has_traces && d.has_dune then
-        let traces = Path.fpath Path.(d.path / "traces") in
+        let traces =
+          Project_index.Path.fpath Project_index.Path.(d.path / "traces")
+        in
         let has_csv =
           Fs.readdir_or_empty traces
           |> List.exists (fun f -> Filename.check_suffix f ".csv")
@@ -32,7 +34,9 @@ let check (ctx : Context.project) =
           match dune_file ctx d with
           | Some dune when has_csv_dependency dune -> None
           | _ ->
-              let loc = Location.in_file (Interop.display_child d "dune") in
+              let loc =
+                Loc.in_file (Fpath.v (Interop.display_child d "dune"))
+              in
               Some (Issue.v ~loc { dir = Interop.display d })
         else None
       else None)

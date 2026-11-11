@@ -12,7 +12,7 @@ type t = Abstract | Transparent of Types.type_expr list | Unknown
 (* The modules and module types the compilation unit under analysis defines
    itself. A module bound here has no interface on disk, so a type it names
    resolves only from the module type the typechecker recorded for the binding.
-   Keyed by the binding's source name, which is how [Path.name] spells the head
+   Keyed by the binding's source name, which is how [Project_index.Path.name] spells the head
    of such a type's path. *)
 type locals = {
   modules : (string, Types.module_type) Hashtbl.t;

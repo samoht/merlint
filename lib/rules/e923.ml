@@ -29,10 +29,10 @@ let next_non_blank lines i =
 
 let issue path line =
   let display =
-    Loc.current_dir_relative (Context.fpath_of_path path) |> Fpath.to_string
+    Loc.current_dir_relative (Project_index.Path.fpath path) |> Fpath.to_string
   in
   let loc =
-    Location.v ~file:display ~start_line:line ~start_col:0 ~end_line:line
+    Merlin.Location.v ~file:display ~start_line:line ~start_col:0 ~end_line:line
       ~end_col:0
   in
   Issue.v ~loc { file = display; line }
@@ -67,7 +67,7 @@ let scan_file ctx path =
   with
   | None -> []
   | Some content ->
-      if Path.has_ext ".mli" path then scan_mli path content
+      if Project_index.Path.has_ext ".mli" path then scan_mli path content
       else scan_markdown path content
 
 let doc_path path =

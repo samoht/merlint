@@ -32,7 +32,7 @@ let check (ctx : Context.project) (m : Protocol_modules.machine_module) =
         else
           [
             Issue.v
-              ~loc:(Location.in_file (Context.string_of_path m.file))
+              ~loc:(Loc.in_file (Fpath.v (Project_index.Path.to_string m.file)))
               { module_ = m.module_name; roles };
           ]
 

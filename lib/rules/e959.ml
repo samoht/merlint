@@ -8,7 +8,7 @@ let check (ctx : Context.project) =
   List.iter (fun p -> Hashtbl.replace tracked (rel p) ()) (Context.tracked ctx);
   Context.named ctx
   |> List.filter_map (fun p ->
-      let f = Context.fpath_of_path p in
+      let f = Project_index.Path.fpath p in
       if Script.is_python f then begin
         Context.note_read ctx ~rule:code p;
         if Script.kept ~tracked:(Hashtbl.mem tracked) (rel p) then None

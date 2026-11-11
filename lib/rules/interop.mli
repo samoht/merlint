@@ -1,7 +1,7 @@
 (** Shared helpers for E8xx interop testing rules. *)
 
 type oracle_dir = {
-  path : Context.path;
+  path : Project_index.Path.t;
   display : Fpath.t;
   package : string;
   tool : string;

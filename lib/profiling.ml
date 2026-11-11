@@ -21,7 +21,6 @@ let rec add_timing t timing =
     add_timing t timing
 
 let timings t = List.rev (Atomic.get t.timings)
-let reset_state t = Atomic.set t.timings []
 
 let pp ppf t =
   let n = List.length (Atomic.get t.timings) in
@@ -140,7 +139,7 @@ let summary_rows ~merlin_time:(merlin_time, parse_time) ~file_rules_time
   rows := [ "Total"; string_of_int total_count; ms total_time; ""; "" ] :: !rows;
   List.rev !rows
 
-let print_summary t =
+let print_totals t =
   let timings = timings t in
   if timings = [] then ()
   else
@@ -351,3 +350,8 @@ let print_rule_summary t =
             (List.map (List.map Console.View.text) rows)
         in
         Fmt.pr "%a@." Console.View.pp table
+
+let print_summary t =
+  print_totals t;
+  print_rule_summary t;
+  print_file_summary t

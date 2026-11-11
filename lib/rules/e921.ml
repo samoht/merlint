@@ -16,7 +16,8 @@ let scan_file ctx path =
   | None -> []
   | Some content ->
       let re =
-        if Path.has_ext ".md" path then md_mdx_error_re else odoc_mdx_error_re
+        if Project_index.Path.has_ext ".md" path then md_mdx_error_re
+        else odoc_mdx_error_re
       in
       let line_of_offset off =
         let count = ref 1 in
@@ -29,11 +30,11 @@ let scan_file ctx path =
       |> List.map (fun g ->
           let line = line_of_offset (Re.Group.start g 0) in
           let display =
-            Loc.current_dir_relative (Context.fpath_of_path path)
+            Loc.current_dir_relative (Project_index.Path.fpath path)
             |> Fpath.to_string
           in
           let loc =
-            Location.v ~file:display ~start_line:line ~start_col:0
+            Merlin.Location.v ~file:display ~start_line:line ~start_col:0
               ~end_line:line ~end_col:0
           in
           Issue.v ~loc { file = display; line })

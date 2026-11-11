@@ -8,7 +8,7 @@ type payload = {
   documented_name : string;
   reference : string;
   target : target;
-  location : Location.t;
+  location : Merlin.Location.t;
 }
 
 let odoc_prefix = function
@@ -330,7 +330,7 @@ let check (ctx : Context.file) =
   if not (File_kind.is_mli (Context.filename ctx)) then []
   else
     let items = File_view.items (Context.view ctx) in
-    let file = Context.fpath_of_path (Context.file_path ctx) in
+    let file = Project_index.Path.fpath (Context.file_path ctx) in
     let source = lazy (Context.content ctx) in
     check_items ~file ~source (index items) root_scope items
 

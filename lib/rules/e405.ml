@@ -1,7 +1,7 @@
 open Examples
 (** E405: Missing Value Documentation *)
 
-type payload = { value_name : string; location : Location.t }
+type payload = { value_name : string; location : Merlin.Location.t }
 
 let missing_doc item =
   let module Item = File_view.Item in
@@ -13,7 +13,7 @@ let check (ctx : Context.file) =
     match ctx.project_index with
     | Some idx ->
         Project_index.is_generated_source_file idx
-          (Context.fpath_of_path (Context.file_path ctx))
+          (Project_index.Path.fpath (Context.file_path ctx))
     | None -> false
   then []
   else

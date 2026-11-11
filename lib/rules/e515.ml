@@ -45,20 +45,25 @@ let check (ctx : Context.project) =
       let test_dir = Context.resolve ctx test.dir in
       match
         List.find_opt
-          (fun (lib_dir, _) -> Path.compare lib_dir test_dir = 0)
+          (fun (lib_dir, _) -> Project_index.Path.compare lib_dir test_dir = 0)
           lib_dirs
       with
       | None -> []
       | Some (dir, lib_name) ->
-          let directory = Path.dir_display dir in
+          let directory = Project_index.Path.display_dir dir in
           test.files
           |> List.filter_map (fun file ->
               let file = Context.resolve ctx file in
-              if Path.compare (Path.parent file) test_dir <> 0 then None
+              if
+                Project_index.Path.compare
+                  (Project_index.Path.parent file)
+                  test_dir
+                <> 0
+              then None
               else
                 let loc =
-                  Location.v
-                    ~file:(Context.string_of_path file)
+                  Merlin.Location.v
+                    ~file:(Project_index.Path.to_string file)
                     ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
                 in
                 Some

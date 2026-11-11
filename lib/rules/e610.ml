@@ -1,5 +1,3 @@
-module Issue_location = Location
-
 type payload = {
   expected_module : string;
   unscanned : string list;
@@ -120,7 +118,7 @@ type env = {
           module behind it; "Test Without Library" must not fire then. *)
 }
 
-type work = { env : env; file : Context.path; rel_file : Fpath.t }
+type work = { env : env; file : Project_index.Path.t; rel_file : Fpath.t }
 
 let module_path_matches ~expected_path lib_path =
   let expected_lc = String.lowercase_ascii expected_path in
@@ -146,8 +144,8 @@ let module_path_matches ~expected_path lib_path =
 
 let missing_library_issue ~unscanned file expected_path =
   let loc =
-    Issue_location.v
-      ~file:(Context.string_of_path file)
+    Merlin.Location.v
+      ~file:(Project_index.Path.to_string file)
       ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
   in
   Issue.v ~loc { expected_module = expected_path; unscanned }
@@ -164,7 +162,8 @@ let artefact_free_source ctx =
     |> List.map (fun p -> norm (Fpath.to_string p))
     |> String_set.of_list
   in
-  fun path -> String_set.mem (norm (Context.string_of_path path)) artefact_free
+  fun path ->
+    String_set.mem (norm (Project_index.Path.to_string path)) artefact_free
 
 (* The reference scan is the only artefact-backed evidence this rule holds: a
    module defined inside another compilation unit is named nowhere but that
@@ -172,7 +171,11 @@ let artefact_free_source ctx =
    withholds the references it carries, so an absence read off the remainder is
    a guess. Record those sources and let the finding say which reading it is. *)
 let scan_library_file ctx ~artefact_free acc path =
-  if not (Path.has_ext ".ml" path || Path.has_ext ".mli" path) then acc
+  if
+    not
+      (Project_index.Path.has_ext ".ml" path
+      || Project_index.Path.has_ext ".mli" path)
+  then acc
   else
     let unread () =
       if artefact_free path then acc
@@ -239,7 +242,8 @@ let check_test_file ~library_module_paths ~referenced_modules ~unscanned
     | None -> None
     | Some expected_path ->
         Log.debug (fun m ->
-            m "E610: test %a expects lib %s" Path.pp file expected_path);
+            m "E610: test %a expects lib %s" Project_index.Path.pp file
+              expected_path);
         let settled =
           settled_by_index ~library_module_paths ~provided_basenames rel_file
         in
@@ -363,7 +367,8 @@ let production_units ctx (stanza : Project_index.source_stanza) =
 
 type plan = {
   library_module_paths : string list;
-  stanzas : (String_set.t * String_set.t * (Context.path * Fpath.t) list) list;
+  stanzas :
+    (String_set.t * String_set.t * (Project_index.Path.t * Fpath.t) list) list;
       (** Each stanza's provided basenames, production object names and tests.
       *)
   scanned : Project_index.Library.t list;
@@ -416,7 +421,7 @@ let plan ctx =
 let reads ctx =
   match plan ctx with
   | Some { scanned; _ } ->
-      library_source_files ctx scanned |> List.map Context.fpath_of_path
+      library_source_files ctx scanned |> List.map Project_index.Path.fpath
   | None -> []
 
 let enumerate ctx =

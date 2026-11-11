@@ -64,7 +64,9 @@ let check (ctx : Context.project) =
   let dirs = Interop.oracle_dirs_for ctx in
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
-      let scripts = Path.fpath Path.(d.path / "scripts") in
+      let scripts =
+        Project_index.Path.fpath Project_index.Path.(d.path / "scripts")
+      in
       if not (Fs.file_exists scripts) then None
       else
         let files = Fs.readdir_or_empty scripts in
@@ -81,7 +83,7 @@ let check (ctx : Context.project) =
         let inlined =
           List.filter_map
             (fun f ->
-              let path = Path.(d.path / "scripts" / f) in
+              let path = Project_index.Path.(d.path / "scripts" / f) in
               if scan_file ctx path then Some f else None)
             generator_files
         in

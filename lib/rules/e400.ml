@@ -36,7 +36,7 @@ let check_mli_documentation_content ~module_name ~filename content =
           else
             Some
               (Issue.v
-                 ~loc:(Location.in_file filename)
+                 ~loc:(Loc.in_file (Fpath.v filename))
                  { module_name; file = filename })
     in
     check_first_non_empty lines

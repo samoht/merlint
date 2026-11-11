@@ -81,10 +81,11 @@ let dynamic_includes ctx dir =
   Project_index.dune_dirs (Context.index ctx)
   |> List.filter_map (fun d ->
       match Context.resolve ctx d with
-      | d when Path.is_descendant ~ancestor:dir d -> Some (d, Path.fpath d)
+      | d when Project_index.Path.is_descendant ~ancestor:dir d ->
+          Some (d, Project_index.Path.fpath d)
       | _ | (exception Invalid_argument _) -> None)
   |> List.concat_map (fun (d, fd) ->
-      match parse_dune ctx Path.(d / "dune") with
+      match parse_dune ctx Project_index.Path.(d / "dune") with
       | None -> []
       | Some dune ->
           Dune.File.dynamic_includes dune
@@ -101,11 +102,16 @@ let dynamic_includes ctx dir =
 let generated_alias ctx dir alias =
   let root = Context.project_root ctx in
   let built =
-    Path.v (Dune.Root.default_context_dir (Context.project_root_path ctx))
+    Project_index.Path.v
+      (Dune.Root.default_context_dir
+         (Project_index.Path.to_string (Context.project_root ctx)))
   in
   List.fold_left
     (fun acc file ->
-      let generated = Path.under ~root:built (Path.relative_to ~root file) in
+      let generated =
+        Project_index.Path.under ~root:built
+          (Project_index.Path.relative_to ~root file)
+      in
       match (acc, parse_dune ctx generated) with
       | Some true, _ -> Some true
       | _, None -> None
@@ -114,7 +120,7 @@ let generated_alias ctx dir alias =
     (Some false) (dynamic_includes ctx dir)
 
 let check_dir ctx dir =
-  match parse_dune ctx Path.(dir / "dune") with
+  match parse_dune ctx Project_index.Path.(dir / "dune") with
   | None -> []
   | Some dune ->
       let has_runtest =
@@ -127,16 +133,16 @@ let check_dir ctx dir =
               (Fmt.str
                  "whether %s runs its properties under runtest: a file its \
                   dune files include is not built"
-                 (Path.dir_display dir));
+                 (Project_index.Path.display_dir dir));
             true
       in
       let has_fuzz = Dune.File.has_rule_alias dune "fuzz" in
       let loc =
-        Location.v
-          ~file:(Context.string_of_path Path.(dir / "dune"))
+        Merlin.Location.v
+          ~file:(Project_index.Path.to_string Project_index.Path.(dir / "dune"))
           ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
       in
-      let display_dir = Path.dir_display dir in
+      let display_dir = Project_index.Path.display_dir dir in
       let issues = presence_issues ~loc display_dir ~has_runtest ~has_fuzz in
       if has_fuzz then issues @ fuzz_content_issues ~loc display_dir dune
       else issues

@@ -25,7 +25,7 @@ let dune_warning_status ctx dune_path =
    root: the actual project root for single-project repos, every subtree
    for monopam-managed monorepos. *)
 let build_roots ctx =
-  let project_root = Fpath.v (Context.project_root_path ctx) in
+  let project_root = Project_index.Path.fpath (Context.project_root ctx) in
   let roots =
     Context.index ctx |> Project_index.source_package_list
     |> List.filter (fun pkg -> not (Project_index.Package.is_anonymous pkg))
@@ -42,7 +42,7 @@ let check (ctx : Context.project) =
       Option.map
         (fun kind ->
           let display =
-            Loc.current_dir_relative (Context.fpath_of_path dune_path)
+            Loc.current_dir_relative (Project_index.Path.fpath dune_path)
           in
           let loc = Loc.in_file display in
           Issue.v ~loc { dune_path = Fpath.to_string display; kind })

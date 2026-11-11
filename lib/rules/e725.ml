@@ -1,5 +1,3 @@
-module Issue_location = Location
-
 type payload = {
   fuzz_file : string;
   expected_suite : string;
@@ -15,7 +13,7 @@ let expected_suite file =
 
 let suite_names ctx file =
   try
-    let filename = Context.string_of_path file in
+    let filename = Project_index.Path.to_string file in
     Context.file_view ctx file |> Suite.bindings ~filename
     |> List.filter_map (fun (binding : Suite.binding) -> binding.name)
   with File_view.Analysis_error _ -> []
@@ -23,9 +21,9 @@ let suite_names ctx file =
 let issue_for_suite file expected suite =
   if suite = expected then None
   else
-    let filename = Context.string_of_path file in
+    let filename = Project_index.Path.to_string file in
     let loc =
-      Issue_location.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
+      Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
         ~end_col:0
     in
     Some
@@ -37,8 +35,9 @@ let issue_for_suite file expected suite =
          })
 
 let check_file ctx filename =
-  let fp = Context.fpath_of_path filename in
-  if not (Path.has_ext ".ml" filename && File.is_in_fuzz_dir fp) then []
+  let fp = Project_index.Path.fpath filename in
+  if not (Project_index.Path.has_ext ".ml" filename && File.is_in_fuzz_dir fp)
+  then []
   else
     match expected_suite fp with
     | None -> []

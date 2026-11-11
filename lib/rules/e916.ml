@@ -53,7 +53,7 @@ let entries ctx root names =
                 (Dune.Lock.Pkg.name ~file_name e)))
 
 let check (ctx : Context.project) =
-  let root = Fpath.v (Context.project_root_path ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   if not (Fs.is_directory Fpath.(root / "dune.lock")) then []
   else
     let dune_project = Context.resolve ctx Fpath.(root / "dune-project") in
@@ -67,7 +67,7 @@ let check (ctx : Context.project) =
               (List.length names) (List.length entries));
         let loc =
           Loc.in_file
-            (Loc.current_dir_relative (Context.fpath_of_path dune_project))
+            (Loc.current_dir_relative (Project_index.Path.fpath dune_project))
         in
         Dune.Lock.unhonoured ~pins ~entries
         |> List.map (fun mismatch -> Issue.v ~loc mismatch)

@@ -14,7 +14,6 @@ let () =
       Test_build.suite;
       Test_issue.suite;
       Test_edit.suite;
-      Test_location.suite;
       Test_report.suite;
       Test_engine.suite;
       Test_engine.progress_suite;
@@ -40,7 +39,6 @@ let () =
       Test_type_kind.suite;
       Test_example.suite;
       Test_file.suite;
-      Test_path.suite;
       Test_fs.suite;
       Test_guide.suite;
       Test_profiling.suite;

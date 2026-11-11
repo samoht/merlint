@@ -16,7 +16,7 @@ let check (ctx : Context.project) =
             let basename = Fpath.(file |> rem_ext |> basename) in
             if not (is_valid basename) then
               let loc =
-                Location.v ~file:(Fpath.to_string file) ~start_line:1
+                Merlin.Location.v ~file:(Fpath.to_string file) ~start_line:1
                   ~start_col:0 ~end_line:1 ~end_col:0
               in
               Some

@@ -35,7 +35,7 @@ let check (ctx : Context.file) =
     match ctx.project_index with
     | Some idx ->
         Project_index.is_generated_source_file idx
-          (Context.fpath_of_path (Context.file_path ctx))
+          (Project_index.Path.fpath (Context.file_path ctx))
     | None -> false
   then []
   else

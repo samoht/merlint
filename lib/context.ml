@@ -8,14 +8,6 @@ exception Analysis_error = File_view.Analysis_error
 
 let fail_analysis_error fmt = Fmt.kstr (fun s -> raise (Analysis_error s)) fmt
 
-type path = Path.t
-
-let path = Path.v
-let fpath_of_path = Path.fpath
-let string_of_path = Path.to_string
-let relative_to ~root p = Path.relative_to ~root p
-let path_under = Path.under
-
 type 'a memo = { lock : Eio.Mutex.t; value : 'a Lazy.t }
 
 let memo f = { lock = Eio.Mutex.create (); value = lazy (f ()) }
@@ -34,11 +26,11 @@ type unevaluated = {
 let no_unevaluated () = { notes_lock = Eio.Mutex.create (); notes = [] }
 
 type file = {
-  filename : path;
+  filename : Project_index.Path.t;
   config : Config.t;
-  project_root : path;
-  analyze_set : path list;
-  selected_file : path -> bool;
+  project_root : Project_index.Path.t;
+  analyze_set : Project_index.Path.t list;
+  selected_file : Project_index.Path.t -> bool;
   project_index : Project_index.t option;
   view : File_view.t;
   content : string Lazy.t;
@@ -46,9 +38,9 @@ type file = {
 
 type project = {
   config : Config.t;
-  project_root : path;
-  analyze_set : path list;
-  in_analyze_set : path -> bool;
+  project_root : Project_index.Path.t;
+  analyze_set : Project_index.Path.t list;
+  in_analyze_set : Project_index.Path.t -> bool;
   executable_modules : string list memo;
   lib_modules : string list memo;
   test_modules : string list memo;
@@ -59,18 +51,21 @@ type project = {
           than about the files reads this one. It is the same index as {!index}
           when the caller narrowed nothing, and is forced only by a rule that
           reads it. *)
-  file_view_cache : path -> File_view.t;
+  file_view_cache : Project_index.Path.t -> File_view.t;
   file_views : unit -> File_view.t list;
   released : released;
-  file_content_cache : path -> string;
-  imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
+  file_content_cache : Project_index.Path.t -> string;
+  imports_of :
+    Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result;
   object_imports_of :
-    sources:path list -> path -> (string list, Merlin.Cmt.Unusable.t) result;
+    sources:Project_index.Path.t list ->
+    Project_index.Path.t ->
+    (string list, Merlin.Cmt.Unusable.t) result;
   unevaluated : unevaluated;
   index_is_partial : bool;
-  on_read : (rule:string -> path -> unit) option;
-  named : path list;
-  tracked : path list;
+  on_read : (rule:string -> Project_index.Path.t -> unit) option;
+  named : Project_index.Path.t list;
+  tracked : Project_index.Path.t list;
 }
 
 (* The files whose own rules are done, those whose own job is under way, and
@@ -93,7 +88,8 @@ let file ~analyze_set ~selected_file ~project_index ~filename ~config
     selected_file;
     project_index;
     view =
-      File_view.v ~filename:(string_of_path filename)
+      File_view.v
+        ~filename:(Project_index.Path.to_string filename)
         ~content:(lazy (load_content ()))
         ~typedtree:(fun () -> Ok None)
         ();
@@ -134,7 +130,7 @@ let memoize_content make =
     Eio.Mutex.use_rw ~protect:false lock (fun () -> Hashtbl.replace cache key v)
   in
   fun filename ->
-    let key = string_of_path filename in
+    let key = Project_index.Path.to_string filename in
     match find key with
     | Some content -> content
     | None ->
@@ -163,21 +159,17 @@ let memoize_file_view make =
         Hashtbl.fold (fun _ view acc -> view :: acc) cache [])
   in
   ( (fun filename ->
-      let key = string_of_path filename in
+      let key = Project_index.Path.to_string filename in
       match find key with
       | Some view -> view
       | None -> store key (make filename)),
     views )
 
 let resolve (ctx : project) filename =
-  path_under ~root:ctx.project_root (Fpath.to_string filename)
-
-let resolve_path ctx filename = string_of_path (resolve ctx filename)
+  Project_index.Path.under ~root:ctx.project_root (Fpath.to_string filename)
 
 let resolve_file (ctx : file) filename =
-  path_under ~root:ctx.project_root (Fpath.to_string filename)
-
-let resolve_file_path ctx filename = string_of_path (resolve_file ctx filename)
+  Project_index.Path.under ~root:ctx.project_root (Fpath.to_string filename)
 
 let test_module_of_file f =
   if File_kind.is_ml f then
@@ -268,7 +260,7 @@ let project ?file_view ?file_content ?imports ?object_imports
   let file_view_cache, file_views =
     let make =
       Option.value file_view ~default:(fun filename ->
-          default_file_view (string_of_path filename))
+          default_file_view (Project_index.Path.to_string filename))
     in
     memoize_file_view make
   in
@@ -276,7 +268,8 @@ let project ?file_view ?file_content ?imports ?object_imports
     memoize_content (fun filename ->
         match file_content with
         | Some make -> make filename
-        | None -> default_load_content (string_of_path filename) ())
+        | None ->
+            default_load_content (Project_index.Path.to_string filename) ())
   in
   {
     config;
@@ -308,17 +301,17 @@ let project ?file_view ?file_content ?imports ?object_imports
       | None ->
           fun file ->
             Merlin.Cmt.imports
-              ~root_dir:(string_of_path project_root)
-              (string_of_path file));
+              ~root_dir:(Project_index.Path.to_string project_root)
+              (Project_index.Path.to_string file));
     object_imports_of =
       (match object_imports with
       | Some f -> f
       | None ->
           fun ~sources dir ->
             Merlin.Cmt.object_imports
-              ~root_dir:(string_of_path project_root)
-              ~sources:(List.map string_of_path sources)
-              (string_of_path dir));
+              ~root_dir:(Project_index.Path.to_string project_root)
+              ~sources:(List.map Project_index.Path.to_string sources)
+              (Project_index.Path.to_string dir));
     unevaluated = no_unevaluated ();
     index_is_partial;
     on_read;
@@ -349,20 +342,21 @@ let view ctx = ctx.view
 let content ctx = Lazy.force ctx.content
 let values ctx = File_view.values ctx.view
 let file_path ctx = ctx.filename
-let filename ctx = string_of_path ctx.filename
-let project_root_string (ctx : file) = string_of_path ctx.project_root
+let filename ctx = Project_index.Path.to_string ctx.filename
+
+let project_root_string (ctx : file) =
+  Project_index.Path.to_string ctx.project_root
 
 let project_relative_file (ctx : file) =
-  relative_to ~root:ctx.project_root ctx.filename
+  Project_index.Path.relative_to ~root:ctx.project_root ctx.filename
 
 let analyze_set ctx = ctx.analyze_set
 let named ctx = ctx.named
 let tracked ctx = ctx.tracked
 let project_root ctx = ctx.project_root
-let project_root_path (ctx : project) = string_of_path ctx.project_root
 
 let project_relative_path (ctx : project) path =
-  relative_to ~root:ctx.project_root path
+  Project_index.Path.relative_to ~root:ctx.project_root path
 
 let executable_modules ctx = force_memo ctx.executable_modules
 let lib_modules ctx = force_memo ctx.lib_modules
@@ -378,8 +372,8 @@ let fuzz_dirs ctx =
         List.find_opt
           (fun f -> Fpath.has_ext ".ml" f && File.is_in_fuzz_dir f)
           exe.files
-        |> Option.map (fun f -> Path.parent (resolve ctx f)))
-  |> List.sort_uniq Path.compare
+        |> Option.map (fun f -> Project_index.Path.parent (resolve ctx f)))
+  |> List.sort_uniq Project_index.Path.compare
 
 let note_read ctx ~rule filename =
   match ctx.on_read with Some f -> f ~rule filename | None -> ()
@@ -399,7 +393,7 @@ let borrowed_key : (string * File_view.t) list ref Eio.Fiber.key =
 let file_view ctx filename =
   noted ctx filename;
   let view = ctx.file_view_cache filename in
-  let key = string_of_path filename in
+  let key = Project_index.Path.to_string filename in
   (match Eio.Fiber.get borrowed_key with
   | Some borrowed -> borrowed := (key, view) :: !borrowed
   | None ->
@@ -412,7 +406,7 @@ let finished ctx filename =
   let r = ctx.released in
   let late =
     Mutex.protect r.lock (fun () ->
-        Hashtbl.replace r.finished (string_of_path filename) ();
+        Hashtbl.replace r.finished (Project_index.Path.to_string filename) ();
         let late = r.late in
         r.late <- [];
         late)
@@ -425,7 +419,7 @@ let finished ctx filename =
    tree per job under way rather than one per unit read. *)
 let job ctx ?file f =
   let r = ctx.released in
-  let own = Option.map string_of_path file in
+  let own = Option.map Project_index.Path.to_string file in
   Option.iter
     (fun key ->
       Mutex.protect r.lock (fun () -> Hashtbl.replace r.running key ()))

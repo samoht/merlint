@@ -19,10 +19,10 @@ let check (ctx : Context.project) =
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
       if d.has_test_ml then
-        let path = Path.(d.path / "test.ml") in
+        let path = Project_index.Path.(d.path / "test.ml") in
         let view = Context.file_view ctx path in
         if hand_rolled_csv view then
-          let loc = Location.in_file (Interop.display_child d "test.ml") in
+          let loc = Loc.in_file (Fpath.v (Interop.display_child d "test.ml")) in
           Some (Issue.v ~loc { dir = Interop.display d })
         else None
       else None)

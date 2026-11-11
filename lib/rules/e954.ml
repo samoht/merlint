@@ -27,7 +27,7 @@ let check (ctx : Context.project) (m : Protocol_modules.machine_module) =
               | FV.Item.Value -> Some (FV.Item.name item)
               | _ -> None)
         in
-        let loc = Location.in_file (Context.string_of_path m.file) in
+        let loc = Loc.in_file (Fpath.v (Project_index.Path.to_string m.file)) in
         let issue missing = Issue.v ~loc { module_ = m.module_name; missing } in
         let missing_incoming =
           if List.mem "incoming" names then [] else [ issue "incoming" ]

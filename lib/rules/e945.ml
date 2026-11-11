@@ -47,14 +47,15 @@ let references_sibling_codec view =
    order. *)
 let check (ctx : Context.file) =
   let file = Context.file_path ctx in
-  let base = Path.basename file in
+  let base = Project_index.Path.basename file in
   let is_ast = base = "value.ml" || base = "message.ml" in
   let has_codec_sibling () =
-    Fs.file_exists (Path.fpath Path.(parent file / "codec.ml"))
+    Fs.file_exists
+      (Project_index.Path.fpath Project_index.Path.(parent file / "codec.ml"))
   in
   if (not is_ast) || not (has_codec_sibling ()) then []
   else if references_sibling_codec (Context.view ctx) then
-    [ Issue.v ~loc:(Location.in_file (Path.to_string file)) () ]
+    [ Issue.v ~loc:(Loc.in_file (Project_index.Path.fpath file)) () ]
   else []
 
 let pp ppf () =

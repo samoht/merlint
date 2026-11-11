@@ -1,5 +1,3 @@
-module Issue_location = Location
-
 type finding = {
   file : string;
   line : int;
@@ -42,7 +40,8 @@ let suggestion_for = function
 let scan_file ctx ~filename =
   let view = Context.file_view ctx filename in
   let display_filename =
-    Loc.current_dir_relative (Context.fpath_of_path filename) |> Fpath.to_string
+    Loc.current_dir_relative (Project_index.Path.fpath filename)
+    |> Fpath.to_string
   in
   let findings = ref [] in
   File_view.iter_applications view (fun call ->
@@ -84,7 +83,7 @@ let library_ml_files ctx lib =
 
 (* One unit per [.ml] of a library of an I/O-free package: the file and the
    package's opam file, where the finding is reported. *)
-type lib_file = { package : string; opam : string; ml : Context.path }
+type lib_file = { package : string; opam : string; ml : Project_index.Path.t }
 
 let enumerate (ctx : Context.project) =
   let module P = Project_index.Package in
@@ -108,7 +107,7 @@ let check ctx { package; opam; ml } =
   match scan_file ctx ~filename:ml with
   | [] -> []
   | findings ->
-      [ Issue.v ~loc:(Issue_location.in_file opam) { package; findings } ]
+      [ Issue.v ~loc:(Loc.in_file (Fpath.v opam)) { package; findings } ]
 
 let pp_finding ppf { file; line; col; ident; suggestion } =
   Fmt.pf ppf "%s:%d:%d ambient clock [%s] in lib code: %s" file line col ident

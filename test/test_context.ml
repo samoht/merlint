@@ -2,11 +2,11 @@ let dummy_index = lazy (failwith "Project_index not built in tests")
 
 let test_create_project () =
   let config = Merlint.Config.default in
-  let project_root = Merlint.Context.path (Sys.getcwd ()) in
+  let project_root = Project_index.Path.v (Sys.getcwd ()) in
   let analyze_set =
     [
-      Merlint.Context.path_under ~root:project_root "foo.ml";
-      Merlint.Context.path_under ~root:project_root "bar.ml";
+      Project_index.Path.under ~root:project_root "foo.ml";
+      Project_index.Path.under ~root:project_root "bar.ml";
     ]
   in
   let ctx =
@@ -15,29 +15,29 @@ let test_create_project () =
   in
   Alcotest.(check string)
     "project root" (Sys.getcwd ())
-    (Merlint.Context.project_root_path ctx);
+    (Project_index.Path.to_string (Merlint.Context.project_root ctx));
   Alcotest.(check (list string))
     "files to analyze"
-    (List.map Merlint.Context.string_of_path analyze_set)
-    (Merlint.Context.analyze_set ctx |> List.map Merlint.Context.string_of_path)
+    (List.map Project_index.Path.to_string analyze_set)
+    (Merlint.Context.analyze_set ctx |> List.map Project_index.Path.to_string)
 
 (* path_under accepts a relative path under a relative "." root (the project
    root the engine uses when invoked as "."), canonicalises it to an absolute
    path, and still rejects a path that escapes the root. *)
 let test_path_under_relative_root () =
-  let root = Merlint.Context.path "." in
-  let p = Merlint.Context.path_under ~root "bottler/bin/cmd_build.ml" in
+  let root = Project_index.Path.v "." in
+  let p = Project_index.Path.under ~root "bottler/bin/cmd_build.ml" in
   Alcotest.(check string)
     "under-root path is canonical absolute"
-    (Merlint.Context.string_of_path
-       (Merlint.Context.path "bottler/bin/cmd_build.ml"))
-    (Merlint.Context.string_of_path p);
+    (Project_index.Path.to_string
+       (Project_index.Path.v "bottler/bin/cmd_build.ml"))
+    (Project_index.Path.to_string p);
   Alcotest.check_raises "escaping path rejected"
     (Fmt.kstr
        (fun msg -> Invalid_argument msg)
        "Path: %S escapes %S" "../escape.ml"
-       (Merlint.Context.string_of_path root))
-    (fun () -> ignore (Merlint.Context.path_under ~root "../escape.ml"))
+       (Project_index.Path.to_string root))
+    (fun () -> ignore (Project_index.Path.under ~root "../escape.ml"))
 
 let test_analysis_error () =
   let result =
@@ -49,15 +49,13 @@ let test_analysis_error () =
 let test_cache_canonicalizes_keys () =
   Eio_main.run @@ fun _env ->
   let config = Merlint.Config.default in
-  let project_root = Merlint.Context.path (Sys.getcwd ()) in
-  let analyze_set =
-    [ Merlint.Context.path_under ~root:project_root "foo.ml" ]
-  in
+  let project_root = Project_index.Path.v (Sys.getcwd ()) in
+  let analyze_set = [ Project_index.Path.under ~root:project_root "foo.ml" ] in
   let created = ref 0 in
   let file_view filename =
     incr created;
     Merlint.File_view.v
-      ~filename:(Merlint.Context.string_of_path filename)
+      ~filename:(Project_index.Path.to_string filename)
       ~content:(lazy "")
       ~typedtree:(fun () -> Ok None)
       ()
@@ -68,11 +66,11 @@ let test_cache_canonicalizes_keys () =
   in
   let a =
     Merlint.Context.file_view ctx
-      (Merlint.Context.path_under ~root:project_root "./foo.ml")
+      (Project_index.Path.under ~root:project_root "./foo.ml")
   in
   let b =
     Merlint.Context.file_view ctx
-      (Merlint.Context.path_under ~root:project_root "foo.ml")
+      (Project_index.Path.under ~root:project_root "foo.ml")
   in
   Alcotest.(check bool) "same cached view" true (a == b);
   Alcotest.(check int) "created once" 1 !created
@@ -81,13 +79,13 @@ let test_cache_canonicalizes_keys () =
    the path's typed tree once: the loser takes the winner's view. *)
 let test_file_view_race_reads_once () =
   Eio_main.run @@ fun _env ->
-  let project_root = Merlint.Context.path (Sys.getcwd ()) in
-  let foo = Merlint.Context.path_under ~root:project_root "foo.ml" in
+  let project_root = Project_index.Path.v (Sys.getcwd ()) in
+  let foo = Project_index.Path.under ~root:project_root "foo.ml" in
   let reads = ref 0 in
   let file_view filename =
     let view =
       Merlint.File_view.v
-        ~filename:(Merlint.Context.string_of_path filename)
+        ~filename:(Project_index.Path.to_string filename)
         ~content:(lazy "")
         ~typedtree:(fun () ->
           incr reads;
@@ -115,9 +113,9 @@ let test_file_view_race_reads_once () =
 (* Two files, [a.ml] and [b.ml], whose views load an empty typedtree, and a
    reader forcing one view's tree. *)
 let two_files () =
-  let project_root = Merlint.Context.path (Sys.getcwd ()) in
-  let a = Merlint.Context.path_under ~root:project_root "a.ml" in
-  let b = Merlint.Context.path_under ~root:project_root "b.ml" in
+  let project_root = Project_index.Path.v (Sys.getcwd ()) in
+  let a = Project_index.Path.under ~root:project_root "a.ml" in
+  let b = Project_index.Path.under ~root:project_root "b.ml" in
   let tree =
     `Implementation
       {
@@ -128,7 +126,7 @@ let two_files () =
   in
   let file_view filename =
     Merlint.File_view.v
-      ~filename:(Merlint.Context.string_of_path filename)
+      ~filename:(Project_index.Path.to_string filename)
       ~content:(lazy "")
       ~typedtree:(fun () -> Ok (Some (tree, Merlin.Recorded)))
       ()

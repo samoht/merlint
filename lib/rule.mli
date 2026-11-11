@@ -49,7 +49,7 @@ type 'a scope =
       -> 'a scope
   | Project_files : {
       enumerate : Context.project -> 'unit list;
-      files : 'unit -> Context.path list;
+      files : 'unit -> Project_index.Path.t list;
       check : Context.project -> 'unit -> 'a Issue.t list;
     }
       -> 'a scope
@@ -205,7 +205,7 @@ module Run : sig
   val message : result -> string
   (** [message result] renders the issue message without its source location. *)
 
-  val location : result -> Location.t option
+  val location : result -> Merlin.Location.t option
   (** [location result] returns location. *)
 
   val measure : result -> int option

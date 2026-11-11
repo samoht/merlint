@@ -37,15 +37,15 @@ let test_reads_through_project () =
   let asked = ref [] in
   let object_imports ~sources obj_dir =
     let rel p =
-      Merlint.Context.relative_to ~root:(Merlint.Context.path dir) p
+      Project_index.Path.relative_to ~root:(Project_index.Path.v dir) p
     in
     asked := (rel obj_dir, List.map rel sources) :: !asked;
     Ok []
   in
   let ctx =
     Merlint.Context.project ~config:Merlint.Config.default
-      ~project_root:(Merlint.Context.path dir)
-      ~analyze_set:[ Merlint.Context.path (Filename.concat dir "lib/app.ml") ]
+      ~project_root:(Project_index.Path.v dir)
+      ~analyze_set:[ Project_index.Path.v (Filename.concat dir "lib/app.ml") ]
       ~index:(lazy index)
       ~object_imports ()
   in
@@ -60,8 +60,8 @@ let closure_findings dir index units =
   let source = Fpath.(v dir / "lib" / "app.ml") in
   let ctx =
     Merlint.Context.project ~config:Merlint.Config.default
-      ~project_root:(Merlint.Context.path dir)
-      ~analyze_set:[ Merlint.Context.path (Fpath.to_string source) ]
+      ~project_root:(Project_index.Path.v dir)
+      ~analyze_set:[ Project_index.Path.v (Fpath.to_string source) ]
       ~index:(lazy index)
       ~object_imports:(fun ~sources:_ _ -> Ok units)
       ()
@@ -115,11 +115,11 @@ let test_target_declarations stanzas expected () =
   with_project ~files @@ fun dir index ->
   let ctx =
     Merlint.Context.project ~config:Merlint.Config.default
-      ~project_root:(Merlint.Context.path dir)
+      ~project_root:(Project_index.Path.v dir)
       ~analyze_set:
         (List.map
            (fun name ->
-             Merlint.Context.path Fpath.(v dir / "test" / name |> to_string))
+             Project_index.Path.v Fpath.(v dir / "test" / name |> to_string))
            [ "one.ml"; "two.ml" ])
       ~index:(lazy index)
       ~object_imports:(fun ~sources:_ _ -> Ok [])

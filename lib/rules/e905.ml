@@ -33,7 +33,9 @@ let exposed_symbol_issues ctx pkg_name mli_path =
       List.filter_map
         (fun sym ->
           if List.mem sym names then
-            let file = Fpath.(v pkg_name / Path.basename mli_path) in
+            let file =
+              Fpath.(v pkg_name / Project_index.Path.basename mli_path)
+            in
             Some (Issue.v ~loc:(Loc.in_file file) { file; symbol = sym })
           else None)
         wire_symbols

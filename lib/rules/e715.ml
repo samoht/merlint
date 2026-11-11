@@ -1,5 +1,3 @@
-module Issue_location = Location
-
 type payload = { module_ : string; runner_file : string }
 
 let log_src = Logs.Src.create "merlint.rules.e715" ~doc:"E715 rule diagnostics"
@@ -18,7 +16,7 @@ let fuzz_modules runner_file fuzz_files =
 
 let missing_include_issue runner_file fuzz_mod =
   let loc =
-    Issue_location.v
+    Merlin.Location.v
       ~file:(Fpath.to_string runner_file)
       ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
   in
@@ -39,7 +37,7 @@ let reads ctx =
   stanzas ctx
   |> List.filter_map (fun (stanza : Project_index.source_stanza) ->
       runner stanza.files)
-  |> List.map (fun file -> Context.fpath_of_path (Context.resolve ctx file))
+  |> List.map (fun file -> Project_index.Path.fpath (Context.resolve ctx file))
 
 let check_stanza ctx stanza_name files =
   let fuzz_files = fuzz_files files in

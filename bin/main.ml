@@ -289,10 +289,10 @@ module Json_report = struct
         t.reading)
     |> C.Object.seal
 
-  let position_of_location (pos : Merlint.Location.position) =
+  let position_of_location (pos : Merlin.Location.position) =
     position pos.line pos.col
 
-  let location_of_merlint (loc : Merlint.Location.t) =
+  let location_of_merlint (loc : Merlin.Location.t) =
     let file =
       Fpath.v loc.file |> Merlint.Loc.current_dir_relative |> Fpath.to_string
     in
@@ -681,10 +681,7 @@ let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
     ?remedy:(unchecked_remedy ~project_root ~repaired)
     issues rules_applied;
   match profiling with
-  | Some state ->
-      Merlint.Profiling.print_summary state;
-      Merlint.Profiling.print_rule_summary state;
-      Merlint.Profiling.print_file_summary state
+  | Some state -> Merlint.Profiling.print_summary state
   | None -> ()
 
 (* What a run was asked to read in bulk: each directory argument as written
@@ -827,7 +824,7 @@ let fix_findings ~fs ~json_output ~files_analyzed issues =
     List.iter
       (fun r ->
         Fmt.kstr relativize_rendered_issue "%a: [%s] %s"
-          Fmt.(option ~none:(any "(global)") Merlint.Location.pp)
+          Fmt.(option ~none:(any "(global)") Merlint.Loc.pp)
           (Merlint.Rule.Run.location r)
           (Merlint.Rule.Run.code r)
           (Merlint.Rule.Run.message r)

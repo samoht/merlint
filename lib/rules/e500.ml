@@ -5,7 +5,7 @@
    Several packages can share a directory (a dune-project with multiple
    [(package ...)] stanzas), so the result is deduplicated by directory. *)
 let ocamlformat_dirs (ctx : Context.project) =
-  let root = Context.fpath_of_path (Context.project_root ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   let package_dirs =
     Context.index ctx |> Project_index.source_package_list
     |> List.filter_map Project_index.Package.source_dir

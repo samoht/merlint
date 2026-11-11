@@ -77,7 +77,7 @@ let check (ctx : Context.project) =
   let scripts =
     Context.named ctx
     |> List.filter (fun p ->
-        let f = Context.fpath_of_path p in
+        let f = Project_index.Path.fpath p in
         Script.is_script f
         && not (Script.kept ~tracked:(Hashtbl.mem tracked_rel) (rel p)))
   in
@@ -93,21 +93,23 @@ let check (ctx : Context.project) =
       let wanted = Hashtbl.create 64 in
       List.iter
         (fun p ->
-          Hashtbl.replace wanted (Fpath.basename (Context.fpath_of_path p)) ())
+          Hashtbl.replace wanted
+            (Fpath.basename (Project_index.Path.fpath p))
+            ())
         scripts;
       let scripts_rel = List.map (fun p -> (p, rel p)) scripts in
       let namers = Hashtbl.create 64 in
       Hashtbl.iter
         (fun r p ->
           if List.exists (fun (_, s) -> in_scope ~script:s r) scripts_rel then
-            match read_caller (Context.fpath_of_path p) with
+            match read_caller (Project_index.Path.fpath p) with
             | None -> ()
             | Some content ->
                 names ~wanted content (fun tok -> Hashtbl.add namers tok r))
         tracked_rel;
       List.filter_map
         (fun (p, s) ->
-          let base = Fpath.basename (Context.fpath_of_path p) in
+          let base = Fpath.basename (Project_index.Path.fpath p) in
           let called =
             List.exists
               (fun r -> r <> s && in_scope ~script:s r)
@@ -116,7 +118,8 @@ let check (ctx : Context.project) =
           if called then None
           else
             let loc =
-              Loc.in_file (Loc.current_dir_relative (Context.fpath_of_path p))
+              Loc.in_file
+                (Loc.current_dir_relative (Project_index.Path.fpath p))
             in
             Some (Issue.v ~loc { script = s }))
         scripts_rel

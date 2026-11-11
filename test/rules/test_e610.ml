@@ -52,7 +52,7 @@ let test_scan_holds_one_tree () =
     let self = ref None in
     let view =
       M.File_view.v
-        ~filename:(M.Context.string_of_path filename)
+        ~filename:(Project_index.Path.to_string filename)
         ~content:(lazy "")
         ~typedtree:(fun () ->
           incr reads;
@@ -66,8 +66,8 @@ let test_scan_holds_one_tree () =
   in
   let ctx =
     M.Context.project ~config:M.Config.default
-      ~project_root:(M.Context.path (Fpath.to_string root))
-      ~analyze_set:[ M.Context.path (Fpath.to_string test_file) ]
+      ~project_root:(Project_index.Path.v (Fpath.to_string root))
+      ~analyze_set:[ Project_index.Path.v (Fpath.to_string test_file) ]
       ~index:(lazy index)
       ~file_view ()
   in
@@ -113,7 +113,8 @@ let test_composed_imports () =
     ];
   let index = Project_index.build ~installed:Skip ~fs ~monorepo:root () in
   let file =
-    M.Context.path Fpath.(to_string (root / "test" / "test_composition.ml"))
+    Project_index.Path.v
+      Fpath.(to_string (root / "test" / "test_composition.ml"))
   in
   let tree =
     `Implementation
@@ -125,7 +126,7 @@ let test_composed_imports () =
   in
   let file_view filename =
     M.File_view.v
-      ~filename:(M.Context.string_of_path filename)
+      ~filename:(Project_index.Path.to_string filename)
       ~content:(lazy "")
       ~typedtree:(fun () -> Ok (Some (tree, Merlin.Recorded)))
       ()
@@ -133,7 +134,8 @@ let test_composed_imports () =
   let findings imports =
     let ctx =
       M.Context.project ~config:M.Config.default
-        ~project_root:(M.Context.path temporary) ~analyze_set:[ file ]
+        ~project_root:(Project_index.Path.v temporary)
+        ~analyze_set:[ file ]
         ~index:(lazy index)
         ~file_view
         ~imports:(fun _ -> imports)

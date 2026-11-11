@@ -27,7 +27,7 @@ let pp_dep ppf = function
   | Other -> Fmt.string ppf "(...)"
 
 let check_dir ctx dir =
-  let file = Path.(dir / "dune") in
+  let file = Project_index.Path.(dir / "dune") in
   try
     match
       Dune.of_string (Dune.Codec.file ()) (Context.file_content ctx file)
@@ -35,8 +35,8 @@ let check_dir ctx dir =
     | Error _ -> []
     | Ok dune ->
         let loc =
-          Location.v
-            ~file:(Context.string_of_path file)
+          Merlin.Location.v
+            ~file:(Project_index.Path.to_string file)
             ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
         in
         Dune.File.rules dune
@@ -52,7 +52,7 @@ let check_dir ctx dir =
                 |> List.map (fun dep ->
                     Issue.v ~loc
                       {
-                        dune_file = Context.string_of_path file;
+                        dune_file = Project_index.Path.to_string file;
                         aliases;
                         dep = Fmt.str "%a" pp_dep dep;
                       }))

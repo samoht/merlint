@@ -22,7 +22,7 @@ let rec pages dir rel =
     (Fs.readdir_or_empty dir)
 
 let check (ctx : Context.project) =
-  let root = Context.fpath_of_path (Context.project_root ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   List.concat_map
     (fun pkg ->
       let cram = Fpath.(root / pkg / "test" / "cram") in

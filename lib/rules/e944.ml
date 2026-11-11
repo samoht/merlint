@@ -146,7 +146,7 @@ let code = "E944"
 
 let check (ctx : Context.project) =
   let index = Context.index ctx in
-  let stale_loc = Location.in_file table_file in
+  let stale_loc = Loc.in_file (Fpath.v table_file) in
   let stale =
     self_check_warnings index |> List.map (fun p -> Issue.v ~loc:stale_loc p)
   in

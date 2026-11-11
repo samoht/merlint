@@ -1,4 +1,3 @@
-module Issue_location = Location
 module T = Ocaml_typing.Typedtree
 
 type issue_type =
@@ -42,7 +41,7 @@ let extract_suite_name_of_expr (expr : T.expression) =
 let suite_issue ~filename ~expected_name
     ((suite_name, name_loc) : string * Ocaml_parsing.Location.t) =
   let loc =
-    Issue_location.v ~file:filename
+    Merlin.Location.v ~file:filename
       ~start_line:name_loc.Ocaml_parsing.Location.loc_start.pos_lnum
       ~start_col:0 ~end_line:name_loc.Ocaml_parsing.Location.loc_start.pos_lnum
       ~end_col:80

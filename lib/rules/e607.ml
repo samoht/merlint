@@ -11,8 +11,8 @@ let issue_for_non_primary mod_to_libs primary_lib file =
   match (ml_module file, library_for_file mod_to_libs file) with
   | Some basename, Some lib when lib <> primary_lib ->
       let loc =
-        Location.v ~file:(Fpath.to_string file) ~start_line:1 ~start_col:0
-          ~end_line:1 ~end_col:0
+        Merlin.Location.v ~file:(Fpath.to_string file) ~start_line:1
+          ~start_col:0 ~end_line:1 ~end_col:0
       in
       Some (Issue.v ~loc { test_module = basename; library_name = lib })
   | _ -> None

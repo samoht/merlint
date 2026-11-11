@@ -5,28 +5,6 @@ exception Analysis_error of string
 (** Raised when analysis fails (e.g., Merlint_backend error, file read error).
 *)
 
-type path = Path.t
-(** A canonical merlint path; an alias of {!Path.t}. Use the {!Path} module's
-    operations on values of this type. *)
-
-val path : string -> path
-(** [path s] is the canonical path for [s]. *)
-
-val path_under : root:path -> string -> path
-(** [path_under ~root s] resolves [s] under [root], raising [Invalid_argument]
-    if it escapes [root]. *)
-
-val fpath_of_path : path -> Fpath.t
-(** [fpath_of_path p] returns [p] as an {!Fpath.t}. *)
-
-val string_of_path : path -> string
-(** [string_of_path p] returns [p]'s canonical string for external APIs and
-    diagnostics. *)
-
-val relative_to : root:path -> path -> string
-(** [relative_to ~root p] is [p] relative to [root] for display, or its absolute
-    string when [p] is not below [root]. *)
-
 type 'a memo
 (** Opaque project memo. Values are forced only through Context accessors, so
     project rules cannot accidentally bypass the shared cache lock. *)
@@ -38,11 +16,12 @@ type unevaluated
     concurrently and share this value, so it carries its own lock. *)
 
 type file = {
-  filename : path;  (** The current file being analyzed. *)
+  filename : Project_index.Path.t;  (** The current file being analyzed. *)
   config : Config.t;  (** The merlint configuration. *)
-  project_root : path;  (** The project root directory. *)
-  analyze_set : path list;  (** The source files selected for this run. *)
-  selected_file : path -> bool;
+  project_root : Project_index.Path.t;  (** The project root directory. *)
+  analyze_set : Project_index.Path.t list;
+      (** The source files selected for this run. *)
+  selected_file : Project_index.Path.t -> bool;
       (** [selected_file file] is true when [file] is selected for this run. *)
   project_index : Project_index.t option;
       (** Shared project index, when available. *)
@@ -59,12 +38,12 @@ type released
 
 type project = {
   config : Config.t;  (** The merlint configuration. *)
-  project_root : path;  (** The project root directory. *)
-  analyze_set : path list;
+  project_root : Project_index.Path.t;  (** The project root directory. *)
+  analyze_set : Project_index.Path.t list;
       (** The user's request: the source files matched by the [merlint <args>]
           command. Project-scoped rules use this to limit their scan to what was
           actually asked about, rather than walking the whole project. *)
-  in_analyze_set : path -> bool;
+  in_analyze_set : Project_index.Path.t -> bool;
       (** Fast membership query for {!analyze_set}. *)
   executable_modules : string list memo;
       (** List of executable module names (memoized). *)
@@ -78,19 +57,22 @@ type project = {
   whole_project_index : Project_index.t memo;
       (** Every package the source tree declares, whatever this run was asked
           about. See {!whole_project_index}. *)
-  file_view_cache : path -> File_view.t;
+  file_view_cache : Project_index.Path.t -> File_view.t;
       (** Project-wide memoized file views, shared by project-scoped and
           file-scoped rules. *)
   file_views : unit -> File_view.t list;
       (** Every view {!field-file_view_cache} has made so far. *)
   released : released;
-  file_content_cache : path -> string;
+  file_content_cache : Project_index.Path.t -> string;
       (** Project-wide memoized raw file bytes for text-format rules. *)
-  imports_of : path -> (string list, Merlin.Cmt.Unusable.t) result;
+  imports_of :
+    Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result;
       (** The compilation units a source's [.cmt] file records as imported. See
           {!imports}. *)
   object_imports_of :
-    sources:path list -> path -> (string list, Merlin.Cmt.Unusable.t) result;
+    sources:Project_index.Path.t list ->
+    Project_index.Path.t ->
+    (string list, Merlin.Cmt.Unusable.t) result;
       (** The compilation units the units of a Dune object directory record as
           imported. See {!object_imports}. *)
   unevaluated : unevaluated;
@@ -99,23 +81,23 @@ type project = {
   index_is_partial : bool;
       (** Whether {!field-index} was built over part of the tree only. See
           {!index_is_partial}. *)
-  on_read : (rule:string -> path -> unit) option;
+  on_read : (rule:string -> Project_index.Path.t -> unit) option;
       (** Told each file a rule takes the view or contents of. See {!as_rule}.
       *)
-  named : path list;
+  named : Project_index.Path.t list;
       (** The files the run judges by name and not by their OCaml. See {!named}.
       *)
-  tracked : path list;
+  tracked : Project_index.Path.t list;
       (** Every regular file the repository's index records. See {!tracked}. *)
 }
 
 val file :
-  analyze_set:path list ->
-  selected_file:(path -> bool) ->
+  analyze_set:Project_index.Path.t list ->
+  selected_file:(Project_index.Path.t -> bool) ->
   project_index:Project_index.t option ->
-  filename:path ->
+  filename:Project_index.Path.t ->
   config:Config.t ->
-  project_root:path ->
+  project_root:Project_index.Path.t ->
   load_content:(unit -> string) ->
   file
 (** [file ~analyze_set ~selected_file ~project_index ~filename ~config
@@ -123,12 +105,12 @@ val file :
     invoked on first access; rules that don't touch source data pay nothing. *)
 
 val file_with_view :
-  analyze_set:path list ->
-  selected_file:(path -> bool) ->
+  analyze_set:Project_index.Path.t list ->
+  selected_file:(Project_index.Path.t -> bool) ->
   project_index:Project_index.t option ->
-  filename:path ->
+  filename:Project_index.Path.t ->
   config:Config.t ->
-  project_root:path ->
+  project_root:Project_index.Path.t ->
   view:File_view.t ->
   load_content:(unit -> string) ->
   file
@@ -137,19 +119,21 @@ val file_with_view :
     existing shared {!File_view.t}. *)
 
 val project :
-  ?file_view:(path -> File_view.t) ->
-  ?file_content:(path -> string) ->
-  ?imports:(path -> (string list, Merlin.Cmt.Unusable.t) result) ->
+  ?file_view:(Project_index.Path.t -> File_view.t) ->
+  ?file_content:(Project_index.Path.t -> string) ->
+  ?imports:(Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result) ->
   ?object_imports:
-    (sources:path list -> path -> (string list, Merlin.Cmt.Unusable.t) result) ->
+    (sources:Project_index.Path.t list ->
+    Project_index.Path.t ->
+    (string list, Merlin.Cmt.Unusable.t) result) ->
   ?index_is_partial:bool ->
   ?whole_project_index:Project_index.t Lazy.t ->
-  ?on_read:(rule:string -> path -> unit) ->
-  ?named:path list ->
-  ?tracked:path list ->
+  ?on_read:(rule:string -> Project_index.Path.t -> unit) ->
+  ?named:Project_index.Path.t list ->
+  ?tracked:Project_index.Path.t list ->
   config:Config.t ->
-  project_root:path ->
-  analyze_set:path list ->
+  project_root:Project_index.Path.t ->
+  analyze_set:Project_index.Path.t list ->
   index:Project_index.t Lazy.t ->
   unit ->
   project
@@ -213,7 +197,7 @@ val filename : file -> string
 val project_root_string : file -> string
 (** [project_root_string f] returns [f.project_root] as a string. *)
 
-val file_path : file -> path
+val file_path : file -> Project_index.Path.t
 (** [file_path f] returns the normalized current file path. *)
 
 val project_relative_file : file -> string
@@ -221,45 +205,36 @@ val project_relative_file : file -> string
     root when possible. Use this for project-local classification such as
     [test/] and [examples/] checks. *)
 
-val resolve_file : file -> Fpath.t -> path
+val resolve_file : file -> Fpath.t -> Project_index.Path.t
 (** [resolve_file f file] resolves [file] against [f]'s project root and raises
     [Invalid_argument] if the normalized path escapes that root. *)
 
-val resolve_file_path : file -> Fpath.t -> string
-(** [resolve_file_path f file] is [resolve_file f file] as a string. *)
-
-val analyze_set : project -> path list
+val analyze_set : project -> Project_index.Path.t list
 (** [analyze_set p] is the user's analyze-set: the source files matched by the
     [merlint <args>] invocation. *)
 
-val named : project -> path list
+val named : project -> Project_index.Path.t list
 (** [named p] is every file [p]'s run judges by name rather than by its OCaml:
     each file the [merlint <args>] invocation names that is not an OCaml source,
     and each file {!tracked} holds under a directory it names, or under the root
     when it names none. *)
 
-val tracked : project -> path list
+val tracked : project -> Project_index.Path.t list
 (** [tracked p] is every regular file the index of the Git repository at [p]'s
     root records, or [[]] when the root holds no repository. *)
 
-val project_root : project -> path
+val project_root : project -> Project_index.Path.t
 (** [project_root p] is the Dune project root used for the analysis. *)
 
-val project_root_path : project -> string
-(** [project_root_path p] returns [project_root p] as a string. *)
-
-val project_relative_path : project -> path -> string
+val project_relative_path : project -> Project_index.Path.t -> string
 (** [project_relative_path p file] returns [file] relative to [p]'s project root
     when possible. *)
 
-val resolve : project -> Fpath.t -> path
+val resolve : project -> Fpath.t -> Project_index.Path.t
 (** [resolve p file] resolves [file] against [p]'s project root. Relative source
     paths accepted from the CLI or project index are normalized without
     consulting the process current directory. Raises [Invalid_argument] if the
     normalized path escapes the project root. *)
-
-val resolve_path : project -> Fpath.t -> string
-(** [resolve_path p file] is [resolve p file] as a string. *)
 
 val executable_modules : project -> string list
 (** [executable_modules project] returns executable module names. *)
@@ -274,7 +249,7 @@ val executable_stanzas : project -> Project_index.source_stanza list
 (** [executable_stanzas project] returns the executable stanzas discovered by
     the shared project index. *)
 
-val fuzz_dirs : project -> Path.t list
+val fuzz_dirs : project -> Project_index.Path.t list
 (** [fuzz_dirs project] is every directory holding an executable whose name
     starts with [fuzz] and one of whose modules lies below a directory named
     [fuzz], sorted and without duplicates. *)
@@ -289,20 +264,21 @@ val as_rule : string -> (unit -> 'a) -> 'a
     {!file_content} it takes is passed to the project's {!field-on_read} with
     [code]. *)
 
-val note_read : project -> rule:string -> path -> unit
+val note_read : project -> rule:string -> Project_index.Path.t -> unit
 (** [note_read project ~rule filename] tells the project's {!field-on_read} that
     [rule] reads [filename], for a rule that reads its file without asking
     {!file_view}. *)
 
-val file_view : project -> path -> File_view.t
+val file_view : project -> Project_index.Path.t -> File_view.t
 (** [file_view project filename] returns the shared, lazy file view for
     [filename]. *)
 
-val file_content : project -> path -> string
+val file_content : project -> Project_index.Path.t -> string
 (** [file_content project filename] returns the shared raw file bytes for
     [filename]. *)
 
-val imports : project -> path -> (string list, Merlin.Cmt.Unusable.t) result
+val imports :
+  project -> Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result
 (** [imports project filename] is the object names [filename]'s compilation unit
     imported, as {!Merlin.Cmt.imports} answers them, read through the reader the
     project was built with. *)
@@ -319,12 +295,12 @@ val object_imports :
     resolves them. The units include the modules a [(copy_files ...)] stanza or
     a rule brings into the stanza, which no source file of its directory is. *)
 
-val finished : project -> path -> unit
+val finished : project -> Project_index.Path.t -> unit
 (** [finished project filename] says [filename]'s own rules are done: its view
     lets go of its typedtree, and so does every view of a finished file a rule
     asked for since the last call. *)
 
-val job : project -> ?file:path -> (unit -> 'a) -> 'a
+val job : project -> ?file:Project_index.Path.t -> (unit -> 'a) -> 'a
 (** [job project ?file f] runs [f] as one unit of work: the rules of [file] when
     given, a project rule's job otherwise. When it ends, every view [f] asked
     for lets go of its typedtree, but for a file whose own job is under way, and

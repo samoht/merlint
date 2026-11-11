@@ -5,7 +5,7 @@ let path_segments s =
 
 let dir_of_stanza_file ctx file =
   let file = Context.resolve ctx file in
-  let dir = Path.parent file in
+  let dir = Project_index.Path.parent file in
   (dir, Context.project_relative_path ctx dir)
 
 (** Check if a fuzz/ directory is nested under a test/ directory. *)
@@ -28,7 +28,7 @@ let check (ctx : Context.project) =
         (Context.executable_stanzas ctx)
     in
     List.sort_uniq
-      (fun (a, _) (b, _) -> Path.compare a b)
+      (fun (a, _) (b, _) -> Project_index.Path.compare a b)
       (test_dirs @ exec_dirs)
   in
   List.filter_map
@@ -38,11 +38,12 @@ let check (ctx : Context.project) =
       let has_test = List.mem "test" segments in
       if has_fuzz && has_test then
         let loc =
-          Location.v
-            ~file:(Context.string_of_path Path.(dir / "dune"))
+          Merlin.Location.v
+            ~file:
+              (Project_index.Path.to_string Project_index.Path.(dir / "dune"))
             ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
         in
-        Some (Issue.v ~loc { fuzz_dir = Path.dir_display dir })
+        Some (Issue.v ~loc { fuzz_dir = Project_index.Path.display_dir dir })
       else None)
     all_dirs
 

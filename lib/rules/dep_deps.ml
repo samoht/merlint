@@ -60,13 +60,13 @@ let own_libs pkg = String_set.of_list (Project_index.Package.library_names pkg)
 let test_only_libs pkg =
   String_set.of_list (Project_index.Package.test_only_library_names pkg)
 
-(** [opam_loc pkg] is a [Location.t] pointing at line 1 column 0 of [pkg]'s
-    [.opam] file. Falls back to a bare relative [<pkg>.opam] when the index has
-    no source directory for the package. *)
+(** [opam_loc pkg] is a [Merlin.Location.t] pointing at line 1 column 0 of
+    [pkg]'s [.opam] file. Falls back to a bare relative [<pkg>.opam] when the
+    index has no source directory for the package. *)
 let opam_loc pkg =
   match Project_index.Package.opam_path pkg with
   | Some path -> Loc.in_file (Loc.current_dir_relative path)
-  | None -> Location.in_file (Project_index.Package.name pkg ^ ".opam")
+  | None -> Loc.in_file (Fpath.v (Project_index.Package.name pkg ^ ".opam"))
 
 (** [resolution_note ctx ~rule] is what a dep rule calls when the index answers
     "no package provides this name". Over a whole-project index that is an

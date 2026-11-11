@@ -71,7 +71,7 @@ let exposes_state_machine pkg =
 type machine_module = {
   package : string;
   module_name : string;
-  file : Context.path;
+  file : Project_index.Path.t;
 }
 
 let state_machine_modules ctx pkg =

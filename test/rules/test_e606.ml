@@ -53,8 +53,8 @@ let findings ~exported ~cycle ~foreign =
   let index = Project_index.build ~installed:Skip ~fs ~monorepo:root () in
   let context =
     M.Context.project ~config:M.Config.default
-      ~project_root:(M.Context.path (Fpath.to_string root))
-      ~analyze_set:[ M.Context.path (Fpath.to_string test_file) ]
+      ~project_root:(Project_index.Path.v (Fpath.to_string root))
+      ~analyze_set:[ Project_index.Path.v (Fpath.to_string test_file) ]
       ~index:(lazy index)
       ()
   in

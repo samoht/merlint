@@ -5,10 +5,13 @@ let check (ctx : Context.project) =
   List.filter_map
     (fun (d : Interop.oracle_dir) ->
       if d.has_scripts then
-        let generate_sh = Path.(d.path / "scripts" / "generate.sh") in
-        if not (Fs.file_exists (Path.fpath generate_sh)) then
+        let generate_sh =
+          Project_index.Path.(d.path / "scripts" / "generate.sh")
+        in
+        if not (Fs.file_exists (Project_index.Path.fpath generate_sh)) then
           let loc =
-            Location.in_file (Interop.display_child d "scripts/generate.sh")
+            Loc.in_file
+              (Fpath.v (Interop.display_child d "scripts/generate.sh"))
           in
           Some (Issue.v ~loc { dir = Interop.display d })
         else None

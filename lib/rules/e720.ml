@@ -33,7 +33,9 @@ let fuzz_stanzas_by_dir ctx =
   @ collect_dirs (Context.executable_stanzas ctx)
 
 let compare_key (dir, pkg) (dir', pkg') =
-  match Path.compare dir dir' with 0 -> String.compare pkg pkg' | c -> c
+  match Project_index.Path.compare dir dir' with
+  | 0 -> String.compare pkg pkg'
+  | c -> c
 
 let check (ctx : Context.project) =
   let by_dir = fuzz_stanzas_by_dir ctx in
@@ -47,14 +49,15 @@ let check (ctx : Context.project) =
       in
       if List.length stanzas > 1 then
         let loc =
-          Location.v
-            ~file:(Context.string_of_path Path.(dir / "dune"))
+          Merlin.Location.v
+            ~file:
+              (Project_index.Path.to_string Project_index.Path.(dir / "dune"))
             ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
         in
         [
           Issue.v ~loc
             {
-              directory = Path.dir_display dir;
+              directory = Project_index.Path.display_dir dir;
               package;
               stanza_names = stanzas;
             };

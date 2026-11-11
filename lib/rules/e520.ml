@@ -1,7 +1,7 @@
 type payload = { package : string }
 
 let check (ctx : Context.project) =
-  let root = Context.fpath_of_path (Context.project_root ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   let issues = ref [] in
   let packages = Fs.readdir_or_empty root in
   List.iter

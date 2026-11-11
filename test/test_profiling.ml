@@ -11,13 +11,6 @@ let test_pp () =
     "pp output contains timing" true
     (String.contains output 't')
 
-let test_reset () =
-  let state = Merlint.Profiling.v () in
-  Merlint.Profiling.reset_state state;
-  (* State should still be valid after reset *)
-  let output = Fmt.str "%a" Merlint.Profiling.pp state in
-  Alcotest.(check bool) "pp works after reset" true (String.length output > 0)
-
 (* A clock that moves only when the test says, so every duration is exact. *)
 let manual_clock () =
   let now = ref 0.0 in
@@ -66,7 +59,6 @@ let tests =
     ("load apart from the rules", `Quick, test_load_apart);
     ("create", `Quick, test_create);
     ("pp", `Quick, test_pp);
-    ("reset", `Quick, test_reset);
   ]
 
 let suite = ("profiling", tests)

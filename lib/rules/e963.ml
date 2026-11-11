@@ -72,7 +72,7 @@ let issue_for ctx (doc : Project_index.doc_file) =
                   Fpath.to_string (Loc.current_dir_relative doc.path)
                 in
                 let loc =
-                  Location.v ~file:page ~start_line:line ~start_col:0
+                  Merlin.Location.v ~file:page ~start_line:line ~start_col:0
                     ~end_line:line ~end_col:(String.length phrase)
                 in
                 Some (Issue.v ~loc { page; phrase })))

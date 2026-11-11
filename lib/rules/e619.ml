@@ -95,7 +95,7 @@ let enumerate ctx =
    files the run was asked about. *)
 let definition ctx index file =
   let path = Context.resolve ctx file in
-  let filename = Context.string_of_path path in
+  let filename = Project_index.Path.to_string path in
   match Suite.bindings ~filename (Context.file_view ctx path) with
   | [] -> None
   | (binding : Suite.binding) :: _ as suites ->

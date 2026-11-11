@@ -1,5 +1,3 @@
-module Issue_location = Location
-
 type payload = { filename : string; module_name : string }
 
 let uses_fuzz_module_suites view =
@@ -21,20 +19,20 @@ let check ctx =
   let files = Context.analyze_set ctx in
   List.concat_map
     (fun filename ->
-      let fp = Context.fpath_of_path filename in
+      let fp = Project_index.Path.fpath filename in
       if
-        Path.has_ext ".ml" filename
+        Project_index.Path.has_ext ".ml" filename
         && File.is_in_fuzz_dir fp
         && Fpath.(fp |> rem_ext |> basename) = "fuzz"
       then
         try
           let view = Context.file_view ctx filename in
-          let filename = Context.string_of_path filename in
+          let filename = Project_index.Path.to_string filename in
           if inline_tests_without_delegation view then
             [
               Issue.v
                 ~loc:
-                  (Issue_location.v ~file:filename ~start_line:1 ~start_col:0
+                  (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
                      ~end_line:1 ~end_col:0)
                 { filename; module_name = "fuzz" };
             ]

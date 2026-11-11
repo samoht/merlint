@@ -39,9 +39,9 @@ val test_only_libs : Project_index.Package.t -> String_set.t
     references in the source tree are from [(test ...)] / [(tests ...)] stanzas.
 *)
 
-val opam_loc : Project_index.Package.t -> Location.t
-(** [opam_loc pkg] is a [Location.t] pointing at the start of [pkg]'s [.opam]
-    file. *)
+val opam_loc : Project_index.Package.t -> Merlin.Location.t
+(** [opam_loc pkg] is a [Merlin.Location.t] pointing at the start of [pkg]'s
+    [.opam] file. *)
 
 val resolution_note : Context.project -> rule:string -> string -> unit
 (** [resolution_note ctx ~rule question] is the sink a dep rule hands its

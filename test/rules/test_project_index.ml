@@ -54,7 +54,7 @@ let with_fixture ~allow_empty ~artifact ~other_empty ~test_tool f =
       in
       let ctx =
         Merlint.Context.project ~config:Merlint.Config.default
-          ~project_root:(Merlint.Context.path dir) ~analyze_set:[]
+          ~project_root:(Project_index.Path.v dir) ~analyze_set:[]
           ~index:(lazy index)
           ()
       in

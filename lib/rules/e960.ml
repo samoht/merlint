@@ -30,7 +30,7 @@ let shape basename =
 let check (ctx : Context.project) =
   Context.named ctx
   |> List.filter_map (fun p ->
-      let f = Context.fpath_of_path p in
+      let f = Project_index.Path.fpath p in
       Context.note_read ctx ~rule:code p;
       match shape (Fpath.basename f) with
       | None -> None

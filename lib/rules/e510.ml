@@ -81,8 +81,8 @@ let issue ctx =
     |> Filename.remove_extension |> String.capitalize_ascii
   in
   let loc =
-    let pos = { Location.line = 1; col = 0 } in
-    { Location.file = Context.filename ctx; start = pos; end_ = pos }
+    let pos = { Merlin.Location.line = 1; col = 0 } in
+    { Merlin.Location.file = Context.filename ctx; start = pos; end_ = pos }
   in
   Issue.v ~loc { module_name }
 

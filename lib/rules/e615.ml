@@ -1,5 +1,3 @@
-module Issue_location = Location
-
 type payload = { module_ : string; runner_file : string }
 
 let log_src = Logs.Src.create "merlint.rules.e615" ~doc:"E615 rule diagnostics"
@@ -58,7 +56,7 @@ let test_modules env (test_stanza : Project_index.source_stanza) test_file =
 
 let missing_issue test_file test_mod =
   let loc =
-    Issue_location.v
+    Merlin.Location.v
       ~file:(Fpath.to_string test_file)
       ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
   in

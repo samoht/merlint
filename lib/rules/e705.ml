@@ -3,14 +3,14 @@ type payload = { filename : string; module_name : string }
 (** Check if a fuzz_*.mli file exports only suite with correct type. *)
 let is_in_private_library ctx index filename =
   ignore ctx;
-  File.is_in_private_library_path index (Context.fpath_of_path filename)
+  File.is_in_private_library index (Project_index.Path.fpath filename)
 
 let check_fuzz_mli_file ctx index filename view =
-  let fp = Context.fpath_of_path filename in
-  let filename_s = Context.string_of_path filename in
-  let basename = Path.basename filename in
+  let fp = Project_index.Path.fpath filename in
+  let filename_s = Project_index.Path.to_string filename in
+  let basename = Project_index.Path.basename filename in
   if
-    Path.has_ext ".mli" filename
+    Project_index.Path.has_ext ".mli" filename
     && String.starts_with ~prefix:"fuzz_" basename
     && File.is_in_fuzz_dir fp
     && (not (is_in_private_library ctx index filename))
@@ -26,7 +26,7 @@ let check_fuzz_mli_file ctx index filename view =
         [
           Issue.v
             ~loc:
-              (Location.v ~file:filename_s ~start_line:1 ~start_col:0
+              (Merlin.Location.v ~file:filename_s ~start_line:1 ~start_col:0
                  ~end_line:1 ~end_col:0)
             {
               filename = filename_s;
@@ -37,27 +37,29 @@ let check_fuzz_mli_file ctx index filename view =
 
 (** Check if fuzz_*.ml files have corresponding .mli files. *)
 let check_missing_fuzz_mli ctx index files =
-  let root = Context.project_root_path ctx in
+  let root = Project_index.Path.to_string (Context.project_root ctx) in
   List.filter_map
     (fun ml_file ->
-      let fp = Context.fpath_of_path ml_file in
-      let ml_file_s = Context.string_of_path ml_file in
-      if Path.has_ext ".ml" ml_file then
-        let basename = Path.basename ml_file in
+      let fp = Project_index.Path.fpath ml_file in
+      let ml_file_s = Project_index.Path.to_string ml_file in
+      if Project_index.Path.has_ext ".ml" ml_file then
+        let basename = Project_index.Path.basename ml_file in
         if
           String.starts_with ~prefix:"fuzz_" basename
           && File.is_in_fuzz_dir fp
           && (not (is_in_private_library ctx index ml_file))
           && not (File.is_in_examples ml_file_s)
         then
-          let mli_path = Path.(ml_file |> rem_ext |> add_ext ".mli") in
+          let mli_path =
+            Project_index.Path.(ml_file |> rem_ext |> add_ext ".mli")
+          in
           if
-            Build.source_status ~root ~index (Context.fpath_of_path mli_path)
+            Build.source_status ~root ~index (Project_index.Path.fpath mli_path)
             = Build.Missing
           then
             let loc =
-              Location.v ~file:ml_file_s ~start_line:1 ~start_col:0 ~end_line:1
-                ~end_col:0
+              Merlin.Location.v ~file:ml_file_s ~start_line:1 ~start_col:0
+                ~end_line:1 ~end_col:0
             in
             Some
               (Issue.v ~loc
@@ -77,7 +79,7 @@ let check ctx =
   let content_issues =
     List.concat_map
       (fun filename ->
-        if Path.has_ext ".mli" filename then
+        if Project_index.Path.has_ext ".mli" filename then
           try
             let view = Context.file_view ctx filename in
             check_fuzz_mli_file ctx index filename view

@@ -4,7 +4,8 @@
 
 type comment = {
   text : string;  (** The comment's body, trimmed. *)
-  loc : Location.t;  (** Where the comment itself is, for reporting on it. *)
+  loc : Merlin.Location.t;
+      (** Where the comment itself is, for reporting on it. *)
   offset : int;
       (** The byte offset in the file at which {!field-text} starts, so that an
           offset into {!field-text} plus [offset] is one into the file. *)

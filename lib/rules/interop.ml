@@ -1,7 +1,7 @@
 (** Shared helpers for E8xx interop testing rules. *)
 
 type oracle_dir = {
-  path : Context.path;
+  path : Project_index.Path.t;
   display : Fpath.t;
   package : string;
   tool : string;
@@ -20,7 +20,7 @@ let oracle_of_tool pkg interop tool =
   else
     Some
       {
-        path = Path.of_fpath path;
+        path = Project_index.Path.of_fpath path;
         display = Loc.current_dir_relative path;
         package = pkg;
         tool;
@@ -50,7 +50,9 @@ let oracle_dirs_uncached index =
   let package_oracles =
     List.concat_map (fun (name, dir) -> package_oracles name dir) package_dirs
   in
-  List.sort_uniq (fun a b -> Path.compare a.path b.path) package_oracles
+  List.sort_uniq
+    (fun a b -> Project_index.Path.compare a.path b.path)
+    package_oracles
 
 (* Cache the walk by index identity -- 10+ E8xx rules call this per run and
    the FS layout doesn't change between rule invocations. *)

@@ -12,4 +12,10 @@ let relative_to ~root path =
   else path
 
 let current_dir_relative path = relative_to ~root:(Fpath.v (Sys.getcwd ())) path
-let in_file path = Location.in_file (Fpath.to_string path)
+
+let in_file path =
+  Merlin.Location.v ~file:(Fpath.to_string path) ~start_line:1 ~start_col:0
+    ~end_line:1 ~end_col:0
+
+let pp ppf (loc : Merlin.Location.t) =
+  Fmt.pf ppf "%s:%d:%d" loc.file loc.start.line loc.start.col

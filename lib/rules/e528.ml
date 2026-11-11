@@ -36,13 +36,13 @@ let printers dune target =
   |> List.sort_uniq String.compare
 
 let check_dir ctx dir =
-  let dune_file = Path.(dir / "dune") in
+  let dune_file = Project_index.Path.(dir / "dune") in
   match parse_dune ctx dune_file with
   | None -> []
   | Some dune ->
       let loc =
-        Location.v
-          ~file:(Context.string_of_path dune_file)
+        Merlin.Location.v
+          ~file:(Project_index.Path.to_string dune_file)
           ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
       in
       Dune.File.dynamic_includes dune
@@ -50,20 +50,27 @@ let check_dir ctx dir =
           match Fpath.of_string file with
           | Error _ -> []
           | Ok f -> (
-              match Context.resolve ctx Fpath.(Path.fpath dir // f) with
+              match
+                Context.resolve ctx Fpath.(Project_index.Path.fpath dir // f)
+              with
               | exception Invalid_argument _ -> []
               | included -> (
-                  let producer = Path.parent included in
-                  match parse_dune ctx Path.(producer / "dune") with
+                  let producer = Project_index.Path.parent included in
+                  match
+                    parse_dune ctx Project_index.Path.(producer / "dune")
+                  with
                   | None -> []
                   | Some producer_dune ->
-                      printers producer_dune (Path.basename included)
+                      printers producer_dune
+                        (Project_index.Path.basename included)
                       |> List.map (fun exe ->
                           Issue.v ~loc
                             {
-                              directory = Path.dir_display dir;
+                              directory = Project_index.Path.display_dir dir;
                               file;
-                              executable = Path.display Path.(producer / exe);
+                              executable =
+                                Project_index.Path.display
+                                  Project_index.Path.(producer / exe);
                             }))))
 
 let check (ctx : Context.project) =

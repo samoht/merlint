@@ -1,7 +1,7 @@
 (** Issue types and formatting *)
 
 type 'a t = {
-  location : Location.t option;
+  location : Merlin.Location.t option;
   data : 'a;
   severity : int; (* Higher = more severe, 0 = default *)
   measure : int option;
@@ -22,7 +22,7 @@ let compare a b =
   match Int.compare b.severity a.severity with
   | 0 -> (
       match (a.location, b.location) with
-      | Some la, Some lb -> Location.compare la lb
+      | Some la, Some lb -> Merlin.Location.compare la lb
       | None, Some _ -> -1
       | Some _, None -> 1
       | None, None -> 0)
@@ -32,6 +32,6 @@ let compare a b =
 let pp pp_data ppf t =
   match t.location with
   | None -> Fmt.pf ppf "(global) %a" pp_data t.data
-  | Some loc -> Fmt.pf ppf "%a: %a" Location.pp loc pp_data t.data
+  | Some loc -> Fmt.pf ppf "%a: %a" Loc.pp loc pp_data t.data
 
 let message pp_data t = Fmt.str "%a" pp_data t.data

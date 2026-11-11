@@ -22,14 +22,14 @@ let is_test_module_basename basename =
 
 let is_library_file ctx index filename =
   let file =
-    Context.fpath_of_path (Context.resolve_file ctx (Fpath.v filename))
+    Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v filename))
   in
   Project_index.libraries_of_file index file <> []
   || Project_index.has_library_stanza_in_dir index (Fpath.parent file)
 
 let is_in_private_library ctx index filename =
-  File.is_in_private_library_path index
-    (Context.fpath_of_path (Context.resolve_file ctx (Fpath.v filename)))
+  File.is_in_private_library index
+    (Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v filename)))
 
 let rec is_list_expr (expr : T.expression) =
   match expr.exp_desc with
@@ -82,8 +82,8 @@ let check_test_mli_file ctx index filename view =
       [
         Issue.v
           ~loc:
-            (Location.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
-               ~end_col:0)
+            (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
+               ~end_line:1 ~end_col:0)
           { filename; reason = Bad_interface };
       ]
     else []
@@ -106,7 +106,7 @@ let test_ml_target ctx index ml_file =
 let missing_test_mli_issue ctx index ml_file =
   let mli_path = Filename.remove_extension ml_file ^ ".mli" in
   let mli_fpath =
-    Context.fpath_of_path (Context.resolve_file ctx (Fpath.v mli_path))
+    Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v mli_path))
   in
   let root = Context.project_root_string ctx in
   match Build.source_status ~root ~index mli_fpath with
@@ -114,7 +114,7 @@ let missing_test_mli_issue ctx index ml_file =
       None
   | Build.Missing ->
       let loc =
-        Location.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1
+        Merlin.Location.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1
           ~end_col:0
       in
       Some (Issue.v ~loc { filename = ml_file; reason = Missing_interface })
@@ -177,8 +177,8 @@ let content_issues ctx index state =
       [
         Issue.v
           ~loc:
-            (Location.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
-               ~end_col:0)
+            (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
+               ~end_line:1 ~end_col:0)
           { filename; reason = Runner_defines_inline_tests };
       ]
     else []
@@ -188,8 +188,8 @@ let content_issues ctx index state =
       [
         Issue.v
           ~loc:
-            (Location.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
-               ~end_col:0)
+            (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
+               ~end_line:1 ~end_col:0)
           { filename; reason = Runner_in_module };
       ]
     else []

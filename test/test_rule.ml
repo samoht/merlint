@@ -34,11 +34,11 @@ let test_accessors () =
 let test_issue_creation () =
   (* Test creating issues - Issue is internal to Rule module *)
   let loc =
-    Merlint.Location.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
+    Merlin.Location.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
       ~end_col:10
   in
   (* We can't create issues directly, but we can test location creation *)
-  Alcotest.(check bool) "location created" true (Merlint.Location.equal loc loc)
+  Alcotest.(check bool) "location created" true (Merlin.Location.equal loc loc)
 
 let test_run_result () =
   (* Test Run.result functions *)
@@ -54,10 +54,9 @@ let test_run_result () =
    project of seven runs the rule over that file's unit alone, and a run about
    every file runs it over all seven. *)
 let test_project_files_scoped () =
-  let root = Merlint.Context.path (Sys.getcwd ()) in
+  let root = Project_index.Path.v (Sys.getcwd ()) in
   let files =
-    List.init 7 (fun i ->
-        Fmt.kstr (Merlint.Context.path_under ~root) "m%d.ml" i)
+    List.init 7 (fun i -> Fmt.kstr (Project_index.Path.under ~root) "m%d.ml" i)
   in
   let rule =
     Merlint.Rule.v ~code:"E999" ~title:"t" ~category:Merlint.Rule.Testing
@@ -85,8 +84,8 @@ let test_project_files_scoped () =
    run about one file of a project of seven files in three stanzas runs the rule
    over the one stanza that compiles it. *)
 let test_project_files_stanza_scoped () =
-  let root = Merlint.Context.path (Sys.getcwd ()) in
-  let file i = Fmt.kstr (Merlint.Context.path_under ~root) "m%d.ml" i in
+  let root = Project_index.Path.v (Sys.getcwd ()) in
+  let file i = Fmt.kstr (Project_index.Path.under ~root) "m%d.ml" i in
   let stanzas = [ [ 0; 1 ]; [ 2; 3; 4 ]; [ 5; 6 ] ] in
   let rule =
     Merlint.Rule.v ~code:"E999" ~title:"t" ~category:Merlint.Rule.Testing

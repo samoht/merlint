@@ -33,7 +33,7 @@ let findings ~runtime ~shared ~gate =
   let index = Project_index.build ~installed:Skip ~fs ~monorepo:root () in
   let context =
     M.Context.project ~config:M.Config.default
-      ~project_root:(M.Context.path (Fpath.to_string root))
+      ~project_root:(Project_index.Path.v (Fpath.to_string root))
       ~analyze_set:[]
       ~index:(lazy index)
       ()

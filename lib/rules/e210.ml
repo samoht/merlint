@@ -57,7 +57,7 @@ let line_at content line =
   List.nth_opt lines (line - 1)
 
 let source_contains_bad_path content loc =
-  match line_at content loc.Location.start.line with
+  match line_at content loc.Merlin.Location.start.line with
   | None -> true
   | Some line ->
       let start_col = max 0 loc.start.col in
@@ -113,7 +113,7 @@ let rule =
         {
           is_good = true;
           code =
-            {|let result = Merlint.Location.v ~file:"test.ml"
+            {|let result = Merlin.Location.v ~file:"test.ml"
                    ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:10|};
         };
       ]

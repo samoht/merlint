@@ -30,12 +30,20 @@ let check (ctx : Context.file) =
     | None ->
         let count = count_cmd_v_surface (Context.view ctx) in
         if count >= 2 then
-          [ Issue.v ~loc:(Location.in_file (Context.filename ctx)) { count } ]
+          [
+            Issue.v
+              ~loc:(Loc.in_file (Fpath.v (Context.filename ctx)))
+              { count };
+          ]
         else []
     | Some identifiers ->
         let count = count_cmd_v identifiers in
         if count >= 2 then
-          [ Issue.v ~loc:(Location.in_file (Context.filename ctx)) { count } ]
+          [
+            Issue.v
+              ~loc:(Loc.in_file (Fpath.v (Context.filename ctx)))
+              { count };
+          ]
         else []
 
 let pp ppf { count } =

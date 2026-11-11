@@ -1,4 +1,3 @@
-module Issue_location = Location
 module String_set = Set.Make (String)
 
 type payload = { module_name : string; expected_test_file : Fpath.t }

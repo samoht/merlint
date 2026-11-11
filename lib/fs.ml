@@ -53,11 +53,6 @@ let file_exists path =
   stats_record.file_exists_checks <- stats_record.file_exists_checks + 1;
   Sys.file_exists (Fpath.to_string path)
 
-let with_open_in_bin path f =
-  stats_record.file_opens <- stats_record.file_opens + 1;
-  let ic = open_in_bin (Fpath.to_string path) in
-  Fun.protect ~finally:(fun () -> close_in ic) (fun () -> f ic)
-
 let with_open_in path f =
   stats_record.file_opens <- stats_record.file_opens + 1;
   let ic = open_in (Fpath.to_string path) in

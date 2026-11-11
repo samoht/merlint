@@ -40,7 +40,7 @@ type 'a scope =
       -> 'a scope
   | Project_files : {
       enumerate : Context.project -> 'unit list;
-      files : 'unit -> Context.path list;
+      files : 'unit -> Project_index.Path.t list;
       check : Context.project -> 'unit -> 'a Issue.t list;
     }
       -> 'a scope
@@ -244,6 +244,6 @@ module Run = struct
         | None, None -> 0
         | None, Some _ -> -1
         | Some _, None -> 1
-        | Some a_loc, Some b_loc -> Location.compare a_loc b_loc)
+        | Some a_loc, Some b_loc -> Merlin.Location.compare a_loc b_loc)
     | c -> c
 end

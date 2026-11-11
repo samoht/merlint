@@ -13,7 +13,7 @@ let inside ~root p =
   Fpath.is_prefix (Fpath.to_dir_path root) p || Fpath.equal root p
 
 let content ctx p =
-  try Some (Context.file_content ctx (Context.path (Fpath.to_string p)))
+  try Some (Context.file_content ctx (Project_index.Path.v (Fpath.to_string p)))
   with Sys_error _ | File_view.Analysis_error _ -> None
 
 let is_ocaml p = Fpath.has_ext ".ml" p || Fpath.has_ext ".mli" p
@@ -192,12 +192,13 @@ let check_path ctx ~root ~doc path cite =
 let issue ~doc ~display line problem =
   let file = Fpath.to_string (Loc.current_dir_relative doc) in
   let loc =
-    Location.v ~file ~start_line:line ~start_col:0 ~end_line:line ~end_col:0
+    Merlin.Location.v ~file ~start_line:line ~start_col:0 ~end_line:line
+      ~end_col:0
   in
   Issue.v ~loc { file = display; line; problem }
 
 let check_doc ctx ~root path =
-  let doc = Context.fpath_of_path path in
+  let doc = Project_index.Path.fpath path in
   match Doc_refs.kind_of_file (Fpath.to_string doc) with
   | None -> []
   | Some kind -> (
@@ -229,7 +230,7 @@ let pages ctx =
   in
   Context.named ctx
   |> List.filter (fun p ->
-      let f = Context.fpath_of_path p in
+      let f = Project_index.Path.fpath p in
       let rel = Context.project_relative_path ctx p in
       Option.is_some (Doc_refs.kind_of_file rel)
       && (not (List.exists hidden (String.split_on_char '/' rel)))
@@ -237,7 +238,7 @@ let pages ctx =
       && not (Project_index.is_vendored_path index f))
 
 let check ctx =
-  let root = Context.fpath_of_path (Context.project_root ctx) in
+  let root = Project_index.Path.fpath (Context.project_root ctx) in
   List.concat_map (check_doc ctx ~root) (pages ctx)
 
 let pp_problem ppf = function
