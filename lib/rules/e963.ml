@@ -1,103 +1,58 @@
-type payload = { page : string; phrase : string }
+type payload = { dune : string }
 
-(* A phrase that is a value's path alone, answered by its type: the toplevel
-   prints the signature the page pins. *)
-let path_phrase_re =
-  Re.compile
-    Re.(
-      seq
+let parse_dune ctx file =
+  match Dune.of_string (Dune.Codec.file ()) (Context.file_content ctx file) with
+  | Ok dune -> Some dune
+  | Error _ -> None
+  | exception (File_view.Analysis_error _ | Sys_error _) -> None
+
+(* Whether [dir], read from the project root, lies below a test/ directory. *)
+let in_test_tree ctx dir =
+  Context.project_relative_path ctx dir
+  |> String.split_on_char '/'
+  |> List.mem "test"
+
+let check_dir ctx dir =
+  if not (in_test_tree ctx dir) then []
+  else
+    let file = Project_index.Path.(dir / "dune") in
+    match parse_dune ctx file with
+    | Some dune when Dune.File.mdx_stanzas dune <> [] ->
         [
-          bos;
-          str "# ";
-          rep1 (seq [ upper; rep (alt [ wordc; char '\'' ]); char '.' ]);
-          alt [ lower; char '_' ];
-          rep (alt [ wordc; char '\'' ]);
-          str ";;";
-          rep (alt [ char ' '; char '\t' ]);
-          eos;
-        ])
-
-let typed_answer line = String.starts_with ~prefix:"- : " line
-
-(* The first phrase of [content] that prints a value's type, by its line
-   number. *)
-let printed_type content =
-  let lines = Array.of_list (String.split_on_char '\n' content) in
-  let rec go i =
-    if i + 1 >= Array.length lines then None
-    else if Re.execp path_phrase_re lines.(i) && typed_answer lines.(i + 1) then
-      Some (i + 1, lines.(i))
-    else go (i + 1)
-  in
-  go 0
-
-let is_test_page rel = List.mem "test" (Fpath.segs (Fpath.parent rel))
-
-(* The closest directory at or above [dir] that is a [test/typing/]. *)
-let rec typing_root dir =
-  let parent = Fpath.parent dir in
-  if Fpath.equal parent dir || Fpath.is_root dir then None
-  else
-    let dir' = Fpath.rem_empty_seg dir in
-    if
-      Fpath.basename dir' = "typing"
-      && Fpath.basename (Fpath.rem_empty_seg parent) = "test"
-    then Some dir'
-    else if Fpath.is_current_dir dir' || Fpath.segs dir' = [ "." ] then None
-    else typing_root parent
-
-let content ctx path =
-  try Some (Context.file_content ctx path)
-  with Sys_error _ | File_view.Analysis_error _ -> None
-
-(* [doc.path] as the project root reads it: a segment above the root is no
-   test/ or typing/ of the project's. *)
-let project_relative ctx path =
-  Fpath.v (Context.project_relative_path ctx (Context.resolve ctx path))
-
-let issue_for ctx (doc : Project_index.doc_file) =
-  let rel = project_relative ctx doc.path in
-  if not (doc.mdx && is_test_page rel) then None
-  else
-    match content ctx (Context.resolve ctx doc.path) with
-    | None -> None
-    | Some text -> (
-        match printed_type text with
-        | None -> None
-        | Some (line, phrase) -> (
-            match typing_root (Fpath.parent rel) with
-            | Some _ -> None
-            | None ->
-                let page =
-                  Fpath.to_string (Loc.current_dir_relative doc.path)
-                in
-                let loc =
-                  Merlin.Location.v ~file:page ~start_line:line ~start_col:0
-                    ~end_line:line ~end_col:(String.length phrase)
-                in
-                Some (Issue.v ~loc { page; phrase })))
+          Issue.v
+            ~loc:(Loc.in_file (Fpath.v (Project_index.Path.to_string file)))
+            { dune = Project_index.Path.display file };
+        ]
+    | Some _ | None -> []
 
 let check (ctx : Context.project) =
   let index = Context.index ctx in
-  Project_index.doc_files index
-  |> List.filter (fun (d : Project_index.doc_file) ->
-      not (Project_index.is_vendored_path index d.path))
-  |> List.sort_uniq (fun (a : Project_index.doc_file) b ->
-      Fpath.compare a.path b.path)
-  |> List.filter_map (issue_for ctx)
+  Project_index.dune_dirs index
+  |> List.filter (fun d ->
+      not
+        (Project_index.is_vendored_path index d
+        || Project_index.in_cram_test index d))
+  |> List.filter_map (fun d ->
+      match Context.resolve ctx d with
+      | d -> Some d
+      | exception Invalid_argument _ -> None)
+  |> List.concat_map (check_dir ctx)
 
-let pp ppf { page; phrase } =
+let pp ppf { dune } =
   Fmt.pf ppf
-    "%s prints a type (%s) outside a test/typing/ tree, where a package keeps \
-     the pages that pin an interface. Move the page below the package's \
-     test/typing/."
-    page phrase
+    "%s declares an mdx stanza in a test tree. mdx checks documentation, a \
+     README's or an interface's examples. Turn what its pages check into unit \
+     cases over the pure core, or cram pages for a command line's surface, \
+     and delete the stanza and its pages."
+    dune
 
 let rule =
-  Rule.v ~code:"E963" ~title:"Typing page outside test/typing" ~category:Testing
+  Rule.v ~code:"E963" ~title:"Mdx stanza in a test tree" ~category:Testing
     ~hint:
-      "A test page that prints a value's type ('# M.f;;' answered by '- : \
-       ...') pins an interface. A package keeps such pages below its \
-       test/typing/, so one alias, that tree's recursive runtest, builds every \
-       page that pins one of its interfaces, and nothing else."
+      "An mdx stanza checks the examples of a README or an interface. A page \
+       below test/ that mdx compiles, a typing page, a runtime contract or a \
+       corpus of mutants, is a test written as prose, and each stanza links a \
+       bytecode generator of its own. What it checks of a pure core becomes \
+       unit cases in the package's test suite, what it checks of a command \
+       line becomes cram pages, and the stanza goes."
     ~examples:[] ~pp (Project check)

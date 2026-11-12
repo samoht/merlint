@@ -2849,9 +2849,9 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
 <div class="error-card" id="E963">
     <div>
         <span class="error-code">E963</span>
-        <span class="error-title">Typing page outside test/typing</span>
+        <span class="error-title">Mdx stanza in a test tree</span>
     </div>
-    <div class="error-hint"><p>A test page that prints a value's type ('# M.f;;' answered by '- : ...') pins an interface. A package keeps such pages below its test/typing/, so one alias, that tree's recursive runtest, builds every page that pins one of its interfaces, and nothing else.</p></div>
+    <div class="error-hint"><p>An mdx stanza checks the examples of a README or an interface. A page below test/ that mdx compiles, a typing page, a runtime contract or a corpus of mutants, is a test written as prose, and each stanza links a bytecode generator of its own. What it checks of a pure core becomes unit cases in the package's test suite, what it checks of a command line becomes cram pages, and the stanza goes.</p></div>
 </div>
 <div class="error-card" id="E964">
     <div>

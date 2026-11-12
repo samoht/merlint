@@ -1,6 +1,6 @@
-A test page that prints a value's type pins an interface, and E963 requires
-it below a test/typing/ tree. A page outside such a tree fires; a README
-printing the same type is no test page.
+An mdx stanza checks documentation. One below a test/ directory fires; a
+README's stanza at the package root and a test/ directory holding a test
+stanza alone do not.
 
   $ merlint -r E963 bad/
   Dune root: $TESTCASE_ROOT/bad/
@@ -14,20 +14,22 @@ printing the same type is no test page.
   ✓ Documentation (0 total issues)
   ✓ Project Structure (0 total issues)
   ✗ Test Quality (1 total issues)
-    [E963] Typing page outside test/typing (1 issue)
-    A test page that prints a value's type ('# M.f;;' answered by '- : ...') pins
-    an interface. A package keeps such pages below its test/typing/, so one alias,
-    that tree's recursive runtest, builds every page that pins one of its
-    interfaces, and nothing else.
-    - bad/a/test/sig/sig.md:4:0: bad/a/test/sig/sig.md prints a type (# List.length;;) outside a test/typing/ tree, where a package keeps the pages that pin an interface. Move the page below the package's test/typing/.
+    [E963] Mdx stanza in a test tree (1 issue)
+    An mdx stanza checks the examples of a README or an interface. A page below
+    test/ that mdx compiles, a typing page, a runtime contract or a corpus of
+    mutants, is a test written as prose, and each stanza links a bytecode
+    generator of its own. What it checks of a pure core becomes unit cases in the
+    package's test suite, what it checks of a command line becomes cram pages, and
+    the stanza goes.
+    - bad/a/test/sig/dune:1:0: bad/a/test/sig/dune declares an mdx stanza in a test tree. mdx checks documentation, a README's or an interface's examples. Turn what its pages check into unit cases over the pure core, or cram pages for a command line's surface, and delete the stanza and its pages.
   ✓ Interop Testing (0 total issues)
   ✓ Code Generation (0 total issues)
   
-  ╭──────────────┬───────────────────────────────────────╮
-  │ Category     │ Issues                                │
-  ├──────────────┼───────────────────────────────────────┤
-  │ Test Quality │ 1 (1 typing page outside test/typing) │
-  ╰──────────────┴───────────────────────────────────────╯
+  ╭──────────────┬─────────────────────────────────╮
+  │ Category     │ Issues                          │
+  ├──────────────┼─────────────────────────────────┤
+  │ Test Quality │ 1 (1 mdx stanza in a test tree) │
+  ╰──────────────┴─────────────────────────────────╯
   
   
   Summary: ✗ 1 total issue (applied 1 rule)
@@ -39,7 +41,7 @@ printing the same type is no test page.
   Dune root: $TESTCASE_ROOT/good/
   Running merlint analysis...
   
-  Analyzing 0 files
+  Analyzing 1 files
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
