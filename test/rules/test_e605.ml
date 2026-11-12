@@ -136,6 +136,57 @@ let test_tests_owned_source_is_coverage () =
       Alcotest.(check (list string))
         "a tests-owned module leaves zero E605 findings" [] (run_e605 root))
 
+(* tw's DOM layout: the library [tw.dom] lives in lib/dom, and its test is no
+   [(test ...)] stanza but a [(modes js)] executable in test/dom that a
+   [runtest] rule of its own dune file runs under node. That runner is the
+   library's test, so [test/dom/test_tw_dom.ml] covers [tw_dom]; with no rule
+   running it, nothing does. *)
+let with_dom_fixture ~rule f =
+  with_temp_dir (fun root ->
+      write
+        (Filename.concat root "dune-project")
+        "(lang dune 3.21)\n(package (name tw))\n";
+      write (Filename.concat root "tw.opam") "opam-version: \"2.0\"\n";
+      write
+        (Filename.concat root "lib/dom/dune")
+        "(library (name tw_dom) (public_name tw.dom))\n";
+      write (Filename.concat root "lib/dom/tw_dom.ml") "let answer = 42\n";
+      write
+        (Filename.concat root "test/dom/dune")
+        ("(executable (name test) (modes js) (libraries tw_dom))\n" ^ rule);
+      write
+        (Filename.concat root "test/dom/test.ml")
+        "let () = Test_tw_dom.run ()\n";
+      write
+        (Filename.concat root "test/dom/test_tw_dom.ml")
+        "let run () = assert (Tw_dom.answer = 42)\n";
+      f root)
+
+let test_js_runner_is_coverage () =
+  with_dom_fixture
+    ~rule:
+      {|
+(rule
+ (alias runtest)
+ (action
+  (run node -e "require('./%{dep:test.bc.js}')")))
+|}
+    (fun root ->
+      Alcotest.(check (list string))
+        "a js runner node runs covers tw_dom" [] (run_e605 root))
+
+let test_unrun_js_runner_is_not_coverage () =
+  with_dom_fixture ~rule:"" (fun root ->
+      Alcotest.(check (list string))
+        "a js executable nothing runs leaves tw_dom untested"
+        [
+          Fmt.str
+            "Module 'tw_dom' has no tests yet — write thoughtful, adversarial \
+             tests against it. Expected file: %s/test/dom/test_tw_dom.ml"
+            root;
+        ]
+        (run_e605 root))
+
 let suite =
   let name, cases = Test_helpers.fixture_suite Merlint.E605.rule in
   ( name,
@@ -149,4 +200,8 @@ let suite =
           test_test_owned_source_is_coverage;
         Alcotest.test_case "a tests-owned source is coverage" `Quick
           test_tests_owned_source_is_coverage;
+        Alcotest.test_case "a js runner node runs is coverage" `Quick
+          test_js_runner_is_coverage;
+        Alcotest.test_case "an unrun js runner is not coverage" `Quick
+          test_unrun_js_runner_is_not_coverage;
       ] )
