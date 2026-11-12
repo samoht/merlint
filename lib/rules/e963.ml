@@ -9,8 +9,7 @@ let parse_dune ctx file =
 (* Whether [dir], read from the project root, lies below a test/ directory. *)
 let in_test_tree ctx dir =
   Context.project_relative_path ctx dir
-  |> String.split_on_char '/'
-  |> List.mem "test"
+  |> String.split_on_char '/' |> List.mem "test"
 
 let check_dir ctx dir =
   if not (in_test_tree ctx dir) then []
@@ -42,8 +41,8 @@ let pp ppf { dune } =
   Fmt.pf ppf
     "%s declares an mdx stanza in a test tree. mdx checks documentation, a \
      README's or an interface's examples. Turn what its pages check into unit \
-     cases over the pure core, or cram pages for a command line's surface, \
-     and delete the stanza and its pages."
+     cases over the pure core, or cram pages for a command line's surface, and \
+     delete the stanza and its pages."
     dune
 
 let rule =
