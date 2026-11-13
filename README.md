@@ -134,6 +134,15 @@ run over a repository lists all it could not check. The human-readable output
 shows ten entries of each (all of them with `-v`) and lists every skipped path
 under the summary.
 
+`unbuilt_files` lists the sources dune does not compile in this build
+context: the branch of a `(select ...)` it did not pick, and the files of a
+stanza whose `(enabled_if ...)` is false here. merlint runs on them the rules
+that read the source and none that reads a typed tree, since typing them here
+would fail on what they select on and say nothing about the code. They leave
+`passed` and the exit status alone, and the human-readable output names each
+one as "not built in this context: type rules not run". A run in the context
+that builds them, such as an OxCaml switch, checks them fully.
+
 `build_failure` is `null` on a normal report. When merlint refuses to
 analyse, it holds a `kind` and the `error` behind it, with what dune
 said. `contended` means another dune process holds the build root, so the
@@ -239,7 +248,9 @@ E332, E333) an entry may be qualified, `Sqlite.create_table`, to exempt one
 binding rather than every use of the name. A `[[rules]]` exclusion is for
 files no person writes, such as generated or proof-extracted code,
 excluded by path with a comment saying where they come from; a finding
-in hand-written code is fixed, not excluded.
+in hand-written code is fixed, not excluded. `exclude = ["*"]` takes a
+file out of every step of the run, as `--exclude` does: it is neither
+analysed, typechecked nor counted.
 
 ## Rules
 

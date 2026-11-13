@@ -12,7 +12,7 @@ Build bad fixture project:
   $ (cd bad && dune build @check)
 
   $ merlint --build --json -r E956 bad/
-  {"project_root":"$TESTCASE_ROOT/bad/","files_analyzed":4,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E956","title":"Dead library dependency","category":"Project Structure","message":"spy is linked by stanza consumer but never imported: no compilation unit of spy appears in the stanza's .cmt imports. Remove it from (libraries ...).","location":{"file":"bad/consumer/dune","start":{"line":1,"column":0},"end":{"line":1,"column":0}}}],"excluded":[],"reading":[]}
+  {"project_root":"$TESTCASE_ROOT/bad/","files_analyzed":4,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E956","title":"Dead library dependency","category":"Project Structure","message":"spy is linked by stanza consumer but never imported: no compilation unit of spy appears in the stanza's .cmt imports. Remove it from (libraries ...).","location":{"file":"bad/consumer/dune","start":{"line":1,"column":0},"end":{"line":1,"column":0}}}],"excluded":[],"reading":[]}
   [1]
 
 Test good example - both libraries are imported by the consumer, and the
@@ -61,5 +61,5 @@ no unit. The rule resolves entries against the project's own index, so the
 stanza it was given is judged the same either way.
 
   $ merlint --build --json -r E956 narrow/bad/
-  {"project_root":"$TESTCASE_ROOT/narrow","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E956","title":"Dead library dependency","category":"Project Structure","message":"pkg.spy is linked by stanza consumer but never imported: no compilation unit of pkg.spy appears in the stanza's .cmt imports. Remove it from (libraries ...).","location":{"file":"narrow/bad/dune","start":{"line":1,"column":0},"end":{"line":1,"column":0}}}],"excluded":[],"reading":[]}
+  {"project_root":"$TESTCASE_ROOT/narrow","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E956","title":"Dead library dependency","category":"Project Structure","message":"pkg.spy is linked by stanza consumer but never imported: no compilation unit of pkg.spy appears in the stanza's .cmt imports. Remove it from (libraries ...).","location":{"file":"narrow/bad/dune","start":{"line":1,"column":0},"end":{"line":1,"column":0}}}],"excluded":[],"reading":[]}
   [1]

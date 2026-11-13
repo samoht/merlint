@@ -78,7 +78,7 @@ Under --json the refusal is the document, with every count at zero and the
 reason in build_failure:
 
   $ merlint --json -r E425 t/notes
-  {"project_root":"$TESTCASE_ROOT/t","files_analyzed":0,"rules_applied":0,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":{"kind":"unselected","error":"t/notes (resolved against $TESTCASE_ROOT) selects no OCaml source, dune file or package of the dune root $TESTCASE_ROOT/t"},"passed":false,"issues":[],"excluded":[],"reading":[]}
+  {"project_root":"$TESTCASE_ROOT/t","files_analyzed":0,"rules_applied":0,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":{"kind":"unselected","error":"t/notes (resolved against $TESTCASE_ROOT) selects no OCaml source, dune file or package of the dune root $TESTCASE_ROOT/t"},"passed":false,"issues":[],"excluded":[],"reading":[]}
   [4]
 
 Paths that select files run as before:

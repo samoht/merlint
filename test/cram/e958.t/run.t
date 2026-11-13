@@ -74,5 +74,5 @@ rule says it could not answer rather than finding nothing:
 
   $ rm -rf good/.git
   $ merlint --json -r E958 good/tools/called.sh
-  {"project_root":"$TESTCASE_ROOT/good","files_analyzed":0,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[{"rule":"E958","file":null,"kind":"unevaluated","error":"which file names a script: the root holds no Git index to read the tracked files from"}],"build_failure":null,"passed":false,"issues":[],"excluded":[],"reading":[]}
+  {"project_root":"$TESTCASE_ROOT/good","files_analyzed":0,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":[],"skipped_paths":[],"failed_checks":[{"rule":"E958","file":null,"kind":"unevaluated","error":"which file names a script: the root holds no Git index to read the tracked files from"}],"build_failure":null,"passed":false,"issues":[],"excluded":[],"reading":[]}
   [2]

@@ -1,5 +1,4 @@
 (lang dune 3.21)
-(using mdx 0.4)
 (using directory-targets 0.1)
 (name merlint)
 (generate_opam_files true)
@@ -46,5 +45,4 @@
   dune-build-info
   (base-threads :with-test)
   (self-exe :with-test)
-  (alcotest :with-test)
-  (mdx :with-test)))
+  (alcotest :with-test)))

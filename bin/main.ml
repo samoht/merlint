@@ -173,6 +173,7 @@ module Json_report = struct
     unchecked : int;
     unchecked_files : string list;
     unclaimed_files : string list;
+    unbuilt_files : string list;
     skipped_paths : string list;
     failed_checks : failure list;
     build_failure : build_failure option;
@@ -193,8 +194,8 @@ module Json_report = struct
   let build_failure kind error = ({ kind; error } : build_failure)
 
   let v project_root files_analyzed rules_applied total_issues unchecked
-      unchecked_files unclaimed_files skipped_paths failed_checks build_failure
-      passed issues excluded reading =
+      unchecked_files unclaimed_files unbuilt_files skipped_paths failed_checks
+      build_failure passed issues excluded reading =
     {
       project_root;
       files_analyzed;
@@ -203,6 +204,7 @@ module Json_report = struct
       unchecked;
       unchecked_files;
       unclaimed_files;
+      unbuilt_files;
       skipped_paths;
       failed_checks;
       build_failure;
@@ -274,6 +276,8 @@ module Json_report = struct
         t.unchecked_files)
     |> C.Object.member "unclaimed_files" (C.list C.string) ~enc:(fun (t : t) ->
         t.unclaimed_files)
+    |> C.Object.member "unbuilt_files" (C.list C.string) ~enc:(fun (t : t) ->
+        t.unbuilt_files)
     |> C.Object.member "skipped_paths" (C.list C.string) ~enc:(fun (t : t) ->
         t.skipped_paths)
     |> C.Object.member "failed_checks" (C.list failure_json)
@@ -329,9 +333,12 @@ module Json_report = struct
      an edit fixes; [skipped_paths] nothing merlint can fix; [failed_checks]
      counts checks, not files, and no tree state caused it. [build_failure] is
      apart: no verdict was computed at all. [passed] is false while any has a
-     member, and in every refused report. *)
+     member, and in every refused report. [unbuilt_files] is no gap: a file
+     dune does not compile in this build context was read without its type
+     rules, which a run in the context that builds it runs. *)
   let of_analysis ~project_root ~files_analyzed ~rules_applied ~unchecked_files
-      ~unclaimed_files ~skipped ~failed ~excluded ~reading issues =
+      ~unclaimed_files ~unbuilt_files ~skipped ~failed ~excluded ~reading issues
+      =
     let issues =
       issues |> List.sort Merlint.Rule.Run.compare |> List.map issue_of_run
     in
@@ -340,6 +347,7 @@ module Json_report = struct
     v project_root files_analyzed rules_applied total_issues unchecked
       (List.map report_path unchecked_files)
       (List.map report_path unclaimed_files)
+      (List.map report_path unbuilt_files)
       (List.map report_path skipped)
       (List.map failure_of_engine failed)
       None
@@ -351,7 +359,7 @@ module Json_report = struct
   (* Every refused run reports the same document: no counts, and [build_failure]
      naming the instrument that failed. [kind] is the machine-readable half. *)
   let refused ~project_root ~kind ~error =
-    v project_root 0 0 0 0 [] [] [] []
+    v project_root 0 0 0 0 [] [] [] [] []
       (Some (build_failure kind error))
       false [] [] []
 
@@ -359,10 +367,11 @@ module Json_report = struct
 end
 
 let print_json_report ~project_root ~files_analyzed ~rules_applied
-    ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded ~reading issues
-    =
+    ~unchecked_files ~unclaimed_files ~unbuilt_files ~skipped ~failed ~excluded
+    ~reading issues =
   Json_report.of_analysis ~project_root ~files_analyzed ~rules_applied
-    ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded ~reading issues
+    ~unchecked_files ~unclaimed_files ~unbuilt_files ~skipped ~failed ~excluded
+    ~reading issues
   |> Json_report.print
 
 let build_failure_kind = function
@@ -670,9 +679,23 @@ let print_exclusion_stats all_excluded =
 let print_header files_analyzed =
   Fmt.pr "Running merlint analysis...@.@.Analyzing %d files@.@." files_analyzed
 
+(* One line per file dune does not compile in this build context. They were
+   read, so they are no gap in this run's verdict, but a typedtree rule never
+   saw them, so they are named. *)
+let print_unbuilt = function
+  | [] -> ()
+  | files ->
+      List.iter
+        (fun file ->
+          Fmt.pr "%s: not built in this context: type rules not run@."
+            (Json_report.report_path file))
+        files;
+      Fmt.pr "@."
+
 let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
-    ~skipped ~failed ~repaired ~excluded ~profiling issues =
+    ~unbuilt ~skipped ~failed ~repaired ~excluded ~profiling issues =
   print_header files_analyzed;
+  print_unbuilt unbuilt;
   print_exclusion_stats excluded;
   let issues_by_category = group_issues_by_category issues in
   print_categorized_issues issues_by_category;
@@ -848,6 +871,7 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
     uncompilable_files;
     recovered_files = _;
     unclaimed_files;
+    unbuilt_files;
     failed;
     reading;
   } =
@@ -864,11 +888,12 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
   in
   if json_output then
     print_json_report ~project_root ~files_analyzed ~rules_applied
-      ~unchecked_files ~unclaimed_files ~skipped ~failed ~excluded:all_excluded
-      ~reading all_issues
+      ~unchecked_files ~unclaimed_files ~unbuilt_files ~skipped ~failed
+      ~excluded:all_excluded ~reading all_issues
   else if not fix then
     print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
-      ~skipped ~failed ~repaired ~excluded:all_excluded ~profiling all_issues;
+      ~unbuilt:unbuilt_files ~skipped ~failed ~repaired ~excluded:all_excluded
+      ~profiling all_issues;
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
 

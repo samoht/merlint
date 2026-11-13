@@ -39,7 +39,7 @@ Test bad example - should find function length issues:
 
 The JSON report carries the finding's measure, the function's line count:
   $ merlint --build -r E005 --json bad.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E005","title":"Long Functions","category":"Code Quality","message":"Function 'process_all_data' is 55 lines long (threshold: 50)","location":{"file":"bad.ml","start":{"line":1,"column":0},"end":{"line":55,"column":8}},"measure":55}],"excluded":[],"reading":[]}
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E005","title":"Long Functions","category":"Code Quality","message":"Function 'process_all_data' is 55 lines long (threshold: 50)","location":{"file":"bad.ml","start":{"line":1,"column":0},"end":{"line":55,"column":8}},"measure":55}],"excluded":[],"reading":[]}
   [1]
 
 Test pattern matching example - should handle additional allowance:

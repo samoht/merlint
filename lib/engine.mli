@@ -30,6 +30,7 @@ type result = {
   uncompilable_files : string list;
   recovered_files : string list;
   unclaimed_files : string list;
+  unbuilt_files : string list;
   failed : failure list;
   reading : string list;
 }
@@ -51,10 +52,14 @@ type result = {
     predate the source. {!field-recovered_files} are the analysed files typed
     from source because no artefact described them. {!field-unclaimed_files} are
     the files the run was pointed at that no dune stanza claims; reporting them
-    is what makes the run's numbers add up. {!field-failed} is the work the run
-    began and did not finish: a rule whose body raised, a file whose whole
-    analysis did, or a rule that could not decide. Each leaves the verdict short
-    by whatever the rule would have said. *)
+    is what makes the run's numbers add up. {!field-unbuilt_files} are the
+    analysed files dune does not compile in this build context: a [(select ...)]
+    branch it did not pick and a file of a stanza it proves disabled. Their
+    source was read and no typedtree rule ran on them, which a run in the
+    context that builds them does. {!field-failed} is the work the run began and
+    did not finish: a rule whose body raised, a file whose whole analysis did,
+    or a rule that could not decide. Each leaves the verdict short by whatever
+    the rule would have said. *)
 
 val reads_any :
   ?fs:Eio.Fs.dir_ty Eio.Path.t ->

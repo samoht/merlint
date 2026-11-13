@@ -41,7 +41,7 @@ flagged, with its line count as the finding's measure:
   [1]
 
   $ merlint --build -r E015 --json bad.ml
-  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E015","title":"Long Modules","category":"Code Quality","message":"Module is 31 lines long (threshold: 30)","location":{"file":"bad.ml","start":{"line":1,"column":0},"end":{"line":31,"column":0}},"measure":31}],"excluded":[],"reading":[]}
+  {"project_root":"$TESTCASE_ROOT/","files_analyzed":1,"rules_applied":1,"total_issues":1,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":[],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":false,"issues":[{"code":"E015","title":"Long Modules","category":"Code Quality","message":"Module is 31 lines long (threshold: 30)","location":{"file":"bad.ml","start":{"line":1,"column":0},"end":{"line":31,"column":0}},"measure":31}],"excluded":[],"reading":[]}
   [1]
 
 The same code split into two modules, each under the bound, passes:

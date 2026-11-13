@@ -41,7 +41,6 @@ depends: [
   "base-threads" {with-test}
   "self-exe" {with-test}
   "alcotest" {with-test}
-  "mdx" {with-test}
   "odoc" {with-doc}
 ]
 build: [

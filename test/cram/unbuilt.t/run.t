@@ -117,10 +117,8 @@ not build is typechecked, each is named, and the run is complete:
 The JSON document names them apart from the unchecked files, and they leave
 `passed` to the findings:
 
-  $ merlint --json -r E100 t | grep -oE '"(unchecked_files|unbuilt_files)":[^]]*]|"passed":[a-z]*'
-  "unchecked_files":[]
-  "unbuilt_files":["t/lib/pick.present.ml","t/lib/pick.present.mli","t/off/off.ml"]
-  "passed":true
+  $ merlint --json -r E100 t
+  {"project_root":"$TESTCASE_ROOT/t","files_analyzed":6,"rules_applied":1,"total_issues":0,"unchecked":0,"unchecked_files":[],"unclaimed_files":[],"unbuilt_files":["t/lib/pick.present.ml","t/lib/pick.present.mli","t/off/off.ml"],"skipped_paths":[],"failed_checks":[],"build_failure":null,"passed":true,"issues":[],"excluded":[],"reading":[]}
 
 A file merlint.toml excludes with ["*"] is not linted at all: it is not
 analysed, not typechecked, and not named. legacy.ml is edited after the build

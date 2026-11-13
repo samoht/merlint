@@ -25,6 +25,7 @@ type result = {
   uncompilable_files : string list;
   recovered_files : string list;
   unclaimed_files : string list;
+  unbuilt_files : string list;
   failed : failure list;
   reading : string list;
 }
@@ -316,14 +317,61 @@ let source ~load_file ~index source_filename =
     Merlin.Source.v ~file:source_filename ~content |> fun source ->
     Merlin.Source.with_materialized_files source materialized_files )
 
-let file_view ?profiling ?service ~load_file ~index ~backend filename =
+(* Whether dune compiles [file] in none of the build contexts under
+   [project_root]: a file only a stanza dune proves disabled here claims, or a
+   [(select ...)] branch whose target every build context holding one holds as a
+   copy of another branch. No typedtree of such a file exists here, and typing
+   it from source fails on what it selects on, which says nothing about the
+   code; a run in the context that builds it reads it. A select target no build
+   has made yet establishes nothing, so that branch is read as any file is. *)
+let unbuilt ~project_root index =
+  let disabled =
+    let files ~enabled =
+      let stanzas =
+        List.filter
+          (fun (s : Project_index.source_stanza) -> s.enabled = enabled)
+          (Project_index.unattributed_stanzas index
+          @ List.concat_map
+              (fun pkg ->
+                Project_index.Package.executable_stanzas pkg
+                @ Project_index.Package.test_stanzas pkg)
+              (Project_index.source_package_list ~include_vendored:true index))
+      in
+      List.concat_map (fun (s : Project_index.source_stanza) -> s.files) stanzas
+      @ (Project_index.source_package_list ~include_vendored:true index
+        |> List.concat_map Project_index.package_libraries
+        |> List.filter (fun l -> Project_index.Library.enabled l = enabled)
+        |> List.concat_map Project_index.Library.files)
+    in
+    (* A file an enabled stanza also claims is built here, by that one. *)
+    let built = path_mem (files ~enabled:true) in
+    let off = path_mem (files ~enabled:false) in
+    fun file -> off file && not (built file)
+  in
+  fun file ->
+    disabled (Fpath.to_string file)
+    ||
+    match Project_index.materialized_source_files index file with
+    | [] -> false
+    | targets ->
+        let source = Fpath.to_string file in
+        List.for_all
+          (fun target ->
+            Merlin.Project.holds_other ~source ~root_dir:project_root
+              (Fpath.to_string target))
+          targets
+
+let file_view ?profiling ?service ~load_file ~index ~backend ~unbuilt filename =
   let source_filename = Project_index.Path.to_string filename in
   let content, source = source ~load_file ~index source_filename in
   let typedtree () =
     (* Only OCaml units have a typedtree. A grammar/lexer source (.mly/.mll) or
        any other non-.ml/.mli file has no .cmt of its own -- the generated .ml
        does -- so don't probe for one (which would be a spurious cmt miss). *)
-    if not (File_kind.is_ml_or_mli source_filename) then Ok None
+    if
+      (not (File_kind.is_ml_or_mli source_filename))
+      || unbuilt (Project_index.Path.fpath filename)
+    then Ok None
     else
       merlin_op ?profiling source_filename (fun () ->
           Merlin.typedtree backend ~source)
@@ -690,26 +738,37 @@ let analysis_files ~project_root ?analyze_set ?analyze_roots
   let raw = List.rev_append catalogued raw |> List.sort_uniq Fpath.compare in
   if include_vendored then raw else drop_vendored_files index raw
 
-(* CLI [--exclude PATTERN] drops files matching any glob from the analysis,
-   using the same matcher as [merlint.toml] exclusions. Patterns are matched
-   against both the file's path relative to [project_root] (so [vendor/**]
-   works regardless of cwd) and the raw path. *)
+(* A file is dropped from the analysis, from every step of it, when a CLI
+   [--exclude PATTERN] glob matches it or a [merlint.toml] exclusion of every
+   rule (["*"]) does: both say "do not lint this file". The CLI globs use the
+   same matcher as [merlint.toml] and are matched against both the file's path
+   relative to [project_root] (so [vendor/**] works regardless of cwd) and the
+   raw path; a [merlint.toml] pattern is matched as its findings are. *)
 let drop_excluded_files ~project_root ~exclude files =
-  match exclude with
-  | [] -> files
-  | patterns ->
-      let root = Fpath.v project_root in
-      let matches = Rule_config.matcher patterns in
-      let excluded file =
-        let raw = Fpath.to_string file in
-        let rel =
-          match Fpath.relativize ~root file with
-          | Some r -> Fpath.to_string r
-          | None -> raw
-        in
-        matches rel || matches raw
-      in
-      List.filter (fun f -> not (excluded f)) files
+  let root = Fpath.v project_root in
+  let cli =
+    match exclude with
+    | [] -> Fun.const false
+    | patterns ->
+        let matches = Rule_config.matcher patterns in
+        fun file ->
+          let raw = Fpath.to_string file in
+          let rel =
+            match Fpath.relativize ~root file with
+            | Some r -> Fpath.to_string r
+            | None -> raw
+          in
+          matches rel || matches raw
+  in
+  let config_for = config_lookup () in
+  let configured file =
+    let file =
+      Project_index.Path.(under ~root:(v project_root) (Fpath.to_string file))
+      |> Project_index.Path.to_string
+    in
+    Rule_config.is_wildcard_excluded (config_for file).Config.exclusions ~file
+  in
+  List.filter (fun f -> not (cli f || configured f)) files
 
 (* The source files the run was pointed at that no dune stanza claims. They
    arrive two ways, both the caller's own question: a directory argument brings
@@ -771,7 +830,8 @@ let run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
 
 let build_result ?(bail = false) ?(unresolved_files = [])
     ?(uncompilable_files = []) ?(recovered_files = []) ?(unclaimed_files = [])
-    ?(unevaluated = []) ?(reading = []) project file_outcomes files_analyzed =
+    ?(unbuilt_files = []) ?(unevaluated = []) ?(reading = []) project
+    file_outcomes files_analyzed =
   let outcomes = project :: file_outcomes in
   let issues =
     List.sort Rule.Run.compare (List.concat_map (fun o -> o.found) outcomes)
@@ -793,6 +853,7 @@ let build_result ?(bail = false) ?(unresolved_files = [])
     uncompilable_files;
     recovered_files;
     unclaimed_files;
+    unbuilt_files;
     failed =
       warn_failed
         (List.concat_map (fun o -> o.failed) outcomes
@@ -860,6 +921,16 @@ let with_pool ?domain_mgr ~files k =
           k (Some pool) (Some (Merlin.Cl_lock.Service.v ~sw dm)))
   | Some _ | None -> k None None
 
+(* The imports the rules ask of [backend], of a unit and of an object
+   directory, by the paths the index names. *)
+let imports backend file =
+  Merlin.imports backend (Project_index.Path.to_string file)
+
+let object_imports backend ~sources dir =
+  Merlin.object_imports backend
+    ~sources:(List.map Project_index.Path.to_string sources)
+    (Project_index.Path.to_string dir)
+
 (* One whole analysis pass over [backend]. The index and the file set are
    derived on the calling domain; the rules then run on a pool as wide as that
    set ({!with_pool}). It returns the finished result, so the caller is left
@@ -880,6 +951,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
       ~include_vendored idx_value
     |> drop_excluded_files ~project_root ~exclude
   in
+  let unbuilt = unbuilt ~project_root idx_value in
   with_pool ?domain_mgr ~files:(List.length analyze_set) @@ fun pool service ->
   let _config, project_ctx, enabled_rules, reading =
     setup_analysis ~filter ~analyze_set ?watch
@@ -887,13 +959,9 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
       ?tracked ~index:idx ~whole_project_index:whole_idx ~index_is_partial
       ~file_content:(file_content ~load_file)
       ~file_view:
-        (file_view ?profiling ?service ~load_file ~index:idx_value ~backend)
-      ~imports:(fun file ->
-        Merlin.imports backend (Project_index.Path.to_string file))
-      ~object_imports:(fun ~sources dir ->
-        Merlin.object_imports backend
-          ~sources:(List.map Project_index.Path.to_string sources)
-          (Project_index.Path.to_string dir))
+        (file_view ?profiling ?service ~load_file ~index:idx_value ~backend
+           ~unbuilt)
+      ~imports:(imports backend) ~object_imports:(object_imports backend)
       project_root
   in
   let files_analyzed = List.length analyze_set in
@@ -917,6 +985,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
   in
   build_result ?bail ~unresolved_files ~uncompilable_files ~recovered_files
     ~unclaimed_files
+    ~unbuilt_files:(List.filter unbuilt analyze_set |> List.map Fpath.to_string)
     ~unevaluated:(Context.unevaluated_questions project_ctx)
     ~reading:(reading ()) project_results file_results files_analyzed
 

@@ -82,6 +82,8 @@ A distinct library-owned Bench still needs its interface.
   
   Analyzing 10 files
   
+  mixed/disabled.ml: not built in this context: type rules not run
+  
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
   ✓ Naming Conventions (0 total issues)
