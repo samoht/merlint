@@ -228,6 +228,7 @@ let command_uses_word word line = List.exists (( = ) word) (command_words line)
 let forbidden_command_checks =
   [
     (`Word "grep", "uses grep in a cram command");
+    (`Word "rg", "uses rg in a cram command");
     (`Word "head", "uses head in a cram command");
     (`Word "tail", "uses tail in a cram command");
     (`Word "sed", "uses sed in a cram command");
