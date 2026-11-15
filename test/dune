@@ -105,3 +105,8 @@
  (alias recovery)
  (action
   (run %{exe:test.exe} test "^recovery$")))
+
+(rule
+ (alias file)
+ (action
+  (run %{exe:test.exe} test "^file$")))

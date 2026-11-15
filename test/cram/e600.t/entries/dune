@@ -1,0 +1,3 @@
+(executables
+ (names test_program test_other)
+ (modules test_program test_other test_helper))
