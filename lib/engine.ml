@@ -881,13 +881,44 @@ let file_content ~load_file file =
   with (Eio.Io _ | Sys_error _) as e ->
     fail_analysis_error "Failed to read file %s: %a" f Fmt.exn e
 
-(* A named file in a cram test's [.t] directory is one of the test's fixtures,
-   which dune never compiles, so it is neither a source to analyse nor one no
-   stanza claims. *)
-let outside_cram_tests index requested_set =
-  Option.map
-    (List.filter (fun file -> not (Project_index.in_cram_test index file)))
-    requested_set
+(* Dune data directories hold fixtures rather than compilation units. An
+   indexed import or compiled catalogue still owns its authored source. *)
+let outside_data_directories ~load_file ~project_root index requested_set =
+  let data =
+    Option.value ~default:[] requested_set
+    |> List.filter (Project_index.in_data_directory index)
+  in
+  let claims =
+    lazy
+      (Project_index.source_files ~include_vendored:true index
+      |> List.filter (fun owner ->
+          List.exists (Fpath.is_prefix (Fpath.parent owner)) data)
+      |> List.fold_left
+           (fun (files, unread) owner ->
+             let locations =
+               try
+                 Merlin.Project.location_files ~file:owner
+                   (load_file (Fpath.to_string owner))
+               with (Sys_error _ | Eio.Io _) as exn ->
+                 Fmt.error_msg "%a" Fmt.exn exn
+             in
+             match locations with
+             | Ok paths ->
+                 (List.fold_left (Fun.flip Fpath.Set.add) files paths, unread)
+             | Error _ -> (files, Fpath.parent owner :: unread))
+           (Fpath.Set.empty, []))
+  in
+  let source file =
+    (not (Project_index.in_data_directory index file))
+    || Option.is_some
+         (Merlin.Project.catalogue_cmt ~root_dir:project_root
+            (Fpath.to_string file))
+    ||
+    let files, unread = Lazy.force claims in
+    Fpath.Set.mem file files
+    || List.exists (fun dir -> Fpath.is_prefix dir file) unread
+  in
+  Option.map (List.filter source) requested_set
 
 (* The rules over [analyze_set], once [build] has made what they read: the
    set is fixed and nothing has read a typed tree yet, so what the caller
@@ -942,7 +973,9 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
     ~index_is_partial ~exclude ~include_vendored ~backend project_root =
   let idx = lazy (index ()) in
   let idx_value = Lazy.force idx in
-  let requested_set = outside_cram_tests idx_value requested_set in
+  let requested_set =
+    outside_data_directories ~load_file ~project_root idx_value requested_set
+  in
   let whole_idx =
     match whole_index with None -> idx | Some f -> lazy (f ())
   in

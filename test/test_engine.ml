@@ -226,7 +226,8 @@ let test_a_named_data_file_is_not_unclaimed () =
   with_temp_dir (fun root ->
       fuzz_shape_project root;
       let path = Fpath.(v root / "test" / "cases" / "nested" / "fixture.ml") in
-      write Fpath.(to_string (v root / "test" / "dune"))
+      write
+        Fpath.(to_string (v root / "test" / "dune"))
         "(data_only_dirs cases)\n";
       write (Fpath.to_string path) "let value = 4\n";
       let result = run_on ~analyze_set:[ path ] root in
@@ -242,13 +243,15 @@ let test_a_rule_input_remains_unclaimed () =
   with_temp_dir (fun root ->
       fuzz_shape_project root;
       let path = Fpath.(v root / "test" / "cases" / "fixture.ml") in
-      write Fpath.(to_string (v root / "test" / "dune"))
+      write
+        Fpath.(to_string (v root / "test" / "dune"))
         "(rule (alias runtest) (deps cases/fixture.ml) (action (echo checked)))\n";
       write (Fpath.to_string path) "let value = 4\n";
       let result = run_on ~analyze_set:[ path ] root in
       Alcotest.(check (list string))
         "a rule input without data ownership stays unclaimed"
-        [ Fpath.to_string path ] result.Engine.unclaimed_files)
+        [ Fpath.to_string path ]
+        result.Engine.unclaimed_files)
 
 (* Dune copy_files imports a source even when its authored directory holds
    data. Catches giving the directory skip precedence over compiled ownership. *)
@@ -256,8 +259,11 @@ let test_an_imported_data_source_is_analysed () =
   with_temp_dir (fun root ->
       fuzz_shape_project root;
       let path = Fpath.(v root / "lib" / "inputs" / "copied.ml") in
-      write Fpath.(to_string (v root / "lib" / "dune"))
-        "(data_only_dirs inputs)\n(copy_files inputs/copied.ml)\n(library (name alpha) (public_name alpha))\n";
+      write
+        Fpath.(to_string (v root / "lib" / "dune"))
+        "(data_only_dirs inputs)\n\
+         (copy_files inputs/copied.ml)\n\
+         (library (name alpha) (public_name alpha))\n";
       write (Fpath.to_string path) "let value = 4\n";
       let result = run_on ~analyze_set:[ path ] root in
       Alcotest.(check (list string))

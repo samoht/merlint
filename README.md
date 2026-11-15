@@ -105,7 +105,14 @@ already, by every rule; `--include-vendored` lints the vendored ones), and
 `--bail` stops at the first issue in report order, which is enough to tell
 whether a tree passes.
 
-`--fix` applies the rewrite a finding carries (today E217's `Fmt` helpers
+Dune data-only and cram fixture directories hold data rather than compilation
+units. Explicit paths, including `--files-from` inputs, follow that ownership.
+Negative typing suites declare `(data_only_dirs cases)` and keep their compiler
+refusal rules. Imported sources and sources named by a compiled catalogue stay
+in scope. A source-location claim without current compiled provenance remains
+unclaimed; it never establishes a successful check.
+
+`--fix` applies the rewrite a finding carries (E217's `Fmt` helpers
 and E420's odoc links) to the file it names, lists each finding it could not
 rewrite, and exits as a run that found only those.
 
