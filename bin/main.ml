@@ -679,10 +679,11 @@ let print_exclusion_stats all_excluded =
 let print_header files_analyzed =
   Fmt.pr "Running merlint analysis...@.@.Analyzing %d files@.@." files_analyzed
 
-let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
-    ~unbuilt ~skipped ~failed ~repaired ~excluded ~profiling issues =
+let print_text_report ~fs ~project_root ~files_analyzed ~rules_applied
+    ~unchecked ~unbuilt ~skipped ~failed ~repaired ~excluded ~profiling issues =
   print_header files_analyzed;
-  Unbuilt_report.print ~report_path:Json_report.report_path unbuilt;
+  Unbuilt_report.print ~fs ~root:(Fpath.v project_root)
+    ~report_path:Json_report.report_path (List.map Fpath.v unbuilt);
   print_exclusion_stats excluded;
   let issues_by_category = group_issues_by_category issues in
   print_categorized_issues issues_by_category;
@@ -878,9 +879,9 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
       ~unchecked_files ~unclaimed_files ~unbuilt_files ~skipped ~failed
       ~excluded:all_excluded ~reading all_issues
   else if not fix then
-    print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
-      ~unbuilt:unbuilt_files ~skipped ~failed ~repaired ~excluded:all_excluded
-      ~profiling all_issues;
+    print_text_report ~fs ~project_root ~files_analyzed ~rules_applied
+      ~unchecked ~unbuilt:unbuilt_files ~skipped ~failed ~repaired
+      ~excluded:all_excluded ~profiling all_issues;
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
 

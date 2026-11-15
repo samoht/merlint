@@ -1,12 +1,33 @@
-(* One line per file dune does not compile in this build context. They were
-   read, so they are no gap in this run's verdict, but a typedtree rule never
-   saw them, so they are named. *)
-let print ~report_path = function
+(* A source rule still reads each of these files. Only typed rules wait for
+   the build context that selects it. *)
+let print ~fs ~root ~report_path = function
   | [] -> ()
   | files ->
+      let render file = report_path (Fpath.to_string file) in
+      let roots = List.map Fpath.parent files |> List.sort_uniq Fpath.compare in
+      let index =
+        Project_index.build ~fs ~installed:Project_index.Skip ~roots
+          ~monorepo:root ()
+      in
+      let selected file =
+        Project_index.materialized_source_files index file
+        |> List.concat_map (Merlin.Project.selected_sources ~root)
+        |> List.map render
+        |> List.sort_uniq String.compare
+      in
+      let width =
+        List.fold_left
+          (fun width file -> max width (String.length (render file)))
+          0 files
+      in
+      Fmt.pr "Not in this build (type rules not run):@.";
       List.iter
         (fun file ->
-          Fmt.pr "%s: not built in this context: type rules not run@."
-            (report_path file))
+          let reason =
+            match selected file with
+            | [] -> "disabled stanza"
+            | sources -> "selects " ^ String.concat ", " sources
+          in
+          Fmt.pr "  %-*s  %s@." width (render file) reason)
         files;
       Fmt.pr "@."

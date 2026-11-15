@@ -140,8 +140,9 @@ stanza whose `(enabled_if ...)` is false here. merlint runs on them the rules
 that read the source and none that reads a typed tree, since typing them here
 would fail on what they select on and say nothing about the code. They leave
 `passed` and the exit status alone, and the human-readable output names each
-one as "not built in this context: type rules not run". A run in the context
-that builds them, such as an OxCaml switch, checks them fully.
+one under "Not in this build (type rules not run)", alongside the selected
+source or its disabled stanza. A run in the context that builds them, such as
+an OxCaml switch, checks them fully.
 
 `build_failure` is `null` on a normal report. When merlint refuses to
 analyse, it holds a `kind` and the `error` behind it, with what dune
