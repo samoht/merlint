@@ -220,6 +220,51 @@ let test_a_named_fixture_is_not_unclaimed () =
       Alcotest.(check int)
         "and none is analysed as a source" 0 result.Engine.files_analyzed)
 
+(* Project_index.source_files follows Dune data_only_dirs. Explicit targets
+   have the same ownership: catches treating a negative typing case as source. *)
+let test_a_named_data_file_is_not_unclaimed () =
+  with_temp_dir (fun root ->
+      fuzz_shape_project root;
+      let path = Fpath.(v root / "test" / "cases" / "nested" / "fixture.ml") in
+      write Fpath.(to_string (v root / "test" / "dune"))
+        "(data_only_dirs cases)\n";
+      write (Fpath.to_string path) "let value = 4\n";
+      let result = run_on ~analyze_set:[ path ] root in
+      Alcotest.(check (list string))
+        "declared data is outside source ownership" []
+        result.Engine.unclaimed_files;
+      Alcotest.(check int)
+        "the fixture is not analysed as source" 0 result.Engine.files_analyzed)
+
+(* A rule's input is not a data directory declaration. Catches a blanket skip
+   of every source mentioned by a rule. *)
+let test_a_rule_input_remains_unclaimed () =
+  with_temp_dir (fun root ->
+      fuzz_shape_project root;
+      let path = Fpath.(v root / "test" / "cases" / "fixture.ml") in
+      write Fpath.(to_string (v root / "test" / "dune"))
+        "(rule (alias runtest) (deps cases/fixture.ml) (action (echo checked)))\n";
+      write (Fpath.to_string path) "let value = 4\n";
+      let result = run_on ~analyze_set:[ path ] root in
+      Alcotest.(check (list string))
+        "a rule input without data ownership stays unclaimed"
+        [ Fpath.to_string path ] result.Engine.unclaimed_files)
+
+(* Dune copy_files imports a source even when its authored directory holds
+   data. Catches giving the directory skip precedence over compiled ownership. *)
+let test_an_imported_data_source_is_analysed () =
+  with_temp_dir (fun root ->
+      fuzz_shape_project root;
+      let path = Fpath.(v root / "lib" / "inputs" / "copied.ml") in
+      write Fpath.(to_string (v root / "lib" / "dune"))
+        "(data_only_dirs inputs)\n(copy_files inputs/copied.ml)\n(library (name alpha) (public_name alpha))\n";
+      write (Fpath.to_string path) "let value = 4\n";
+      let result = run_on ~analyze_set:[ path ] root in
+      Alcotest.(check (list string))
+        "the imported source is claimed" [] result.Engine.unclaimed_files;
+      Alcotest.(check int)
+        "the authored source is analysed" 1 result.Engine.files_analyzed)
+
 let test_file_progress_names_completed_sources () =
   with_temp_dir (fun root ->
       write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
@@ -688,6 +733,12 @@ let suite =
         test_records_a_check_that_raised;
       Alcotest.test_case "names an unclaimed file given explicitly" `Quick
         test_names_an_unclaimed_file_given_explicitly;
+      Alcotest.test_case "a named data file is not unclaimed" `Quick
+        test_a_named_data_file_is_not_unclaimed;
+      Alcotest.test_case "a rule input remains unclaimed" `Quick
+        test_a_rule_input_remains_unclaimed;
+      Alcotest.test_case "an imported data source is analysed" `Quick
+        test_an_imported_data_source_is_analysed;
       Alcotest.test_case "a named fixture is not unclaimed" `Quick
         test_a_named_fixture_is_not_unclaimed;
     ] )

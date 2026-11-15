@@ -87,6 +87,15 @@
    ..
    (run %{bin:merlint} --rules all-E941 --exclude lib/examples.ml lib bin))))
 
+; Explicit data ownership retains the catalogue provenance refusals.
+
+(rule
+ (alias data-ownership)
+ (deps
+  (env_var MERLINT_NATIVE_RUN))
+ (action
+  (run %{exe:test.exe} test "^(engine|generated_provenance)$" --color=never)))
+
 (rule
  (alias generated_provenance)
  (deps
