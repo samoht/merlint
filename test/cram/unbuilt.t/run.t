@@ -78,9 +78,10 @@ not build is typechecked, each is named, and the run is complete:
   
   Analyzing 6 files
   
-  t/lib/pick.present.ml: not built in this context: type rules not run
-  t/lib/pick.present.mli: not built in this context: type rules not run
-  t/off/off.ml: not built in this context: type rules not run
+  Not in this build (type rules not run):
+    t/lib/pick.present.ml   selects t/lib/pick.absent.ml
+    t/lib/pick.present.mli  selects t/lib/pick.absent.mli
+    t/off/off.ml            disabled stanza
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)

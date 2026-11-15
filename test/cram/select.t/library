@@ -1,0 +1,9 @@
+(library
+ (name alt)
+ (libraries
+  (select pick.ml from
+   (no_such_select_dependency -> pick.present.ml)
+   (-> pick.absent.ml))
+  (select pick.mli from
+   (no_such_select_dependency -> pick.present.mli)
+   (-> pick.absent.mli))))
