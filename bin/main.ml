@@ -679,23 +679,10 @@ let print_exclusion_stats all_excluded =
 let print_header files_analyzed =
   Fmt.pr "Running merlint analysis...@.@.Analyzing %d files@.@." files_analyzed
 
-(* One line per file dune does not compile in this build context. They were
-   read, so they are no gap in this run's verdict, but a typedtree rule never
-   saw them, so they are named. *)
-let print_unbuilt = function
-  | [] -> ()
-  | files ->
-      List.iter
-        (fun file ->
-          Fmt.pr "%s: not built in this context: type rules not run@."
-            (Json_report.report_path file))
-        files;
-      Fmt.pr "@."
-
 let print_text_report ~project_root ~files_analyzed ~rules_applied ~unchecked
     ~unbuilt ~skipped ~failed ~repaired ~excluded ~profiling issues =
   print_header files_analyzed;
-  print_unbuilt unbuilt;
+  Unbuilt_report.print ~report_path:Json_report.report_path unbuilt;
   print_exclusion_stats excluded;
   let issues_by_category = group_issues_by_category issues in
   print_categorized_issues issues_by_category;
