@@ -993,8 +993,8 @@ let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
    build changes nothing. A build after which no unread file reads and no
    recovered one has an artefact leaves the second pass the first one's inputs,
    so the first pass's result stands: [`Built_unread] says so. *)
-let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index mgr
-    ~project_root ~unread ~recovered =
+let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index ~build_index
+    mgr ~project_root ~unread ~recovered =
   match unread with
   | [] -> `Not_built
   | _ :: _ when built -> `Not_built
@@ -1009,7 +1009,7 @@ let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index mgr
           (fun (targets, scopes) file ->
             let file = Fpath.v file in
             let file_targets =
-              Project_index.typedtree_targets_of_source (index ()) file
+              Project_index.typedtree_targets_of_source (build_index ()) file
             in
             (List.rev_append file_targets targets, Fpath.parent file :: scopes))
           ([], []) files
@@ -1418,6 +1418,12 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   let build_index, whole_index =
     project_indexes ~fs ~monorepo ~overlay ~installed ~index_roots
   in
+  (* Analysis reads the overlay, while Dune builds the physical checkout.
+     Both views stay lazy: the live layout is read only for an unread repair. *)
+  let repair_index, _ =
+    project_indexes ~fs ~monorepo ~overlay:Project_index.Overlay.empty
+      ~installed ~index_roots
+  in
   let build =
     if build then
       Some
@@ -1428,9 +1434,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ~tracked
     ~repair:
       (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
-         ~load_file
-         ~index:(fun () -> build_index ())
-         mgr)
+         ~load_file ~index:build_index ~build_index:repair_index mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     build_index whole_index rule_filter show_profile ~bail
     ~exclude:(exclude_patterns @ Overlay.absent ~root:project_root overlay)
@@ -1488,7 +1492,8 @@ let overlay_flag =
      the working directory, to the file holding the contents to read in its \
      place, or to the empty string for a path to leave out of the run. The \
      project index reads its $(b,dune), $(b,dune-project) and $(b,.opam) files \
-     through it too."
+     through it too. A missing typed tree is rebuilt from the live checkout's \
+     build layout; the replacement sources are analyzed against that build."
   in
   Arg.(value & opt (some file) None & info [ "overlay" ] ~docv:"FILE" ~doc)
 
