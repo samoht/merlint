@@ -274,6 +274,11 @@ For the complete list of rules and error codes, see the **[official
 documentation](https://samoht.github.io/merlint/)**; for the conventions
 behind them, the **[Style Guide](docs/STYLE_GUIDE.md)**.
 
+E600 identifies executable entry modules from the names declared by Dune's
+executable and test stanzas. Those modules and their interfaces have a program
+role; other `test_` modules in the same stanza retain the test suite interface
+convention.
+
 ## AI transparency
 
 **Merlint was developed with substantial help from an AI assistant**,

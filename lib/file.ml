@@ -38,6 +38,16 @@ let is_in_private_library index fp =
   |> List.exists (fun lib ->
       Option.is_none (Project_index.Library.public_name lib))
 
+let is_entrypoint stanzas file =
+  let file = Fpath.normalize file in
+  List.exists
+    (fun (stanza : Project_index.source_stanza) ->
+      (stanza.kind = Executable || stanza.kind = Test)
+      && Fpath.equal (Fpath.parent file) (Fpath.to_dir_path stanza.dir)
+      && String.equal (Fpath.basename (Fpath.rem_ext file)) stanza.name
+      && List.exists (Fpath.equal file) stanza.files)
+    stanzas
+
 let process_lines_with_location filename content f =
   let lines = String.split_on_char '\n' content in
   List.concat_map

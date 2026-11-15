@@ -34,6 +34,12 @@ val is_in_private_library : Project_index.t -> Fpath.t -> bool
 (** [is_in_private_library index file] returns [true] if [file] belongs to a
     private library (no public_name). *)
 
+val is_entrypoint : Project_index.source_stanza list -> Fpath.t -> bool
+(** [is_entrypoint stanzas file] is [true] when [file] is the implementation or
+    interface named as an executable or test entry point by a stanza that owns
+    it. Helper modules of that stanza keep their module role. Paths are absolute
+    source paths from the project index. *)
+
 val process_lines_with_location :
   string ->
   string ->

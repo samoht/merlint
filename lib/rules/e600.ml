@@ -31,6 +31,18 @@ let is_in_private_library ctx index filename =
   File.is_in_private_library index
     (Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v filename)))
 
+let is_entrypoint ctx index filename =
+  let stanzas =
+    List.concat_map
+      (fun package ->
+        Project_index.executable_stanzas index package
+        @ Project_index.test_stanzas index package)
+      (Project_index.packages index)
+    @ Project_index.unattributed_stanzas index
+  in
+  File.is_entrypoint stanzas
+    (Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v filename)))
+
 let rec is_list_expr (expr : T.expression) =
   match expr.exp_desc with
   | Texp_construct (lid, _, _) ->
@@ -64,6 +76,7 @@ let test_mli_target ctx index filename =
   && basename <> "test.mli"
   && (not (is_library_file ctx index filename))
   && (not (is_in_private_library ctx index filename))
+  && (not (is_entrypoint ctx index filename))
   && not (File.is_in_examples filename)
 
 let runner_in_wrong_file_target ctx index filename =
@@ -72,6 +85,7 @@ let runner_in_wrong_file_target ctx index filename =
   && is_test_module_basename (Filename.remove_extension basename)
   && basename <> "test.ml"
   && (not (is_library_file ctx index filename))
+  && (not (is_entrypoint ctx index filename))
   && not (File.is_in_examples filename)
 
 (** Check that a test_*.mli file exports only correctly typed suites. Skips
@@ -101,6 +115,7 @@ let test_ml_target ctx index ml_file =
   && basename <> "test.ml"
   && (not (is_library_file ctx index ml_file))
   && (not (is_in_private_library ctx index ml_file))
+  && (not (is_entrypoint ctx index ml_file))
   && not (File.is_in_examples ml_file)
 
 let missing_test_mli_issue ctx index ml_file =
