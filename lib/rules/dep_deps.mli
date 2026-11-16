@@ -1,4 +1,4 @@
-(** Shared helpers for the dep-declaration rules (E941..E944, E961, E962):
+(** Shared helpers for the dep-declaration rules (E941..E944, E961, E962, E965):
     predicates over library / package names that say "treat this as
     out-of-scope". *)
 

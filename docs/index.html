@@ -2860,6 +2860,13 @@ and replace each call site with [err_x &quot;...&quot; args] / [fail_x &quot;...
     </div>
     <div class="error-hint"><p>An mdx stanza takes no alias of its own: a page is compiled only by its directory's runtest, so a check that compiles pages builds the runtest of each directory that holds its pages alone, and runs no test there. A page beside a test, a runtest rule, inline tests, a dynamic include or a cram page goes to a directory of its own.</p></div>
 </div>
+<div class="error-card" id="E965">
+    <div>
+        <span class="error-code">E965</span>
+        <span class="error-title">Workspace package in a dependency-only package</span>
+    </div>
+    <div class="error-hint"><p>A dependency-only package ([(allow_empty)], installing nothing, such as a monorepo's root) lists what its workspace needs from outside, and is installed as [opam install --deps-only &lt;pkg&gt;.opam]. A package of the workspace named in any of its scopes is then taken from a repository, at whatever version the repository holds and bound by no lock, instead of being built from the workspace's source, and that copy need not compile against the rest. Remove the entry: the workspace builds the package, and a rule running its binary needs no declaration in a dependency-only package (E941).</p></div>
+</div>
 
     <a href="#top" class="back-to-top">↑ Top</a>
 </body>
