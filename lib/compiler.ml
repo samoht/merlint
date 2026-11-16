@@ -3,6 +3,7 @@ module Magic = Misc.Magic_number
 type t = { version : string; cmt_magic : string }
 
 let v ~version ~cmt_magic = { version; cmt_magic }
+let of_config _ = failwith "TODO: implement Compiler.of_config"
 let version t = t.version
 let cmt_magic t = t.cmt_magic
 let pp ppf t = Fmt.pf ppf "OCaml %s (%s)" t.version t.cmt_magic

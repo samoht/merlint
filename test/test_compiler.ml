@@ -79,6 +79,31 @@ let test_names_unknown () =
     (fun affix -> contains ~affix s)
     [ "OCaml 5.4.1"; "Caml1999T037"; "dune: no ocamlc" ]
 
+(* Lines of what OCaml 5.5.1's [ocamlc -config] prints, among others: the
+   compiler is its version and its typed-tree magic number, wherever they
+   sit. A parser that takes [cmi_magic_number] for the typed trees' fails. *)
+let config_551 =
+  "version: 5.5.1\n\
+   standard_library: /opt/ocaml/lib/ocaml\n\
+   cmi_magic_number: Caml1999I037\n\
+   cmt_magic_number: Caml1999T037\n\
+   native_compiler: true\n"
+
+let test_of_config () =
+  match Compiler.of_config config_551 with
+  | Error e -> Alcotest.fail e
+  | Ok c ->
+      Alcotest.(check string) "version" "5.5.1" (Compiler.version c);
+      Alcotest.(check string) "magic" "Caml1999T037" (Compiler.cmt_magic c)
+
+let test_of_config_missing () =
+  match Compiler.of_config "version: 5.5.1\n" with
+  | Ok _ -> Alcotest.fail "a config with no magic number was read"
+  | Error e ->
+      Alcotest.(check bool)
+        "names the line" true
+        (Astring.String.is_infix ~affix:"cmt_magic_number" e)
+
 let suite =
   ( "compiler",
     [
@@ -89,4 +114,7 @@ let suite =
       Alcotest.test_case "merlint's own compiler" `Quick test_merlint;
       Alcotest.test_case "a mismatch names both" `Quick test_names_both;
       Alcotest.test_case "an unnamed tree compiler" `Quick test_names_unknown;
+      Alcotest.test_case "of ocamlc -config" `Quick test_of_config;
+      Alcotest.test_case "of a config lacking a line" `Quick
+        test_of_config_missing;
     ] )

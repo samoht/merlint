@@ -13,6 +13,11 @@ val v : version:string -> cmt_magic:string -> t
 (** [v ~version ~cmt_magic] is the compiler [version] whose typed trees start
     with [cmt_magic], such as ["Caml1999T036"]. *)
 
+val of_config : string -> (t, string) result
+(** [of_config config] is the compiler whose [ocamlc -config] printed [config]:
+    its [version] and [cmt_magic_number] lines. [Error] names a line [config]
+    lacks. *)
+
 val version : t -> string
 (** [version t] is [t]'s version, such as ["5.4.1"]. *)
 
