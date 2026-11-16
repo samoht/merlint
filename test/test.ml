@@ -12,6 +12,7 @@ let () =
       Test_project.suite;
       Test_worktree.suite;
       Test_build.suite;
+      Test_catalogue.suite;
       Test_issue.suite;
       Test_edit.suite;
       Test_report.suite;
