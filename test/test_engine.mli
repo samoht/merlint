@@ -16,3 +16,7 @@ val workspace_config_suite : string * unit Alcotest.test_case list
 val recovery_suite : string * unit Alcotest.test_case list
 (** [recovery_suite] checks complete typing with absent and partial annotations.
 *)
+
+val unread_suite : string * unit Alcotest.test_case list
+(** [unread_suite] checks that a source no typed tree describes is unresolved
+    and that no rule over facts runs on it. *)

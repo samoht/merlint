@@ -662,6 +662,111 @@ let recovery_suite =
         (test_valid_recovery_without_annotation ~interface:true);
     ] )
 
+(* A unit the compiler saved partial, because the source does not compile, is
+   no typed tree of the source: the source is uncompilable, and no rule over
+   facts runs on it. *)
+let test_refused_source_is_uncompilable () =
+  with_temp_dir (fun root ->
+      let source = recovery_project root recovery_source in
+      let file = Fpath.to_string source in
+      compile_refused_source root source;
+      let result = run_on ~spec:"E105" ~analyze_set:[ source ] root in
+      Alcotest.(check (list string))
+        "the refused source is named as uncompilable" [ file ]
+        result.Engine.uncompilable_files;
+      Alcotest.(check (list string))
+        "no finding in refused source" []
+        (List.map Rule.Run.code result.Engine.issues);
+      Alcotest.(check int) "the rule did not run" 0 result.Engine.rules_applied;
+      Alcotest.(check int)
+        "the verdict is incomplete" Merlint_doc.Exit_status.incomplete
+        (recovery_verdict result))
+
+(* A rule over a unit's facts reads them from the typed tree the build wrote,
+   and from nothing else: a source no typed tree describes is not typed from
+   source in its place. Without one the source is unresolved, the rule does not
+   run on it and the verdict is incomplete; the build that writes its typed
+   tree, or names it uncompilable, is the command line's (rebuild.t). *)
+let check_unread ~interface ~valid ~compiled () =
+  with_temp_dir (fun root ->
+      let contents =
+        match (interface, valid) with
+        | false, false -> recovery_source
+        | true, false -> recovery_signature
+        | false, true ->
+            "let before f = try f () with _ -> 0\n\
+             let oops : int = 1\n\
+             let after n = n + 1\n"
+        | true, true ->
+            "module Before : module type of String\n\
+             val oops : int\n\
+             val after : int\n"
+      in
+      let source = recovery_project ~interface root contents in
+      let file = Fpath.to_string source in
+      if compiled then compile_refused_source root source;
+      let result =
+        run_on
+          ~spec:(if interface then "E220" else "E105")
+          ~analyze_set:[ source ] root
+      in
+      Alcotest.(check (list string))
+        "the source is unresolved" [ file ] result.Engine.unresolved_files;
+      Alcotest.(check (list string))
+        "nothing was typed from source" [] result.Engine.recovered_files;
+      Alcotest.(check (list string))
+        "no finding without a typed tree" []
+        (List.map Rule.Run.code result.Engine.issues);
+      Alcotest.(check int) "the rule did not run" 0 result.Engine.rules_applied;
+      Alcotest.(check int)
+        "the verdict is incomplete" Merlint_doc.Exit_status.incomplete
+        (recovery_verdict result))
+
+(* The facts a rule reads describe the bytes merlint reads for a source, which
+   an overlay gives in place of the file's own: a typed tree of the file on
+   disk does not describe them, and its finding is not reported against them.
+*)
+let test_facts_of_the_bytes_read () =
+  with_temp_dir (fun root ->
+      let source = recovery_project root "let run f = try f () with _ -> 0\n" in
+      let file = Fpath.to_string source in
+      Eio_main.run (fun env ->
+          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
+              Eio.Process.run
+                (Eio.Stdenv.process_mgr env)
+                ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+                [ "dune"; "build"; "--root"; root; "lib/recovery.cma" ]));
+      let load_file f =
+        if String.equal f file then "let run f = f ()\n" else read_file f
+      in
+      let result =
+        run_on ~spec:"E105" ~load_file ~analyze_set:[ source ] root
+      in
+      Alcotest.(check (list string))
+        "the bytes read are unresolved" [ file ] result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "the file's finding is not reported against them" 0
+        (List.length result.Engine.issues))
+
+let unread_suite =
+  ( "unread",
+    [
+      Alcotest.test_case "facts describe the bytes read" `Quick
+        test_facts_of_the_bytes_read;
+      Alcotest.test_case "source the compiler refused" `Quick
+        test_refused_source_is_uncompilable;
+      Alcotest.test_case "invalid source without a typed tree" `Quick
+        (check_unread ~interface:false ~valid:false ~compiled:false);
+      Alcotest.test_case "valid source without a typed tree" `Quick
+        (check_unread ~interface:false ~valid:true ~compiled:false);
+      Alcotest.test_case "invalid interface without a typed tree" `Quick
+        (check_unread ~interface:true ~valid:false ~compiled:false);
+      Alcotest.test_case "interface the compiler refused" `Quick
+        (check_unread ~interface:true ~valid:false ~compiled:true);
+      Alcotest.test_case "valid interface without a typed tree" `Quick
+        (check_unread ~interface:true ~valid:true ~compiled:false);
+    ] )
+
 (* A run names, of its rules, those that read a watched source: E005 reads
    each file it checks, E724 reads only the fuzz directory's dune file. A
    reading of that source with other bytes can differ for E005 alone. *)
@@ -861,6 +966,49 @@ let test_catalogue_removed_owner_stays_unclaimed () =
         "removed authored owner cannot become generated" [ bad ]
         result.Engine.unclaimed_files)
 
+(* The reader answers for a catalogue source with the module the catalogue
+   compiled it as, located in the source's own bytes. The second module sits
+   past the first in the catalogue, so a location left at its catalogue offset
+   does not start at the source's first byte. *)
+let test_catalogue_source_facts_start_at_its_own_bytes () =
+  with_temp_dir (fun root ->
+      let _bad, good = catalogue_project root in
+      let filter =
+        match Filter.parse "E105" with
+        | Ok filter -> filter
+        | Error msg -> Alcotest.fail msg
+      in
+      Eio_main.run @@ fun env ->
+      with_reader env ~filter root @@ function
+      | None -> Alcotest.fail "E105 reads facts, so a run starts a reader"
+      | Some reader -> (
+          match
+            Reader.facts reader ~contents:(read_file good) (Fpath.v good)
+          with
+          | Fact.Facts { tree = Implementation (item :: _); _ } ->
+              Alcotest.(check (triple int int int))
+                "the first item is at second.ml's first byte" (1, 0, 0)
+                (item.loc.start.line, item.loc.start.col, item.loc.start.offset)
+          | Fact.Facts _ -> Alcotest.fail "second.ml's module has no item"
+          | Fact.Unusable (Absent | Stale | Partial) ->
+              Alcotest.fail "second.ml has no facts"
+          | Fact.Signature _ -> Alcotest.fail "a unit answered as a signature"
+          | Fact.Failed reason -> Alcotest.failf "the reader failed: %s" reason))
+
+(* A catalogue holds the bytes its source had when the catalogue was written.
+   Once the source is edited the catalogue describes other content, so the
+   source is unresolved rather than linted through what it used to say. *)
+let test_catalogue_edited_source_is_unresolved () =
+  with_temp_dir (fun root ->
+      let bad, _good = catalogue_project root in
+      write bad "let run f = f ()\n";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v bad ] root in
+      Alcotest.(check (list string))
+        "the edited source is unresolved" [ bad ] result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "the embedded catch-all is not reported" 0
+        (List.length result.Engine.issues))
+
 let provenance_suite =
   ( "generated_provenance",
     [
@@ -878,6 +1026,10 @@ let provenance_suite =
         test_generated_catalogue_directory_discovers_inputs;
       Alcotest.test_case "removed owner stays unclaimed" `Quick
         test_catalogue_removed_owner_stays_unclaimed;
+      Alcotest.test_case "catalogue source facts start at its own bytes" `Quick
+        test_catalogue_source_facts_start_at_its_own_bytes;
+      Alcotest.test_case "edited catalogue source is unresolved" `Quick
+        test_catalogue_edited_source_is_unresolved;
     ] )
 
 let test_nested_workspace_source_recovery () =
@@ -968,9 +1120,82 @@ let test_nested_generated_owner_recovery () =
         (List.length result.Engine.issues);
       Alcotest.(check int) "the rule actually ran" 1 result.Engine.rules_applied)
 
+let build_target root target =
+  Eio_main.run (fun env ->
+      Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
+          Eio.Process.run
+            (Eio.Stdenv.process_mgr env)
+            ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
+            [ "dune"; "build"; "--root"; root; target ]))
+
+(* A source of a nested workspace edited after the build has no typed tree of
+   its bytes until a build writes one: it is unresolved, not typed from source
+   under the configuration Dune would give it. *)
+let test_nested_workspace_edited_source_is_unresolved () =
+  with_temp_dir (fun root ->
+      write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
+      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+      write (Filename.concat root "nested/dune-project") "(lang dune 3.21)\n";
+      write (Filename.concat root "nested/lib/dune") "(library (name nested))\n";
+      let source = Filename.concat root "nested/lib/nested.ml" in
+      write source "let run f = f ()\n";
+      build_target root "nested/lib/nested.cma";
+      write source "let run f = try f () with _ -> 0\n";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v source ] root in
+      Alcotest.(check (list string))
+        "the nested source is claimed" [] result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "the edited source is unresolved" [ source ]
+        result.Engine.unresolved_files;
+      Alcotest.(check int)
+        "no finding without a typed tree" 0
+        (List.length result.Engine.issues))
+
+(* A catalogue a rule of a nested project generates holds its authored input:
+   the input is read from the catalogue the build context holds, and its
+   catch-all is reported at the input. *)
+let test_nested_generated_owner_input_is_read () =
+  with_temp_dir (fun root ->
+      write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
+      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
+      write (Filename.concat root "nested/dune-project") "(lang dune 3.21)\n";
+      write
+        (Filename.concat root "nested/lib/dune")
+        "(data_only_dirs inputs)\n\
+         (rule (target catalogue.ml) (action (copy catalogue.input \
+         catalogue.ml)))\n\
+         (library (name catalogue))\n";
+      let body = "let run f = try f () with _ -> 0\n" in
+      let source = Filename.concat root "nested/lib/inputs/body.ml" in
+      write source body;
+      write
+        (Filename.concat root "nested/lib/catalogue.input")
+        ("module Body = struct\n# 1 \"inputs/body.ml\"\n" ^ body ^ "end\n");
+      build_target root "nested/lib/catalogue.cma";
+      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v source ] root in
+      Alcotest.(check (list string))
+        "the generated owner claims its authored input" []
+        result.Engine.unclaimed_files;
+      Alcotest.(check (list string))
+        "the input is read from its catalogue" [] result.Engine.unresolved_files;
+      Alcotest.(check (list (pair string int)))
+        "the catch-all is reported at the input"
+        [ (source, 1) ]
+        (List.filter_map
+           (fun issue ->
+             Option.map
+               (fun (loc : Merlin.Location.t) -> (loc.file, loc.start.line))
+               (Rule.Run.location issue))
+           result.Engine.issues);
+      Alcotest.(check int) "the rule ran" 1 result.Engine.rules_applied)
+
 let workspace_config_suite =
   ( "workspace_config",
     [
+      Alcotest.test_case "nested workspace edited source is unresolved" `Quick
+        test_nested_workspace_edited_source_is_unresolved;
+      Alcotest.test_case "nested generated owner input is read" `Quick
+        test_nested_generated_owner_input_is_read;
       Alcotest.test_case "nested workspace source recovery under Dune" `Quick
         test_nested_workspace_source_recovery;
       Alcotest.test_case "nested generated owner recovery under Dune" `Quick
