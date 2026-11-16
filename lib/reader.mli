@@ -128,16 +128,31 @@ val start : sw:Eio.Switch.t -> _ Eio.Process.mgr -> root:Fpath.t -> Fpath.t -> t
     at [root], against which it resolves the source a unit records. It stops
     when [sw] finishes or {!stop} is called. *)
 
-val unit : t -> artefact:Fpath.t -> source:Fpath.t -> Fact.answer
-(** [unit t ~artefact ~source] is the reader's answer for the [.cmt] or [.cmti]
-    file [artefact] of the source [source]: its facts when it records [source]
-    as it is now and compiled to the end. Callers in several fibers or domains
-    are served one at a time. *)
+val signature : t -> Fpath.t -> Fact.answer
+(** [signature t artefact] is the reader's answer for the [.cmti] or [.cmt] file
+    [artefact]: the {!Fact.Signature} its unit exports, whatever source it
+    records. Callers in several fibers or domains are served one at a time. *)
 
-val facts : t -> Fpath.t -> Fact.answer
-(** [facts t source] is {!unit} of the [.cmt] or [.cmti] file the build wrote
-    for [source], a path under [t]'s root: [.cmti] for an interface, [.cmt]
-    otherwise. {!Fact.Absent} when the build wrote none. *)
+val facts :
+  t -> ?materialized:Fpath.t list -> contents:string -> Fpath.t -> Fact.answer
+(** [facts t ~materialized ~contents source] is the facts of [source], a path
+    under [t]'s root whose bytes merlint reads as [contents], from the first of
+    these the build wrote that answers for it:
+    - the [.cmt] or [.cmti] file of [source]'s own unit, when it records
+      [source] and compiled [contents] to the end: [.cmti] for an interface,
+      [.cmt] otherwise;
+    - the unit of a copy of [source] Dune made at one of [materialized], the
+      targets of the rules that copy it (default [[]]), when it compiled
+      [contents], behind the directive a copy may start with;
+    - when neither exists, the module of a catalogue that compiles [source]
+      behind a [# 1] directive naming it, when the catalogue's unit describes
+      the catalogue as it is now and the catalogue holds [contents]. Its
+      locations are in [source]'s own lines and bytes.
+
+    When none answers, the reason is the worst of theirs: {!Fact.Partial}, then
+    {!Fact.Stale}, then {!Fact.Absent}, which is also the answer when the build
+    wrote none. Callers in several fibers or domains are served one at a time.
+*)
 
 val of_build :
   sw:Eio.Switch.t ->

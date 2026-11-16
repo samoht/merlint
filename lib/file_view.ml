@@ -679,6 +679,7 @@ type t = {
           file on disk. The tree itself is dropped once these are out of it. *)
   tree : tree;
   facts : Fact.answer Lazy.t;
+  signature : Fpath.t -> Fact.answer;
   values : Function_metrics.value list Lazy.t;
   reference_outline : collected_refs Lazy.t;
   typed_items : file_item list Lazy.t;
@@ -1205,8 +1206,10 @@ let lazy_module_names reference_outline =
      List.sort_uniq String.compare names)
 
 let no_facts () = Fact.Unusable Absent
+let no_signature _ = Fact.Unusable Absent
 
-let v ?profiling ?service ~filename ~content ~typedtree ?(facts = no_facts) () =
+let v ?profiling ?service ~filename ~content ~typedtree ?(facts = no_facts)
+    ?(signature = no_signature) () =
   let parse () =
     let ast =
       match Lazy.force content with
@@ -1243,6 +1246,7 @@ let v ?profiling ?service ~filename ~content ~typedtree ?(facts = no_facts) () =
     parsed;
     tree;
     facts = lazy (facts ());
+    signature;
     values;
     reference_outline;
     typed_items;
@@ -1263,14 +1267,23 @@ let facts t =
   match force t t.facts with
   | Fact.Facts unit -> Some unit
   | Unusable _ -> None
+  | Signature _ -> fail "reading the facts of %s: a signature" t.filename
   | Failed reason -> fail "reading the facts of %s: %s" t.filename reason
+
+let signature t artefact =
+  match t.signature artefact with
+  | Fact.Signature s -> Some s
+  | Unusable _ -> None
+  | Facts _ -> fail "reading the signature of %a: facts" Fpath.pp artefact
+  | Failed reason ->
+      fail "reading the signature of %a: %s" Fpath.pp artefact reason
 
 let unusable_facts t =
   with_lock t (fun () ->
       if Lazy.is_val t.facts then
         match Lazy.force t.facts with
         | Fact.Unusable reason -> Some reason
-        | Facts _ | Failed _ -> None
+        | Facts _ | Signature _ | Failed _ -> None
       else None)
 
 let is_resolved t =

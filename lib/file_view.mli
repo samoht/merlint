@@ -20,16 +20,19 @@ val v :
   content:string Lazy.t ->
   typedtree:(unit -> ((Merlin.typedtree * Merlin.docs) option, string) result) ->
   ?facts:(unit -> Fact.answer) ->
+  ?signature:(Fpath.t -> Fact.answer) ->
   unit ->
   t
-(** [v ~filename ~content ~typedtree ?facts ()] builds a fresh view over
-    [filename]. [facts] is the reader's answer for the file's unit, asked on
-    first access to {!facts} and never twice; it defaults to no facts. The
-    [typedtree] thunk is called on first access and never twice; [content] is
-    forced only if something asks for a declaration or a doc comment, both of
-    which are read from a parse of the source rather than from the typedtree.
-    The parse is timed in [profiling] when one is given, and runs on [service]'s
-    domain when one is given (see {!Ast.v}). *)
+(** [v ~filename ~content ~typedtree ?facts ?signature ()] builds a fresh view
+    over [filename]. [facts] is the reader's answer for the file's unit, asked
+    on first access to {!facts} and never twice; it defaults to no facts.
+    [signature] is the reader's answer for another unit's [.cmti] or [.cmt],
+    asked by {!signature}; it defaults to none. The [typedtree] thunk is called
+    on first access and never twice; [content] is forced only if something asks
+    for a declaration or a doc comment, both of which are read from a parse of
+    the source rather than from the typedtree. The parse is timed in [profiling]
+    when one is given, and runs on [service]'s domain when one is given (see
+    {!Ast.v}). *)
 
 val filename : t -> string
 (** [filename t] is the source file this view describes. *)
@@ -38,6 +41,12 @@ val facts : t -> Fact.unit_facts option
 (** [facts t] is the facts the reader gave for [t]'s unit, or [None] when the
     unit's typed tree cannot answer for the source: absent, stale or partial.
     Raises {!Analysis_error} when the reader failed. *)
+
+val signature : t -> Fpath.t -> Fact.Module_type.signature option
+(** [signature t artefact] is the signature the unit of the [.cmti] or [.cmt]
+    file [artefact] exports, as the reader reads it, or [None] when [artefact]
+    is absent or not a whole typed tree. Raises {!Analysis_error} when the
+    reader failed. *)
 
 val unusable_facts : t -> Fact.unusable option
 (** [unusable_facts t] is why {!facts} answered [None], once something asked it,

@@ -791,4 +791,7 @@ type unusable =
 type answer =
   | Facts of unit_facts  (** The facts of the unit asked for. *)
   | Unusable of unusable  (** The unit's typed tree cannot answer. *)
+  | Signature of Module_type.signature
+      (** The signature a compiled unit exports, as its [.cmti] records it, or
+          its [.cmt] for a unit with no interface. *)
   | Failed of string  (** The reader failed, saying why. *)

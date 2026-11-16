@@ -11,11 +11,8 @@ val provenance_suite : string * unit Alcotest.test_case list
 *)
 
 val workspace_config_suite : string * unit Alcotest.test_case list
-(** [workspace_config_suite] checks typed recovery in nested Dune projects. *)
-
-val recovery_suite : string * unit Alcotest.test_case list
-(** [recovery_suite] checks complete typing with absent and partial annotations.
-*)
+(** [workspace_config_suite] checks how sources of nested Dune projects are
+    read. *)
 
 val unread_suite : string * unit Alcotest.test_case list
 (** [unread_suite] checks that a source no typed tree describes is unresolved

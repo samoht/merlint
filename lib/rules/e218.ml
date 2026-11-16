@@ -2,7 +2,7 @@ type wrap_kind = Err | Fail
 type variant = Inline | Rename
 type payload = { variant : variant; suggested : string }
 
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 let is_error_construct lid =
   match List.rev (Query.Longident.parts lid) with
@@ -17,17 +17,15 @@ let is_raise_path path =
 (** [Pexp_function (_, _, Pfunction_body body)] whose [body] is [Error ...]
     (returns [Some (Err, payload)]) or [raise ...] (returns
     [Some (Fail, exn_expr)]). Otherwise [None]. *)
-let wraps_error_or_raise (expr : T.expression) =
+let wraps_error_or_raise (expr : F.Expression.t) =
   let body =
-    match expr.exp_desc with
-    | Texp_function (_, Tfunction_body body) -> Some body
-    | _ -> None
+    match expr.desc with Function (_, Body body) -> Some body | _ -> None
   in
   match body with
-  | Some { exp_desc = Texp_construct (lid, _, [ payload ]); _ }
+  | Some { desc = Construct (lid, _, [ payload ]); _ }
     when is_error_construct lid.txt ->
       Some (Err, payload)
-  | Some { exp_desc = Texp_apply (fn, args); _ } -> (
+  | Some { desc = Apply (fn, args); _ } -> (
       match (Query.Expr.callee_parts fn, Query.Expr.positional_args args) with
       | Some path, [ exn ] when is_raise_path path -> Some (Fail, exn)
       | _ -> None)
@@ -36,14 +34,14 @@ let wraps_error_or_raise (expr : T.expression) =
 (** Lowercased constructor or function name, used purely as a hint stem in the
     suggested helper name. The user picks the final domain-appropriate name when
     they actually extract. *)
-let stem_of_payload (payload : T.expression) =
-  match payload.exp_desc with
-  | Texp_apply (fn, _) ->
+let stem_of_payload (payload : F.Expression.t) =
+  match payload.desc with
+  | Apply (fn, _) ->
       Option.bind (Query.Expr.callee_parts fn) (fun path ->
           match List.rev path with
           | last :: _ -> Some (String.lowercase_ascii last)
           | [] -> None)
-  | Texp_construct (lid, _, _) -> (
+  | Construct (lid, _, _) -> (
       match List.rev (Query.Longident.parts lid.txt) with
       | last :: _ -> Some (String.lowercase_ascii last)
       | [] -> None)
@@ -62,10 +60,10 @@ let suggestion kind stem =
   in
   Fmt.str "let %s fmt = %s    (call: %s \"...\")" helper body helper
 
-let kstr_wrap_fn (expr : T.expression) =
-  let rec flatten_apply expr =
-    match expr.T.exp_desc with
-    | Texp_apply (fn, args) ->
+let kstr_wrap_fn (expr : F.Expression.t) =
+  let rec flatten_apply (expr : F.Expression.t) =
+    match expr.desc with
+    | Apply (fn, args) ->
         let head, previous_args = flatten_apply fn in
         (head, previous_args @ Query.Expr.positional_args args)
     | _ -> (expr, [])
@@ -76,14 +74,14 @@ let kstr_wrap_fn (expr : T.expression) =
 (** Match [Fmt.kstr (fun s -> Error/raise _) ...] regardless of whether the
     format is a literal or a threaded [fmt] parameter. Returns the wrap kind
     plus the [Error]/[raise] payload. *)
-let flagged_kstr_any (expr : T.expression) =
+let flagged_kstr_any (expr : F.Expression.t) =
   match kstr_wrap_fn expr with
   | Some (wrap_fn :: _) -> wraps_error_or_raise wrap_fn
   | _ -> None
 
 (** Inline call site: [Fmt.kstr (fun s -> Error/raise _) ...]. Top-level helpers
     are skipped by location before this predicate is consulted. *)
-let flagged_kstr_inline (expr : T.expression) =
+let flagged_kstr_inline (expr : F.Expression.t) =
   match kstr_wrap_fn expr with
   | Some (wrap_fn :: _fmt_arg :: _) -> wraps_error_or_raise wrap_fn
   | _ -> None
@@ -115,28 +113,28 @@ let mismatch_suggestion name kind =
 
 type state = {
   filename : string;
-  helper_locs : Ocaml_parsing.Location.t list ref;
+  helper_locs : F.loc list ref;
   issues : payload Issue.t list ref;
 }
 
-let visit_value_binding state (vb : T.value_binding) =
-  let body = body_of_function vb.vb_expr in
+let visit_value_binding state (vb : F.Value_binding.t) =
+  let body = body_of_function vb.expression in
   match flagged_kstr_any body with
   | None -> ()
   | Some (kind, _payload) -> (
-      state.helper_locs := body.exp_loc :: !(state.helper_locs);
-      match name_of_pattern vb.vb_pat with
+      state.helper_locs := body.loc :: !(state.helper_locs);
+      match name_of_pattern vb.pattern with
       | Some name when not (name_matches_kind name kind) ->
           let suggested = mismatch_suggestion name kind in
           state.issues :=
             Issue.v
-              ~loc:(Loc.of_typed ~filename:state.filename body.exp_loc)
+              ~loc:(Loc.of_fact ~filename:state.filename body.loc)
               { variant = Rename; suggested }
             :: !(state.issues)
       | _ -> ())
 
-let visit_expr state (expr : T.expression) =
-  let is_helper = List.mem expr.T.exp_loc !(state.helper_locs) in
+let visit_expr state (expr : F.Expression.t) =
+  let is_helper = List.mem expr.loc !(state.helper_locs) in
   if not is_helper then
     match flagged_kstr_inline expr with
     | None -> ()
@@ -144,7 +142,7 @@ let visit_expr state (expr : T.expression) =
         let suggested = suggestion kind (stem_of_payload payload) in
         state.issues :=
           Issue.v
-            ~loc:(Loc.of_typed ~filename:state.filename expr.exp_loc)
+            ~loc:(Loc.of_fact ~filename:state.filename expr.loc)
             { variant = Inline; suggested }
           :: !(state.issues)
 

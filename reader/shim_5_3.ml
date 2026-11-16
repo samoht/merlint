@@ -91,5 +91,5 @@ let class_apply_args (c : C.t) args =
 let type_kind (_ : type_kind) : F.Type_declaration.kind option = None
 let package_constraints (p : package_type) = p.pack_fields
 
-(* The hash the compiler stamps a unit's source with. *)
-let source_digest file = Digest.file file
+(* The hash the compiler stamps a unit's source with, of the source's bytes. *)
+let source_digest bytes = Digest.string bytes

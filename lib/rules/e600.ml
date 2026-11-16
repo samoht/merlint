@@ -1,4 +1,4 @@
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 type reason =
   | Runner_defines_inline_tests
@@ -43,22 +43,22 @@ let is_entrypoint ctx index filename =
   File.is_entrypoint stanzas
     (Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v filename)))
 
-let rec is_list_expr (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_construct (lid, _, _) ->
-      List.mem (Ocaml_parsing.Longident.flatten lid.txt) [ [ "[]" ]; [ "::" ] ]
-  | Texp_open (_, expr) -> is_list_expr expr
+let rec is_list_expr (expr : F.Expression.t) =
+  match expr.desc with
+  | Construct (lid, _, _) ->
+      List.mem (F.Longident.flatten lid.txt) [ [ "[]" ]; [ "::" ] ]
+  | Local ({ desc = Open _; _ }, expr) -> is_list_expr expr
   | _ -> false
 
-let binding_defines_tests (vb : T.value_binding) =
-  match vb.vb_pat.pat_desc with
-  | Tpat_var (_, name, _) when List.mem name.txt [ "tests"; "suite" ] ->
-      is_list_expr vb.vb_expr
+let binding_defines_tests (vb : F.Value_binding.t) =
+  match vb.pattern.desc with
+  | Var (_, name) when List.mem name.txt [ "tests"; "suite" ] ->
+      is_list_expr vb.expression
   | _ -> false
 
-let item_defines_tests (item : T.structure_item) =
-  match item.str_desc with
-  | Tstr_value (_, bindings) -> List.exists binding_defines_tests bindings
+let item_defines_tests (item : F.Structure.item) =
+  match item.desc with
+  | Value (_, bindings) -> List.exists binding_defines_tests bindings
   | _ -> false
 
 let test_mli_needs_issue view =
@@ -155,9 +155,9 @@ let expr_calls expr suffix =
   | Some path -> path_ends_with path suffix
   | None -> false
 
-let expr_references_test_suite expr =
-  match expr.T.exp_desc with
-  | Texp_ident (path, _, _) -> (
+let expr_references_test_suite (expr : F.Expression.t) =
+  match expr.desc with
+  | Ident (path, _, _) -> (
       match List.rev (Query.Path.parts path) with
       | "suite" :: module_name :: _ ->
           String.starts_with ~prefix:"Test_" module_name
@@ -172,7 +172,7 @@ type state = {
   mutable uses_test_suite : bool;
 }
 
-let visit_expr state (expr : T.expression) =
+let visit_expr state (expr : F.Expression.t) =
   if not state.has_runner then
     state.has_runner <- expr_calls expr [ "Alcotest"; "run" ];
   if not state.uses_test_suite then

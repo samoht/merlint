@@ -1,6 +1,6 @@
 type payload = { is_alcotest : bool }
 
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 let path_ends_with path suffix =
   let rec drop n xs =
@@ -31,24 +31,22 @@ type state = {
   issues : payload Issue.t list ref;
 }
 
-let add state expr is_alcotest =
+let add state (expr : F.Expression.t) is_alcotest =
   state.issues :=
-    Issue.v
-      ~loc:(Loc.of_typed ~filename:state.filename expr.T.exp_loc)
-      { is_alcotest }
+    Issue.v ~loc:(Loc.of_fact ~filename:state.filename expr.loc) { is_alcotest }
     :: !(state.issues)
 
-let visit_expr state (expr : T.expression) =
+let visit_expr state (expr : F.Expression.t) =
   if state.enabled then
-    match expr.exp_desc with
-    | Texp_apply (fn, args) when is_fail_expr fn ->
+    match expr.desc with
+    | Apply (fn, args) when is_fail_expr fn ->
         if
           List.exists
             (fun arg -> Query.Expr.calls arg [ "Fmt"; "str" ])
             (Query.Expr.positional_args args)
         then add state expr true
-    | Texp_apply (fn, args)
-      when Query.Expr.callee_ends_with fn [ "Fmt"; "kstr" ] -> (
+    | Apply (fn, args) when Query.Expr.callee_ends_with fn [ "Fmt"; "kstr" ]
+      -> (
         match Query.Expr.positional_args args with
         | continuation :: _ when is_fail_expr continuation ->
             add state expr true

@@ -7,10 +7,33 @@
 module F = Fact
 open Typedtree
 
+(* Stamps are the reader's own, one per binding the unit names: the compiler's
+   are not exported, and two bindings of one name are told apart by
+   [Ident.same], which the table's keys use. *)
+module Stamps = Ident.Tbl
+
+(* [base] is the offset in the compiled file of the first byte of the source
+   the answer is about: a catalogue compiles its sources at an offset of their
+   own, and every other unit at none. *)
+type state = {
+  stamps : int Stamps.t;
+  types : (int, F.Type.t) Hashtbl.t;
+  base : int;
+}
+
+let state ?(base = 0) () =
+  { stamps = Stamps.create 256; types = Hashtbl.create 1024; base }
+
+let current = ref (state ())
+
 (* {1 Locations and names} *)
 
 let position (p : Lexing.position) : F.position =
-  { line = p.pos_lnum; col = p.pos_cnum - p.pos_bol; offset = p.pos_cnum }
+  {
+    line = p.pos_lnum;
+    col = p.pos_cnum - p.pos_bol;
+    offset = p.pos_cnum - !current.base;
+  }
 
 let loc (l : Location.t) : F.loc =
   {
@@ -24,16 +47,6 @@ let located f (x : _ Location.loc) : _ F.located =
 
 let string_loc x = located Fun.id x
 let longident x = located Shim.longident x
-
-(* Stamps are the reader's own, one per binding the unit names: the compiler's
-   are not exported, and two bindings of one name are told apart by
-   [Ident.same], which the table's keys use. *)
-module Stamps = Ident.Tbl
-
-type state = { stamps : int Stamps.t; types : (int, F.Type.t) Hashtbl.t }
-
-let state () = { stamps = Stamps.create 256; types = Hashtbl.create 1024 }
-let current = ref (state ())
 
 let ident id : F.Ident.t =
   let scope : F.Ident.scope =
@@ -782,62 +795,193 @@ let normalize ~root p =
   in
   "/" ^ String.concat "/" (go [] segs)
 
-(* The compiler records its source relative to Dune's workspace, which may be an
+(* The compiler records a path relative to Dune's workspace, which may be an
    ancestor of the project root: each ancestor is tried as the anchor. *)
+let names ~root ~source recorded =
+  if not (Filename.is_relative recorded) then
+    normalize ~root recorded = normalize ~root source
+  else
+    let source = normalize ~root source in
+    let rec from anchor =
+      normalize ~root:anchor recorded = source
+      ||
+      let parent = Filename.dirname anchor in
+      parent <> anchor && from parent
+    in
+    from (normalize ~root:(Sys.getcwd ()) root)
+
 let names_source ~root ~source (cmt : Cmt_format.cmt_infos) =
   match cmt.cmt_sourcefile with
   | None -> true
-  | Some recorded when not (Filename.is_relative recorded) ->
-      normalize ~root recorded = normalize ~root source
-  | Some recorded ->
-      let source = normalize ~root source in
-      let rec from anchor =
-        normalize ~root:anchor recorded = source
-        ||
-        let parent = Filename.dirname anchor in
-        parent <> anchor && from parent
-      in
-      from (normalize ~root:(Sys.getcwd ()) root)
+  | Some recorded -> names ~root ~source recorded
 
 (* The digest the compiler stamps on a unit is the evidence that it describes
-   the source as it is now; a unit of other content is stale whatever its
-   timestamp says. Which hash the compiler stamps is its own: the shim's. *)
-let matches_digest ~source (cmt : Cmt_format.cmt_infos) =
+   [bytes]; a unit of other content is stale whatever its timestamp says.
+   Which hash the compiler stamps is its own: the shim's. *)
+let matches_digest bytes (cmt : Cmt_format.cmt_infos) =
   match cmt.cmt_source_digest with
   | None -> false
-  | Some digest -> (
-      try String.equal digest (Shim.source_digest source)
-      with Sys_error _ -> false)
+  | Some digest -> String.equal digest (Shim.source_digest bytes)
 
-let facts ~root ~artefact ~source : F.answer =
+(* The directive a copy Dune made with [copy#] starts with, naming the file it
+   copied, as the line the compiler read before the copied bytes. *)
+let leading_directive file =
+  match In_channel.with_open_bin file In_channel.input_line with
+  | Some line when String.starts_with ~prefix:"# 1 " line -> Some (line ^ "\n")
+  | Some _ | None -> None
+  | exception Sys_error _ -> None
+
+(* [Some base] when the unit was compiled from [contents], the bytes merlint
+   reads for [source], at offset [base] of what the compiler read: [contents]
+   itself, or [contents] behind the directive of a copy of it. *)
+let compiled_from ~source ~contents cmt =
+  if matches_digest contents cmt then Some 0
+  else
+    match leading_directive source with
+    | Some line when matches_digest (line ^ contents) cmt ->
+        Some (String.length line)
+    | Some _ | None -> None
+
+let facts ~root ~artefact ~source ~contents : F.answer =
   match Cmt_format.read_cmt artefact with
   | exception _ -> Unusable Absent
-  | cmt ->
-      if not (names_source ~root ~source cmt && matches_digest ~source cmt) then
-        Unusable Stale
-      else begin
-        current := state ();
-        let unit tree : F.answer =
-          Facts
-            {
-              source = Option.value cmt.cmt_sourcefile ~default:source;
-              imports = List.map fst cmt.cmt_imports;
-              tree;
-            }
-        in
-        match cmt.cmt_annots with
-        | Implementation str -> unit (Implementation (structure str))
-        | Interface sg -> unit (Interface (signature_tree sg))
-        | Partial_implementation _ | Partial_interface _ -> Unusable Partial
-        | Packed _ -> Unusable Absent
-      end
+  | cmt -> (
+      match
+        if names_source ~root ~source cmt then
+          compiled_from ~source ~contents cmt
+        else None
+      with
+      | None -> Unusable Stale
+      | Some base -> (
+          current := state ~base ();
+          let unit tree : F.answer =
+            Facts
+              {
+                source = Option.value cmt.cmt_sourcefile ~default:source;
+                imports = List.map fst cmt.cmt_imports;
+                tree;
+              }
+          in
+          match cmt.cmt_annots with
+          | Implementation str -> unit (Implementation (structure str))
+          | Interface sg -> unit (Interface (signature_tree sg))
+          | Partial_implementation _ | Partial_interface _ -> Unusable Partial
+          | Packed _ -> Unusable Absent))
+
+(* {1 Catalogues} *)
+
+(* A catalogue compiles several sources into one unit, each the body of a
+   nested module behind a [# 1 "path"] directive naming it, relative to the
+   directory of the catalogue's own source. The first directive naming
+   [source] is the one that opened its module: anything naming it later is
+   code the generator emitted after it. [Some (path, base)] is the directive's
+   path and the offset of the first byte after its line. *)
+let directive ~root ~recorded ~source text =
+  let dir = Filename.dirname recorded in
+  let rec from start =
+    if start >= String.length text then None
+    else
+      let stop =
+        Option.value
+          (String.index_from_opt text start '\n')
+          ~default:(String.length text)
+      in
+      let line = String.sub text start (stop - start) in
+      match Scanf.sscanf_opt line "# 1 %S%!" Fun.id with
+      | Some path
+        when names ~root ~source
+               (if Filename.is_relative path then Filename.concat dir path
+                else path) ->
+          Some (path, stop + 1)
+      | Some _ | None -> from (stop + 1)
+  in
+  from 0
+
+let rec module_structure (me : module_expr) =
+  match me.mod_desc with
+  | Tmod_structure str -> Some str
+  | Tmod_constraint (inner, _, _, _) -> module_structure inner
+  | _ -> None
+
+let nested_module name (str : structure) =
+  List.find_map
+    (fun item ->
+      match item.str_desc with
+      | Tstr_module { mb_name = { txt = Some n; _ }; mb_expr; _ }
+        when String.equal n name ->
+          module_structure mb_expr
+      | _ -> None)
+    str.str_items
+
+let read_file file = In_channel.with_open_bin file In_channel.input_all
+
+(* The facts of [source], whose bytes merlint reads as [contents], compiled as
+   the module [name] of the catalogue [artefact] compiled from [catalogue]:
+   when [artefact] describes [catalogue] as it is now, and [catalogue] embeds
+   [contents]. Their locations are [source]'s own: its lines count from its
+   directive, and its offsets from the byte after it. *)
+let nested ~root ~artefact ~catalogue ~source ~name ~contents : F.answer =
+  match Cmt_format.read_cmt artefact with
+  | exception _ -> Unusable Absent
+  | cmt -> (
+      match (cmt.cmt_annots, cmt.cmt_sourcefile) with
+      | (Partial_implementation _ | Partial_interface _), _ -> Unusable Partial
+      | Implementation str, Some recorded -> (
+          let text = read_file catalogue in
+          if not (matches_digest text cmt) then Unusable Stale
+          else
+            match
+              (directive ~root ~recorded ~source text, nested_module name str)
+            with
+            | None, _ | _, None -> Unusable Absent
+            | Some (path, base), Some str ->
+                let length = String.length contents in
+                if
+                  base + length <= String.length text
+                  && String.equal (String.sub text base length) contents
+                then begin
+                  current := state ~base ();
+                  Facts
+                    {
+                      source = path;
+                      imports = List.map fst cmt.cmt_imports;
+                      tree = Implementation (structure str);
+                    }
+                end
+                else Unusable Stale)
+      | (Implementation _ | Interface _ | Packed _), _ -> Unusable Absent)
+
+(* The signature the unit of [artefact] exports, for a unit that names a type
+   or a value of it. *)
+let signature_of ~artefact : F.answer =
+  match Cmt_format.read_cmt artefact with
+  | exception _ -> Unusable Absent
+  | cmt -> (
+      current := state ();
+      match cmt.cmt_annots with
+      | Interface sg -> Signature (signature sg.sig_type)
+      | Implementation str -> Signature (signature str.str_type)
+      | Partial_implementation _ | Partial_interface _ -> Unusable Partial
+      | Packed _ -> Unusable Absent)
 
 (* {1 The protocol} *)
 
-(* A request is a line: [identify], or [unit ROOT ARTEFACT SOURCE] with tabs
-   between the fields. An answer to [unit] is one {!Fact_codec.encode}d
-   answer; to [identify], the reader's key on a line. *)
+(* A request is a line of fields separated by tabs: [identify],
+   [signature ARTEFACT], or [unit ROOT ARTEFACT SOURCE LENGTH] and
+   [nested ROOT ARTEFACT CATALOGUE SOURCE MODULE LENGTH], each followed by the
+   LENGTH bytes merlint reads for SOURCE. The answer to [identify] is the
+   reader's key on a line, to any other one {!Fact_codec.encode}d answer. *)
+let contents length =
+  match int_of_string_opt length with
+  | Some n when n >= 0 -> really_input_string stdin n
+  | Some _ | None -> invalid_arg ("not a length: " ^ length)
+
+let answer f =
+  let answer = try f () with e -> F.Failed (Printexc.to_string e) in
+  print_string (Fact_codec.encode answer)
+
 let serve () =
+  set_binary_mode_in stdin true;
   set_binary_mode_out stdout true;
   let rec loop () =
     match In_channel.input_line stdin with
@@ -845,15 +989,15 @@ let serve () =
     | Some line ->
         (match String.split_on_char '\t' line with
         | [ "identify" ] -> print_endline Merlint_reader_identity.key
-        | [ "unit"; root; artefact; source ] ->
-            let answer =
-              try facts ~root ~artefact ~source
-              with e -> F.Failed (Printexc.to_string e)
-            in
-            print_string (Fact_codec.encode answer)
-        | _ ->
-            print_string
-              (Fact_codec.encode (F.Failed ("unknown request: " ^ line))));
+        | [ "unit"; root; artefact; source; length ] ->
+            let contents = contents length in
+            answer (fun () -> facts ~root ~artefact ~source ~contents)
+        | [ "nested"; root; artefact; catalogue; source; name; length ] ->
+            let contents = contents length in
+            answer (fun () ->
+                nested ~root ~artefact ~catalogue ~source ~name ~contents)
+        | [ "signature"; artefact ] -> answer (fun () -> signature_of ~artefact)
+        | _ -> answer (fun () -> F.Failed ("unknown request: " ^ line)));
         flush stdout;
         loop ()
   in

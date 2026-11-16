@@ -566,4 +566,9 @@ end =
 type tree = Implementation of Structure.t | Interface of Signature.t
 type unit_facts = { source : string; imports : string list; tree : tree }
 type unusable = Absent | Stale | Partial
-type answer = Facts of unit_facts | Unusable of unusable | Failed of string
+
+type answer =
+  | Facts of unit_facts
+  | Unusable of unusable
+  | Signature of Module_type.signature
+  | Failed of string

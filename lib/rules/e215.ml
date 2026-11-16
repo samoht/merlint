@@ -1,13 +1,13 @@
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 let is_failwith expr = Query.Expr.callee_ends_with expr [ "failwith" ]
 
 type state = { filename : string; issues : unit Issue.t list ref }
 
-let visit_expr state (expr : T.expression) =
+let visit_expr state (expr : F.Expression.t) =
   let flag () =
     state.issues :=
-      Issue.v ~loc:(Loc.of_typed ~filename:state.filename expr.T.exp_loc) ()
+      Issue.v ~loc:(Loc.of_fact ~filename:state.filename expr.loc) ()
       :: !(state.issues)
   in
   let fn, args = Query.Expr.application expr in

@@ -1,4 +1,4 @@
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 type payload = { module_name : string; target : string }
 
@@ -12,24 +12,16 @@ type payload = { module_name : string; target : string }
 (* A [module type of] without [with type t1 = ...] constraints behaves like
    an alias but allocates and loses transparency. With at least one [with]
    clause it's a real signature narrowing -- leave alone. *)
-let rec is_plain_module_type_of (mty : T.module_type) =
-  match mty.mty_desc with
-  | Tmty_typeof _ -> true
-  | Tmty_with (inner, []) -> is_plain_module_type_of inner
-  | _ -> false
+let is_plain_module_type_of (mty : F.Module_type_expr.t) =
+  match mty.desc with Typeof _ -> true | _ -> false
 
-let target_of_module_type_of (mty : T.module_type) =
-  let rec target (mty : T.module_type) =
-    match mty.mty_desc with
-    | Tmty_typeof mexpr -> (
-        match mexpr.mod_desc with
-        | Tmod_ident (path, _) ->
-            Some (String.concat "." (Query.Path.parts path))
-        | _ -> None)
-    | Tmty_with (inner, []) -> target inner
-    | _ -> None
-  in
-  target mty
+let target_of_module_type_of (mty : F.Module_type_expr.t) =
+  match mty.desc with
+  | Typeof mexpr -> (
+      match mexpr.desc with
+      | Ident (path, _) -> Some (String.concat "." (Query.Path.parts path))
+      | _ -> None)
+  | _ -> None
 
 type state = {
   filename : string;
@@ -37,13 +29,13 @@ type state = {
   issues : payload Issue.t list ref;
 }
 
-let visit_signature_item state (si : T.signature_item) =
+let visit_signature_item state (si : F.Signature.item) =
   if state.enabled then
-    match si.sig_desc with
-    | Tsig_module md when is_plain_module_type_of md.md_type -> (
-        match (md.md_name.txt, target_of_module_type_of md.md_type) with
+    match si.desc with
+    | Module md when is_plain_module_type_of md.type_ -> (
+        match (md.name.txt, target_of_module_type_of md.type_) with
         | Some name, Some target ->
-            let loc = Loc.of_typed ~filename:state.filename si.sig_loc in
+            let loc = Loc.of_fact ~filename:state.filename si.loc in
             state.issues :=
               Issue.v ~loc { module_name = name; target } :: !(state.issues)
         | _ -> ())

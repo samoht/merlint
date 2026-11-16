@@ -1,5 +1,4 @@
-module T = Ocaml_typing.Typedtree
-module Tast_iterator = Ocaml_typing.Tast_iterator
+module F = Fact
 
 type kind =
   | Nonrec  (** No references to siblings or self: [let name = ...]. *)
@@ -26,13 +25,11 @@ let collect_refs ~names expr =
   in
   let iter =
     {
-      Tast_iterator.default_iterator with
+      Fact_iter.default with
       expr =
-        (fun this e ->
-          (match e.T.exp_desc with
-          | Texp_ident (path, _, _) -> add_path path
-          | _ -> ());
-          Tast_iterator.default_iterator.expr this e);
+        (fun this (e : F.Expression.t) ->
+          (match e.desc with Ident (path, _, _) -> add_path path | _ -> ());
+          Fact_iter.default.expr this e);
     }
   in
   iter.expr iter expr;
@@ -75,8 +72,8 @@ let classify_binding ~scc ~self_loop =
 let graph_of_named_bindings named =
   let names = List.map snd named in
   List.map
-    (fun ((vb : T.value_binding), name) ->
-      (name, collect_refs ~names vb.vb_expr))
+    (fun ((vb : F.Value_binding.t), name) ->
+      (name, collect_refs ~names vb.expression))
     named
 
 let classify_named_binding ~graph ~siblings name =
@@ -88,43 +85,39 @@ let classify_group issues bindings =
   if List.length bindings >= 2 then
     let named =
       List.filter_map
-        (fun (vb : T.value_binding) ->
-          match pat_name vb.vb_pat with Some n -> Some (vb, n) | None -> None)
+        (fun (vb : F.Value_binding.t) ->
+          match pat_name vb.pattern with Some n -> Some (vb, n) | None -> None)
         bindings
     in
     if List.length named = List.length bindings then
       let siblings = List.map snd named in
       let graph = graph_of_named_bindings named in
       List.iter
-        (fun ((vb : T.value_binding), name) ->
+        (fun ((vb : F.Value_binding.t), name) ->
           match classify_named_binding ~graph ~siblings name with
           | `Mutually_recursive -> ()
           | `Rec ->
               issues :=
-                (vb.vb_loc, { name; kind = Rec; group = siblings }) :: !issues
+                (vb.loc, { name; kind = Rec; group = siblings }) :: !issues
           | `Nonrec ->
               issues :=
-                (vb.vb_loc, { name; kind = Nonrec; group = siblings })
-                :: !issues)
+                (vb.loc, { name; kind = Nonrec; group = siblings }) :: !issues)
         named
 
-type state = {
-  filename : string;
-  issues : (Ocaml_parsing.Location.t * payload) list ref;
-}
+type state = { filename : string; issues : (F.loc * payload) list ref }
 (** Walk every top-level (and nested) structure looking for
     [Pstr_value (Recursive, bindings)] with at least two bindings whose patterns
     are [Ppat_var]. Returns a list of [(loc, name, kind, group_names)] for each
     misused [and]-binding. *)
 
-let visit_structure_item state (item : T.structure_item) =
-  match item.str_desc with
-  | Tstr_value (Recursive, bindings) -> classify_group state.issues bindings
+let visit_structure_item state (item : F.Structure.item) =
+  match item.desc with
+  | Value (Recursive, bindings) -> classify_group state.issues bindings
   | _ -> ()
 
-let visit_expr state (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_let (Recursive, bindings, _) -> classify_group state.issues bindings
+let visit_expr state (expr : F.Expression.t) =
+  match expr.desc with
+  | Let (Recursive, bindings, _) -> classify_group state.issues bindings
   | _ -> ()
 
 let pp ppf { name; kind; group } =
@@ -148,7 +141,7 @@ let init ctx = { filename = Context.filename ctx; issues = ref [] }
 let finish _ state =
   List.rev !(state.issues)
   |> List.map (fun (loc, payload) ->
-      Issue.v ~loc:(Loc.of_typed ~filename:state.filename loc) payload)
+      Issue.v ~loc:(Loc.of_fact ~filename:state.filename loc) payload)
 
 let rule =
   Rule.v ~code:"E219" ~title:"Useless [and] in [let rec ... and ...] groups"

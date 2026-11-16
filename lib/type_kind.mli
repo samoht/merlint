@@ -1,10 +1,10 @@
-(** Classify a cross-module type as abstract or transparent by reading its
-    declaring module's [.cmti] interface, so polymorphic comparison can be
-    flagged only on types whose representation is hidden. *)
+(** Classify a cross-module type as abstract or transparent by reading the
+    signature its declaring module's [.cmti] interface exports, so polymorphic
+    comparison can be flagged only on types whose representation is hidden. *)
 
 type t =
   | Abstract  (** declared [type t] with no public manifest *)
-  | Transparent of Ocaml_typing.Types.type_expr list
+  | Transparent of Fact.Type.t list
       (** a variant, record, or manifest alias - including a private one, whose
           representation is still readable - carrying the member types to
           compare in turn (an alias's target, a record's fields, a variant's
@@ -22,11 +22,7 @@ type locals
     names ([Streams.key] for a local [Map.Make (Counted)]) resolves only from
     the module type the typechecker recorded for the binding. *)
 
-val locals :
-  [ `Interface of Ocaml_typing.Typedtree.signature
-  | `Implementation of Ocaml_typing.Typedtree.structure ]
-  option ->
-  locals
+val locals : Fact.tree option -> locals
 (** [locals tree] reads the top-level module and module-type bindings of
     [tree]'s compilation unit, empty for [None]. A nested module needs no entry
     of its own: it is reached by navigating the enclosing binding's module type.
@@ -59,21 +55,35 @@ val library_of : ?enclosing:string -> string -> string
     otherwise (["Re.t"] -> ["re"]). *)
 
 val classify :
-  root:string -> ?locals:locals -> ?lib:string -> path:string -> unit -> t
-(** [classify ~root ~path ()] resolves the fully qualified type [path] against
-    the project's built interfaces under [root], memoised. The interfaces are
-    read from [root]'s default build context first (what [dune build @check]
-    leaves for an in-tree package), then its install layout, then the opam
-    switch, and the first that holds a unit is the one read. A unit name that
-    two libraries of the default context both define resolves to
+  signature:(Fpath.t -> Fact.Module_type.signature option) ->
+  root:string ->
+  ?locals:locals ->
+  ?lib:string ->
+  path:string ->
+  unit ->
+  t
+(** [classify ~signature ~root ~path ()] resolves the fully qualified type
+    [path] against the project's built interfaces under [root], memoised. The
+    interfaces are read from [root]'s default build context first (what
+    [dune build @check] leaves for an in-tree package), then its install layout,
+    then the opam switch, and the first that holds a unit is the one read. A
+    unit name that two libraries of the default context both define resolves to
     {!constructor-Unknown}. Follows module aliases, reads a type re-exported via
     [include module type of], and reads a [.cmt] implementation for modules with
     no [.mli]. [?lib] retries a short sibling reference as a sub-unit of library
     [lib]; [?locals] resolves a path headed by one of the citing unit's own
-    modules from the typechecker's recorded module type. Reads cmt files purely;
-    never touches [Env] / [Load_path]. *)
+    modules from the typechecker's recorded module type. [signature artefact] is
+    the signature the unit of the [.cmti] or [.cmt] file [artefact] exports, as
+    the reader reads it ({!File_view.signature}). *)
 
-val has_value : root:string -> ?locals:locals -> path:string -> unit -> bool
-(** [has_value ~root ~path ()] checks that a value is exported by the resolved
-    module signature. Shares {!classify}'s pure interface traversal and local
-    module resolution. A missing or unreadable declaration returns [false]. *)
+val has_value :
+  signature:(Fpath.t -> Fact.Module_type.signature option) ->
+  root:string ->
+  ?locals:locals ->
+  path:string ->
+  unit ->
+  bool
+(** [has_value ~signature ~root ~path ()] checks that a value is exported by the
+    resolved module signature. Shares {!classify}'s pure interface traversal and
+    local module resolution. A missing or unreadable declaration returns
+    [false]. *)

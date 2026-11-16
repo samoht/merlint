@@ -631,7 +631,7 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
       sample
   end
 
-let run_engine ?domain_mgr ~fs ~load_file ?profiling ?facts ~json_output ~bail
+let run_engine ?domain_mgr ~fs ~load_file ?profiling ?reader ~json_output ~bail
     ?build ?watch ~named ~tracked ~exclude ~include_vendored ~index_is_partial
     rule_filter analyze_set analyze_roots build_index whole_index project_root =
   match rule_filter with
@@ -639,14 +639,14 @@ let run_engine ?domain_mgr ~fs ~load_file ?profiling ?facts ~json_output ~bail
       Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
         ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
-        ~include_vendored ?facts project_root
+        ~include_vendored ?reader project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
           Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
             ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
-            ~include_vendored ?facts project_root
+            ~include_vendored ?reader project_root
       | Error msg ->
           (* An empty result would report a run that examined nothing as a clean
              one; a parse failure here is a defect in merlint, not a pass. *)
@@ -885,7 +885,7 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
 
-let run_analysis ?domain_mgr ?facts ~fs ~load_file ~json_output ?build ?watch
+let run_analysis ?domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~repair ~named ~tracked ~skipped ~scopes ~index_is_partial project_root
     analyze_set analyze_roots (build_index : unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
@@ -895,7 +895,7 @@ let run_analysis ?domain_mgr ?facts ~fs ~load_file ~json_output ?build ?watch
   in
   log_analysing analyze_set;
   let analyse () =
-    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?facts
+    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?reader
       ?watch ~named ~tracked ~json_output rule_filter ~bail ?build ~exclude
       ~include_vendored ~index_is_partial analyze_set analyze_roots build_index
       whole_index project_root
@@ -1026,8 +1026,7 @@ let enables rule_filter p =
    compiler cannot compile it is refused, naming that compiler and what it
    said. *)
 let with_facts ~json_output ~fs mgr ~project_root rule_filter k =
-  if not (enables rule_filter (Fun.negate Merlint.Rule.reads_typed_tree)) then
-    k None
+  if not (enables rule_filter Merlint.Rule.reads_facts) then k None
   else
     Eio.Switch.run @@ fun sw ->
     match
@@ -1037,7 +1036,7 @@ let with_facts ~json_output ~fs mgr ~project_root rule_filter k =
     | Ok reader ->
         Fun.protect
           ~finally:(fun () -> Merlint.Reader.stop reader)
-          (fun () -> k (Some (Merlint.Reader.facts reader)))
+          (fun () -> k (Some reader))
     | Error e ->
         let error = Fmt.str "%a" Merlint.Reader.pp_error e in
         if json_output then
@@ -1512,8 +1511,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
       (match analyze_set with
       | Some files -> files
       | None -> Project_index.source_files ?roots:analyze_roots (build_index ()));
-  with_facts ~json_output ~fs mgr ~project_root rule_filter @@ fun facts ->
-  run_analysis ~domain_mgr ?facts ~fs ~load_file ~json_output ?build ?watch
+  with_facts ~json_output ~fs mgr ~project_root rule_filter @@ fun reader ->
+  run_analysis ~domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~named ~tracked
     ~repair:
       (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs

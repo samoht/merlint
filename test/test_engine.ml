@@ -445,10 +445,9 @@ let test_catalogue_sources_are_checked_at_their_own_path () =
         "sibling does not inherit the bad module" 0
         (List.length good_result.Engine.issues))
 
-(* Merlin.typedtree's complete-typing contract and Engine.result's coverage
-   contract apply equally before and after the compiler refuses the source.
-   Building only a sibling supplies Dune's real configuration and include
-   directory without ever attempting to compile the source under test. *)
+(* A library whose source under test no build has compiled: building only a
+   sibling makes Dune's configuration and object directory without ever
+   attempting the source. *)
 let recovery_project ?(interface = false) root contents =
   let root_path = Fpath.v root in
   let source =
@@ -529,138 +528,6 @@ let recovery_verdict result =
       + List.length result.Engine.unclaimed_files)
     ~skipped:0
     ~failed:(List.length result.Engine.failed)
-
-let check_invalid_recovery ?(interface = false) ~compiled () =
-  with_temp_dir (fun root ->
-      let contents =
-        if interface then recovery_signature else recovery_source
-      in
-      let source = recovery_project ~interface root contents in
-      let file = Fpath.to_string source in
-      if compiled then compile_refused_source root source;
-      let unusable =
-        Alcotest.testable Merlin.Cmt.Unusable.pp Merlin.Cmt.Unusable.equal
-      in
-      Alcotest.(check (result unit unusable))
-        "fixture has the specified compiler evidence"
-        (Error
-           (* Compile_common.interface emits a signature annotation only
-              after successful typing; a refused interface has none. *)
-           (if compiled && not interface then Merlin.Cmt.Unusable.Partial
-            else Merlin.Cmt.Unusable.Absent))
-        (Merlin.Cmt.status ~root_dir:root file);
-      let backend = Merlin.Library.v ~root_dir:root () in
-      Fun.protect
-        ~finally:(fun () -> Merlin.Library.close backend)
-        (fun () ->
-          let buffer = Merlin.Source.v ~file ~content:(lazy contents) in
-          let errors =
-            match Merlin.Library.typecheck backend ~source:buffer with
-            | Ok (_, errors) -> errors
-            | Error message -> Alcotest.fail message
-          in
-          Alcotest.(check (list (pair (triple int int int) string)))
-            "the type error is preserved with its exact source location"
-            (if interface then
-               [ ((2, 11, 18), "Unbound type constructor missing") ]
-             else
-               [
-                 ( (2, 17, 29),
-                   "This constant has type string but an expression was \
-                    expected of type int" );
-               ])
-            (List.map
-               (fun (error : Merlin.Type_error.t) ->
-                 ( ( error.loc.start.line,
-                     error.loc.start.col,
-                     error.loc.end_.col ),
-                   error.message ))
-               errors);
-          match Merlin.Library.typedtree backend ~source:buffer with
-          | Ok None -> ()
-          | Ok (Some _) -> Alcotest.fail "refused source has a typedtree"
-          | Error message -> Alcotest.fail message);
-      let result =
-        run_on
-          ~spec:(if interface then "E220" else "E105")
-          ~analyze_set:[ source ] root
-      in
-      Alcotest.(check (list string))
-        "the refused source is named as uncompilable" [ file ]
-        result.Engine.uncompilable_files;
-      Alcotest.(check (list string))
-        "refused typing is not recovery" [] result.Engine.recovered_files;
-      Alcotest.(check (list string))
-        "the typedtree finding in refused source is not linted" []
-        (List.map Rule.Run.code result.Engine.issues);
-      Alcotest.(check int)
-        "a typedtree rule cannot run on refused source" 0
-        result.Engine.rules_applied;
-      Alcotest.(check int)
-        "the verdict is incomplete even without lint findings"
-        Merlint_doc.Exit_status.incomplete (recovery_verdict result))
-
-let test_valid_recovery_without_annotation ?(interface = false) () =
-  with_temp_dir (fun root ->
-      let contents =
-        if interface then
-          "module Before : module type of String\n\
-           val oops : int\n\
-           val after : int\n"
-        else
-          "let before f = try f () with _ -> 0\n\
-           let oops : int = 1\n\
-           let after n = n + 1\n"
-      in
-      let source = recovery_project ~interface root contents in
-      let file = Fpath.to_string source in
-      (if interface then
-         let backend = Merlin.Library.v ~root_dir:root () in
-         Fun.protect
-           ~finally:(fun () -> Merlin.Library.close backend)
-           (fun () ->
-             let buffer = Merlin.Source.v ~file ~content:(lazy contents) in
-             match Merlin.Library.typedtree backend ~source:buffer with
-             | Ok (Some (`Interface _, Merlin.Unavailable)) -> ()
-             | _ ->
-                 Alcotest.fail
-                   "valid interface recovery has no complete signature"));
-      let result =
-        run_on
-          ~spec:(if interface then "E220" else "E105")
-          ~analyze_set:[ source ] root
-      in
-      Alcotest.(check (list string))
-        "valid source is examined through recovery" [ file ]
-        result.Engine.recovered_files;
-      Alcotest.(check int)
-        "the typedtree rule ran on the valid recovery" 1
-        result.Engine.rules_applied;
-      Alcotest.(check (list string))
-        "valid recovery produces its typedtree finding"
-        [ (if interface then "E220" else "E105") ]
-        (List.map Rule.Run.code result.Engine.issues);
-      Alcotest.(check int)
-        "valid recovery has findings with complete coverage"
-        Merlint_doc.Exit_status.findings (recovery_verdict result))
-
-let recovery_suite =
-  ( "recovery",
-    [
-      Alcotest.test_case "invalid source without annotation" `Quick
-        (check_invalid_recovery ~compiled:false);
-      Alcotest.test_case "invalid source with compiler partial annotation"
-        `Quick
-        (check_invalid_recovery ~compiled:true);
-      Alcotest.test_case "valid source without annotation" `Quick
-        test_valid_recovery_without_annotation;
-      Alcotest.test_case "invalid interface without annotation" `Quick
-        (check_invalid_recovery ~interface:true ~compiled:false);
-      Alcotest.test_case "invalid interface after compiler refusal" `Quick
-        (check_invalid_recovery ~interface:true ~compiled:true);
-      Alcotest.test_case "valid interface without annotation" `Quick
-        (test_valid_recovery_without_annotation ~interface:true);
-    ] )
 
 (* A unit the compiler saved partial, because the source does not compile, is
    no typed tree of the source: the source is uncompilable, and no rule over
@@ -913,17 +780,6 @@ let test_catalogue_stale_owner_stays_unclaimed () =
         "stale provenance is explicitly unclaimed" [ bad ]
         result.Engine.unclaimed_files)
 
-let test_catalogue_checks_current_authored_bytes () =
-  with_temp_dir (fun root ->
-      let bad, _good = catalogue_project root in
-      write bad "let run f = f ()\n";
-      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v bad ] root in
-      Alcotest.(check (list string))
-        "current source checked" [] result.Engine.unresolved_files;
-      Alcotest.(check int)
-        "old embedded catch-all is not the current source" 0
-        (List.length result.Engine.issues))
-
 let test_generated_catalogue_directory_discovers_inputs () =
   with_temp_dir (fun root ->
       let bad, good = catalogue_project root in
@@ -1020,8 +876,6 @@ let provenance_suite =
         test_catalogue_missing_artifact_stays_unclaimed;
       Alcotest.test_case "stale owner stays unclaimed" `Quick
         test_catalogue_stale_owner_stays_unclaimed;
-      Alcotest.test_case "checks current authored bytes" `Quick
-        test_catalogue_checks_current_authored_bytes;
       Alcotest.test_case "generated catalogue directory discovers inputs" `Quick
         test_generated_catalogue_directory_discovers_inputs;
       Alcotest.test_case "removed owner stays unclaimed" `Quick
@@ -1031,94 +885,6 @@ let provenance_suite =
       Alcotest.test_case "edited catalogue source is unresolved" `Quick
         test_catalogue_edited_source_is_unresolved;
     ] )
-
-let test_nested_workspace_source_recovery () =
-  with_temp_dir (fun root ->
-      Alcotest.(check bool)
-        "native gate retains Dune's child environment" true
-        (Option.is_some (Sys.getenv_opt "INSIDE_DUNE"));
-      write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
-      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
-      write (Filename.concat root "nested/dune-project") "(lang dune 3.21)\n";
-      write
-        (Filename.concat root "nested/lib/dune")
-        "(data_only_dirs relative-includes)\n\
-         (library (name nested) (flags (:standard -I relative-includes)))\n";
-      let source = Filename.concat root "nested/lib/nested.ml" in
-      write source "let run f = f ()\n";
-      Eio_main.run (fun env ->
-          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
-              Eio.Process.run
-                (Eio.Stdenv.process_mgr env)
-                ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
-                [ "dune"; "build"; "--root"; root; "nested/lib/nested.cma" ]));
-      let hidden =
-        Filename.concat root "nested/lib/relative-includes/hidden.mli"
-      in
-      write hidden "val run : (unit -> int) -> int\n";
-      Eio_main.run (fun env ->
-          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
-              Eio.Process.run
-                (Eio.Stdenv.process_mgr env)
-                [
-                  "ocamlc";
-                  "-c";
-                  "-o";
-                  Filename.chop_extension hidden ^ ".cmi";
-                  hidden;
-                ]));
-      write source "let run f = try Hidden.run f with _ -> 0\n";
-      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v source ] root in
-      Alcotest.(check int)
-        "the authored file is analysed" 1 result.Engine.files_analyzed;
-      Alcotest.(check (list string))
-        "the nested source is claimed" [] result.Engine.unclaimed_files;
-      Alcotest.(check (list string))
-        "current source bytes typecheck under Dune" []
-        result.Engine.unresolved_files;
-      Alcotest.(check int)
-        "the current catch-all is reported" 1
-        (List.length result.Engine.issues);
-      Alcotest.(check int) "the rule actually ran" 1 result.Engine.rules_applied;
-      Alcotest.(check int) "no rule failed" 0 (List.length result.Engine.failed))
-
-let test_nested_generated_owner_recovery () =
-  with_temp_dir (fun root ->
-      write (Filename.concat root "dune-workspace") "(lang dune 3.21)\n";
-      write (Filename.concat root "dune-project") "(lang dune 3.21)\n";
-      write (Filename.concat root "nested/dune-project") "(lang dune 3.21)\n";
-      write
-        (Filename.concat root "nested/lib/dune")
-        "(data_only_dirs inputs)\n\
-         (rule (target catalogue.ml) (action (copy catalogue.input \
-         catalogue.ml)))\n\
-         (library (name catalogue))\n";
-      let source = Filename.concat root "nested/lib/inputs/body.ml" in
-      write source "let run f = f ()\n";
-      write
-        (Filename.concat root "nested/lib/catalogue.input")
-        "module Body = struct\n# 1 \"inputs/body.ml\"\nlet run f = f ()\nend\n";
-      Eio_main.run (fun env ->
-          Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 120. (fun () ->
-              Eio.Process.run
-                (Eio.Stdenv.process_mgr env)
-                ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
-                [ "dune"; "build"; "--root"; root; "nested/lib/catalogue.cma" ]));
-      write
-        (Filename.concat root "_build/default/dune-workspace")
-        (read_file (Filename.concat root "dune-workspace"));
-      write source "let run f = try f () with _ -> 0\n";
-      let result = run_on ~spec:"E105" ~analyze_set:[ Fpath.v source ] root in
-      Alcotest.(check (list string))
-        "the generated owner claims its authored input" []
-        result.Engine.unclaimed_files;
-      Alcotest.(check (list string))
-        "the generated owner's copied workspace is not selected" []
-        result.Engine.unresolved_files;
-      Alcotest.(check int)
-        "the current authored catch-all is reported" 1
-        (List.length result.Engine.issues);
-      Alcotest.(check int) "the rule actually ran" 1 result.Engine.rules_applied)
 
 let build_target root target =
   Eio_main.run (fun env ->
@@ -1196,8 +962,4 @@ let workspace_config_suite =
         test_nested_workspace_edited_source_is_unresolved;
       Alcotest.test_case "nested generated owner input is read" `Quick
         test_nested_generated_owner_input_is_read;
-      Alcotest.test_case "nested workspace source recovery under Dune" `Quick
-        test_nested_workspace_source_recovery;
-      Alcotest.test_case "nested generated owner recovery under Dune" `Quick
-        test_nested_generated_owner_recovery;
     ] )

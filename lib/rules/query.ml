@@ -1,5 +1,4 @@
-module T = Ocaml_typing.Typedtree
-module Tast_iterator = Ocaml_typing.Tast_iterator
+module F = Fact
 
 let clean_name_part s =
   match String.index_opt s '!' with None -> s | Some i -> String.sub s 0 i
@@ -14,8 +13,7 @@ let ends_with ~suffix path =
 
 module Path = struct
   let parts path =
-    Ocaml_typing.Path.name path
-    |> String.split_on_char '.'
+    F.Path.name path |> String.split_on_char '.'
     |> List.filter (fun s -> s <> "")
     |> List.map clean_name_part
 
@@ -23,69 +21,64 @@ module Path = struct
 end
 
 module Longident = struct
-  let parts lid = Ocaml_parsing.Longident.flatten lid
+  let parts lid = F.Longident.flatten lid
   let ends_with lid suffix = ends_with ~suffix (parts lid)
 end
 
 module Expr = struct
-  let rec callee_parts expr =
-    match expr.T.exp_desc with
-    | Texp_ident (path, _, _) -> Some (Path.parts path)
-    | Texp_apply (fn, _) -> callee_parts fn
-    | Texp_construct (lid, _, _) -> Some (Longident.parts lid.txt)
-    | Texp_open (_, inner) -> callee_parts inner
+  (* [let open M in e], as the expression [e] it opens [M] for. *)
+  let opened (expr : F.Expression.t) =
+    match expr.desc with
+    | Local ({ desc = Open _; _ }, inner) -> Some inner
     | _ -> None
+
+  let rec callee_parts (expr : F.Expression.t) =
+    match expr.desc with
+    | Ident (path, _, _) -> Some (Path.parts path)
+    | Apply (fn, _) -> callee_parts fn
+    | Construct (lid, _, _) -> Some (Longident.parts lid.txt)
+    | _ -> Option.bind (opened expr) callee_parts
 
   let callee_ends_with expr suffix =
     match callee_parts expr with
     | None -> false
     | Some parts -> ends_with ~suffix parts
 
-  let rec calls expr suffix =
-    match expr.T.exp_desc with
-    | Texp_apply ({ exp_desc = Texp_ident (path, _, _); _ }, _) ->
-        Path.ends_with path suffix
-    | Texp_apply ({ exp_desc = Texp_open (_, inner); _ }, _) ->
-        calls inner suffix
-    | Texp_open (_, inner) -> calls inner suffix
-    | _ -> false
+  let rec calls (expr : F.Expression.t) suffix =
+    match expr.desc with
+    | Apply ({ desc = Ident (path, _, _); _ }, _) -> Path.ends_with path suffix
+    | Apply (fn, _) -> (
+        match opened fn with Some inner -> calls inner suffix | None -> false)
+    | _ -> (
+        match opened expr with
+        | Some inner -> calls inner suffix
+        | None -> false)
 
   let positional_args args =
     List.filter_map
-      (function
-        | Ocaml_parsing.Asttypes.Nolabel, T.Arg expr -> Some expr | _ -> None)
+      (function F.Nolabel, Some expr -> Some expr | _ -> None)
       args
 
-  let rec application expr =
-    match expr.T.exp_desc with
-    | Texp_apply (fn, args) ->
+  let rec application (expr : F.Expression.t) =
+    match expr.desc with
+    | Apply (fn, args) ->
         let head, previous_args = application fn in
         (head, previous_args @ positional_args args)
     | _ -> (expr, [])
 
-  let last_positional_arg args =
-    match List.rev (positional_args args) with
-    | last :: _ -> Some last
-    | [] -> None
+  let string (expr : F.Expression.t) =
+    match expr.desc with Constant (String (s, _, _)) -> Some s | _ -> None
 
-  let string expr =
-    match expr.T.exp_desc with
-    | Texp_constant (Ocaml_parsing.Asttypes.Const_string (s, _, _)) -> Some s
-    | _ -> None
-
-  let rec body expr =
-    match expr.T.exp_desc with
-    | Texp_function (_, Tfunction_body inner) -> body inner
-    | _ -> expr
+  let rec body (expr : F.Expression.t) =
+    match expr.desc with Function (_, Body inner) -> body inner | _ -> expr
 
   (* A format's final type parameter is the result of applying a formatting
      function to every argument the format names. Only Stdlib's [format4] and
      [format6] carry that meaning, so the path's head must be a compilation
      unit. *)
-  let format_result (format : T.expression) =
-    match Ocaml_typing.Types.get_desc format.exp_type with
-    | Tconstr (path, parameters, _)
-      when Ocaml_typing.Ident.persistent (Ocaml_typing.Path.head path) -> (
+  let format_result (format : F.Expression.t) =
+    match format.type_.desc with
+    | Constr (path, parameters) when F.Ident.persistent (F.Path.head path) -> (
         match (Path.parts path, parameters) with
         | [ "Stdlib"; "format4" ], [ _; _; _; result ] -> Some result
         | ( ([ "Stdlib"; "format6" ] | [ "CamlinternalFormatBasics"; "format6" ]),
@@ -94,56 +87,13 @@ module Expr = struct
         | _ -> None)
     | _ -> None
 
-  let applies_format ~format expr =
+  let applies_format ~format (expr : F.Expression.t) =
     match format_result format with
-    | Some result ->
-        Int.equal
-          (Ocaml_typing.Types.get_id result)
-          (Ocaml_typing.Types.get_id expr.T.exp_type)
+    | Some result -> F.Type.equal result expr.type_
     | None -> false
 end
 
 module Pattern = struct
-  let var_name (type k) (pat : k T.general_pattern) =
-    match pat.pat_desc with Tpat_var (_, name, _) -> Some name.txt | _ -> None
+  let var_name (pat : F.Pattern.t) =
+    match pat.desc with Var (_, name) -> Some name.txt | _ -> None
 end
-
-let iter_expressions view f =
-  match File_view.typedtree view with
-  | Some (`Implementation structure) ->
-      let iterator =
-        {
-          Tast_iterator.default_iterator with
-          expr =
-            (fun this expr ->
-              f expr;
-              Tast_iterator.default_iterator.expr this expr);
-        }
-      in
-      iterator.structure iterator structure
-  | Some (`Interface _) | None -> ()
-
-let iter_value_bindings view f =
-  match File_view.typedtree view with
-  | Some (`Implementation structure) ->
-      let iterator =
-        {
-          Tast_iterator.default_iterator with
-          value_binding =
-            (fun this vb ->
-              f vb;
-              Tast_iterator.default_iterator.value_binding this vb);
-        }
-      in
-      iterator.structure iterator structure
-  | Some (`Interface _) | None -> ()
-
-let iter_structure_items view f =
-  match File_view.typedtree view with
-  | Some (`Implementation structure) -> List.iter f structure.str_items
-  | Some (`Interface _) | None -> ()
-
-let iter_signature_items view f =
-  match File_view.typedtree view with
-  | Some (`Interface signature) -> List.iter f signature.sig_items
-  | Some (`Implementation _) | None -> ()

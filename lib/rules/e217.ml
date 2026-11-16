@@ -1,4 +1,4 @@
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 type payload = { suggested : string }
 
@@ -85,16 +85,15 @@ let suggestion_for_construct path =
    is [string] itself. Expanding an abbreviation instead would read interfaces
    through [Load_path], which merlin's compiler refuses outside
    [Local_store.with_store]. *)
-let is_formatted_string (expr : T.expression) =
+let is_formatted_string (expr : F.Expression.t) =
   Query.Expr.calls expr [ "Fmt"; "str" ]
   &&
   match Query.Expr.application expr with
   | _, format :: _ -> (
       Query.Expr.applies_format ~format expr
       ||
-      match Ocaml_typing.Types.get_desc expr.exp_type with
-      | Tconstr (path, [], _) ->
-          Ocaml_typing.Path.same path Ocaml_typing.Predef.path_string
+      match expr.type_.desc with
+      | Constr (path, []) -> F.Path.same path (F.Path.predef "string")
       | _ -> false)
   | _, [] -> false
 
@@ -105,10 +104,9 @@ let is_explicit_output_helper path = Option.is_some (output_helper path)
 
 (** The type-checker lowers [arg |> fn] to [fn arg], but preserves source
     locations: the argument still precedes the callee. *)
-let is_piped_into (fn : T.expression) args =
+let is_piped_into (fn : F.Expression.t) args =
   List.exists
-    (fun (arg : T.expression) ->
-      arg.exp_loc.loc_start.pos_cnum < fn.exp_loc.loc_start.pos_cnum)
+    (fun (arg : F.Expression.t) -> arg.loc.start.offset < fn.loc.start.offset)
     args
 
 type state = {
@@ -127,16 +125,15 @@ let slice source ~start ~stop =
   if start < 0 || stop < start || stop > String.length source then None
   else Some (String.sub source start (stop - start))
 
-let text source (e : T.expression) =
-  slice source ~start:e.exp_loc.loc_start.pos_cnum
-    ~stop:e.exp_loc.loc_end.pos_cnum
+let text source (e : F.Expression.t) =
+  slice source ~start:e.loc.start.offset ~stop:e.loc.stop.offset
 
 (* [fn args] when every argument is positional and given. *)
-let plain_application (e : T.expression) =
-  match e.exp_desc with
-  | Texp_apply (fn, args) ->
+let plain_application (e : F.Expression.t) =
+  match e.desc with
+  | Apply (fn, args) ->
       let given = function
-        | Ocaml_parsing.Asttypes.Nolabel, T.Arg (e : T.expression) -> Some e
+        | F.Nolabel, Some (e : F.Expression.t) -> Some e
         | _ -> None
       in
       let exprs = List.filter_map given args in
@@ -154,28 +151,27 @@ let with_suffix suffix format =
 
 (* [call FORMAT ARGS] from [Fmt.str FORMAT ARGS], with [suffix] in the
    format. *)
-let format_call source ~call ~suffix (str : T.expression) =
+let format_call source ~call ~suffix (str : F.Expression.t) =
   match plain_application str with
   | Some (_, (format :: _ as args)) ->
       let last = List.nth args (List.length args - 1) in
       let* format_text = text source format in
       let* format_text = with_suffix suffix format_text in
       let* rest =
-        slice source ~start:format.exp_loc.loc_end.pos_cnum
-          ~stop:last.exp_loc.loc_end.pos_cnum
+        slice source ~start:format.loc.stop.offset ~stop:last.loc.stop.offset
       in
       Some (call ^ " " ^ format_text ^ rest)
   | _ -> None
 
 (* The edit replacing the source from [start] to the end of [str]. *)
-let edit state ~start (str : T.expression) replacement =
-  let stop = str.exp_loc.loc_end.pos_cnum in
+let edit state ~start (str : F.Expression.t) replacement =
+  let stop = str.loc.stop.offset in
   match replacement with
   | Some text when start <= stop ->
       [ Edit.v ~file:state.file ~start ~stop text ]
   | _ -> []
 
-let apply_edit state path (expr : T.expression) =
+let apply_edit state path (expr : F.Expression.t) =
   let source = Lazy.force state.source in
   match plain_application expr with
   | Some (fn, args) -> (
@@ -194,30 +190,29 @@ let apply_edit state path (expr : T.expression) =
         | _ -> None
       in
       match List.rev args with
-      | str :: _ ->
-          edit state ~start:fn.exp_loc.loc_start.pos_cnum str replacement
+      | str :: _ -> edit state ~start:fn.loc.start.offset str replacement
       | [] -> [])
   | None -> []
 
-let construct_edit state (lid : _ Ocaml_parsing.Location.loc) str =
+let construct_edit state (lid : _ F.located) str =
   let source = Lazy.force state.source in
-  let start = lid.loc.loc_start.pos_cnum in
+  let start = lid.loc.start.offset in
   edit state ~start str
-    (let* constructor = slice source ~start ~stop:lid.loc.loc_end.pos_cnum in
+    (let* constructor = slice source ~start ~stop:lid.loc.stop.offset in
      format_call source
        ~call:(Fmt.str "Fmt.kstr (fun s -> %s s)" constructor)
        ~suffix:"" str)
 
-let visit_expr state (expr : T.expression) =
+let visit_expr state (expr : F.Expression.t) =
   let flag ?(edits = []) suggested =
     state.issues :=
       Issue.v
-        ~loc:(Loc.of_typed ~filename:state.filename expr.T.exp_loc)
+        ~loc:(Loc.of_fact ~filename:state.filename expr.loc)
         ~edits { suggested }
       :: !(state.issues)
   in
-  match expr.exp_desc with
-  | Texp_apply _ -> (
+  match expr.desc with
+  | Apply _ -> (
       let fn, args = Query.Expr.application expr in
       match Query.Expr.callee_parts fn with
       | Some path
@@ -234,8 +229,8 @@ let visit_expr state (expr : T.expression) =
           if rewriteable && not (is_piped_into fn args) then
             flag ~edits:(apply_edit state path expr) (suggestion_for_apply path)
       | _ -> ())
-  | Texp_construct (lid, _, [ arg ])
-    when (not lid.loc.loc_ghost) && is_formatted_string arg ->
+  | Construct (lid, _, [ arg ])
+    when (not lid.loc.ghost) && is_formatted_string arg ->
       flag
         ~edits:(construct_edit state lid arg)
         (suggestion_for_construct (Query.Longident.parts lid.txt))

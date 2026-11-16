@@ -89,5 +89,5 @@ let type_kind : type_kind -> F.Type_declaration.kind option = function
 
 let package_constraints (p : package_type) = p.tpt_constraints
 
-(* The hash the compiler stamps a unit's source with. *)
-let source_digest file = Digest.BLAKE128.file file
+(* The hash the compiler stamps a unit's source with, of the source's bytes. *)
+let source_digest bytes = Digest.BLAKE128.string bytes

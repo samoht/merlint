@@ -1,17 +1,15 @@
 open Examples
 (** E110: Silenced Warning *)
 
-module P = Ocaml_parsing.Parsetree
+module F = Fact
 
 type payload = { warning_number : string }
 (** Payload for silenced warning issues *)
 
 type state = { filename : string; issues : payload Issue.t list ref }
 
-let is_warning_attr attr =
-  match attr.P.attr_name.txt with
-  | "warning" | "ocaml.warning" -> true
-  | _ -> false
+let is_warning_attr (attr : F.Attribute.t) =
+  match attr.name.txt with "warning" | "ocaml.warning" -> true | _ -> false
 
 let warning_number s =
   let len = String.length s in
@@ -29,32 +27,17 @@ let warning_number s =
     let stop = scan 1 in
     if stop = 1 then None else Some (String.sub s 1 (stop - 1))
 
-let payload_string attr =
-  match attr.P.attr_payload with
-  | P.PStr
-      [
-        {
-          pstr_desc =
-            P.Pstr_eval
-              ( {
-                  pexp_desc =
-                    P.Pexp_constant
-                      { pconst_desc = P.Pconst_string (warning_spec, _, _); _ };
-                  _;
-                },
-                _ );
-          _;
-        };
-      ] ->
-      Some warning_spec
+let payload_string (attr : F.Attribute.t) =
+  match attr.payload with
+  | String (warning_spec, _) -> Some warning_spec
   | _ -> None
 
-let visit_attribute state attr =
+let visit_attribute state (attr : F.Attribute.t) =
   if is_warning_attr attr then
     match Option.bind (payload_string attr) warning_number with
     | None -> ()
     | Some warning_number ->
-        let loc = Loc.of_typed ~filename:state.filename attr.P.attr_loc in
+        let loc = Loc.of_fact ~filename:state.filename attr.loc in
         state.issues := Issue.v ~loc { warning_number } :: !(state.issues)
 
 let init ctx = { filename = Context.filename ctx; issues = ref [] }

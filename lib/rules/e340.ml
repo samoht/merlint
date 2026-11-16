@@ -1,4 +1,4 @@
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 type payload = { error_message : string; suggested_function : string }
 (** Payload for error pattern issues *)
@@ -8,27 +8,27 @@ let issue ~loc error_message =
 
 let is_fmt_str_call expr = Query.Expr.calls expr [ "Fmt"; "str" ]
 
-let error_payload_message (arg : T.expression) =
+let error_payload_message (arg : F.Expression.t) =
   if is_fmt_str_call arg then Some "Error applied to Fmt.str"
   else
-    match arg.exp_desc with
-    | Texp_variant ("Msg", Some msg) when is_fmt_str_call msg ->
+    match arg.desc with
+    | Variant ("Msg", Some msg) when is_fmt_str_call msg ->
         Some "Error (`Msg ...) applied to Fmt.str"
     | _ -> None
 
 let error_constructor lid = Query.Longident.ends_with lid [ "Error" ]
 
-let helper_range (vb : T.value_binding) =
-  match Query.Pattern.var_name vb.vb_pat with
-  | Some name when String.starts_with ~prefix:"err_" name -> Some vb.vb_loc
+let helper_range (vb : F.Value_binding.t) =
+  match Query.Pattern.var_name vb.pattern with
+  | Some name when String.starts_with ~prefix:"err_" name -> Some vb.loc
   | _ -> None
 
-let loc_contains_line (loc : Ocaml_parsing.Location.t) line_num =
-  line_num >= loc.loc_start.pos_lnum && line_num <= loc.loc_end.pos_lnum
+let loc_contains_line (loc : F.loc) line_num =
+  line_num >= loc.start.line && line_num <= loc.stop.line
 
 type state = {
   filename : string;
-  error_helpers : Ocaml_parsing.Location.t list ref;
+  error_helpers : F.loc list ref;
   issues : payload Issue.t list ref;
 }
 
@@ -37,21 +37,21 @@ let visit_value_binding state vb =
     (fun loc -> state.error_helpers := loc :: !(state.error_helpers))
     (helper_range vb)
 
-let visit_expr state (expr : T.expression) =
+let visit_expr state (expr : F.Expression.t) =
   let is_inside_error_helper line_num =
     List.exists
       (fun loc -> loc_contains_line loc line_num)
       !(state.error_helpers)
   in
-  match expr.exp_desc with
-  | Texp_construct (lid, _, [ arg ]) ->
-      let line_num = expr.exp_loc.loc_start.pos_lnum in
+  match expr.desc with
+  | Construct (lid, _, [ arg ]) ->
+      let line_num = expr.loc.start.line in
       if error_constructor lid.txt && not (is_inside_error_helper line_num) then
         Option.iter
           (fun error_message ->
             state.issues :=
               issue
-                ~loc:(Loc.of_typed ~filename:state.filename expr.exp_loc)
+                ~loc:(Loc.of_fact ~filename:state.filename expr.loc)
                 error_message
               :: !(state.issues))
           (error_payload_message arg)

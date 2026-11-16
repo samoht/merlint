@@ -3,8 +3,6 @@
 let src = Logs.Src.create "merlint.engine" ~doc:"Linting engine"
 
 module Log = (val Logs.src_log src : Logs.LOG)
-module T = Ocaml_typing.Typedtree
-module Tast_iterator = Ocaml_typing.Tast_iterator
 
 type exclusion_stats = { rule : string; file : string }
 type incomplete = Crashed | Unevaluated
@@ -382,7 +380,21 @@ let unbuilt ~project_root index =
               (Fpath.to_string target))
           targets
 
-let file_view ?profiling ?service ?facts ~load_file ~index ~backend ~unbuilt
+(* The paths, spelled as source-tree paths, at which Dune compiles [file] under
+   another name: where it materialises it behind a line directive, and the
+   target a rule copies it to under the module name it compiles as, such as
+   [payload.ml] for a [payload.version.ml] a [(copy ...)] action copies. *)
+let compiled_copies index file =
+  let name = Project_index.module_name_of_file index file in
+  let target = Fpath.(parent file / (name ^ get_ext file)) in
+  let imported =
+    if Fpath.equal (Fpath.normalize target) (Fpath.normalize file) then []
+    else [ target ]
+  in
+  List.sort_uniq Fpath.compare
+    (imported @ Project_index.materialized_source_files index file)
+
+let file_view ?profiling ?service ?reader ~load_file ~index ~backend ~unbuilt
     filename =
   let source_filename = Project_index.Path.to_string filename in
   let content, source = source ~load_file ~index source_filename in
@@ -399,10 +411,17 @@ let file_view ?profiling ?service ?facts ~load_file ~index ~backend ~unbuilt
           Merlin.typedtree backend ~source)
   in
   let facts =
-    Option.map (fun facts () -> facts (Project_index.Path.fpath filename)) facts
+    Option.map
+      (fun reader () ->
+        let file = Project_index.Path.fpath filename in
+        Reader.facts reader
+          ~materialized:(compiled_copies index file)
+          ~contents:(Lazy.force content) file)
+      reader
   in
+  let signature = Option.map Reader.signature reader in
   File_view.v ?profiling ?service ~filename:source_filename ~content ~typedtree
-    ?facts ()
+    ?facts ?signature ()
 
 (* The rules that take the view or contents of one of [watched], and the
    [on_read] that tells them, safe to call from any domain. *)
@@ -536,36 +555,34 @@ let pass_iterator passes =
   let on_attribute = List.filter_map Rule.Run.pass_attribute passes in
   let on_expr = List.filter_map Rule.Run.pass_expr passes in
   let on_value_binding = List.filter_map Rule.Run.pass_value_binding passes in
-  let dispatch_attribute attr = List.iter (fun f -> f attr) on_attribute in
-  let dispatch_expr expr = List.iter (fun f -> f expr) on_expr in
-  let dispatch_value_binding vb = List.iter (fun f -> f vb) on_value_binding in
+  let dispatch fs x = List.iter (fun f -> f x) fs in
   {
-    Tast_iterator.default_iterator with
+    Fact_iter.default with
     attribute =
-      (fun this attr ->
-        dispatch_attribute attr;
-        Tast_iterator.default_iterator.attribute this attr);
+      (fun w attr ->
+        dispatch on_attribute attr;
+        Fact_iter.default.attribute w attr);
     expr =
-      (fun this expr ->
-        dispatch_expr expr;
-        Tast_iterator.default_iterator.expr this expr);
+      (fun w expr ->
+        dispatch on_expr expr;
+        Fact_iter.default.expr w expr);
     value_binding =
-      (fun this value_binding ->
-        dispatch_value_binding value_binding;
-        Tast_iterator.default_iterator.value_binding this value_binding);
+      (fun w vb ->
+        dispatch on_value_binding vb;
+        Fact_iter.default.value_binding w vb);
   }
 
 (* [passes] pairs each active pass with the code of the rule it belongs to. A
-   pass runs over a typedtree or not at all, so a file without one is a file
-   none of these rules examined: they are reported as not applied rather than
-   as having found nothing. *)
+   pass runs over a unit's facts or not at all, so a file without them is a
+   file none of these rules examined: they are reported as not applied rather
+   than as having found nothing. *)
 let run_passes passes ctx =
   match passes with
   | [] -> ([], [])
   | _ -> (
-      match File_view.typedtree (Context.view ctx) with
+      match File_view.facts (Context.view ctx) with
       | None -> ([], [])
-      | Some tree ->
+      | Some (facts : Fact.unit_facts) ->
           let actives = List.map snd passes in
           let on_structure_item =
             List.filter_map Rule.Run.pass_structure_item actives
@@ -573,20 +590,11 @@ let run_passes passes ctx =
           let on_signature_item =
             List.filter_map Rule.Run.pass_signature_item actives
           in
-          let dispatch_structure_item item =
-            List.iter (fun f -> f item) on_structure_item
-          in
-          let dispatch_signature_item item =
-            List.iter (fun f -> f item) on_signature_item
-          in
-          let iterator = pass_iterator actives in
-          (match tree with
-          | `Implementation structure ->
-              List.iter dispatch_structure_item structure.T.str_items;
-              iterator.structure iterator structure
-          | `Interface signature ->
-              List.iter dispatch_signature_item signature.T.sig_items;
-              iterator.signature iterator signature);
+          let dispatch fs x = List.iter (fun f -> f x) fs in
+          (match facts.tree with
+          | Implementation items -> List.iter (dispatch on_structure_item) items
+          | Interface items -> List.iter (dispatch on_signature_item) items);
+          Fact_iter.tree (pass_iterator actives) facts.tree;
           (List.concat_map Rule.Run.pass_finish actives, List.map fst passes))
 
 let run_project_rules ?pool ?profiling ~include_vendored enabled_rules
@@ -993,7 +1001,7 @@ let object_imports backend ~sources dir =
    holding the backend's lifetime and nothing else. [requested_set] is the
    caller's [?analyze_set] as given, which the derived file set below shadows
    and the unclaimed accounting still needs. *)
-let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?facts
+let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
     ~load_file ~filter ~requested_set ~analyze_roots ~index ~whole_index
     ~index_is_partial ~exclude ~include_vendored ~backend project_root =
   let idx = lazy (index ()) in
@@ -1017,7 +1025,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?facts
       ?tracked ~index:idx ~whole_project_index:whole_idx ~index_is_partial
       ~file_content:(file_content ~load_file)
       ~file_view:
-        (file_view ?profiling ?service ?facts ~load_file ~index:idx_value
+        (file_view ?profiling ?service ?reader ~load_file ~index:idx_value
            ~backend ~unbuilt)
       ~imports:(imports backend) ~object_imports:(object_imports backend)
       project_root
@@ -1074,7 +1082,7 @@ let cmt_cache = 0
 
 let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build ?watch
-    ?named ?tracked ?(exclude = []) ?(include_vendored = false) ?facts
+    ?named ?tracked ?(exclude = []) ?(include_vendored = false) ?reader
     project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ?fs ~cmt_cache ~root_dir:project_root () in
@@ -1083,7 +1091,7 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
       log_fs_stats ();
       Merlin.close backend)
     (fun () ->
-      analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?facts
+      analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
         ~load_file ~filter ~requested_set:analyze_set ~analyze_roots ~index
         ~whole_index ~index_is_partial ~exclude ~include_vendored ~backend
         project_root)

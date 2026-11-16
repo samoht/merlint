@@ -236,19 +236,18 @@ let start ~sw mgr ~root reader =
     lock = Eio.Mutex.create ();
   }
 
-let request t ~artefact ~source =
-  String.concat "\t"
-    [
-      "unit";
-      Fpath.to_string t.root;
-      Fpath.to_string artefact;
-      Fpath.to_string source;
-    ]
-  ^ "\n"
-
-let unit t ~artefact ~source =
+(* A request is its fields on a line, followed by [contents] when it carries
+   the bytes merlint reads for a source, the line then ending with their
+   length. *)
+let ask ?contents t fields =
+  let fields =
+    match contents with
+    | None -> fields
+    | Some c -> fields @ [ string_of_int (String.length c) ]
+  in
   Eio.Mutex.use_rw ~protect:true t.lock @@ fun () ->
-  Eio.Flow.copy_string (request t ~artefact ~source) t.requests;
+  Eio.Flow.copy_string (String.concat "\t" fields ^ "\n") t.requests;
+  Option.iter (fun c -> Eio.Flow.copy_string c t.requests) contents;
   match
     Fact_codec.body_length
       (Eio.Buf_read.take Fact_codec.header_length t.answers)
@@ -261,13 +260,67 @@ let unit t ~artefact ~source =
   | Error reason -> Fact.Failed reason
   | exception End_of_file -> Fact.Failed "the reader exited"
 
-let facts t source =
+let unit_under t ~root ~artefact ~source ~contents =
+  ask ~contents t [ "unit"; root; artefact; source ]
+
+let signature t artefact = ask t [ "signature"; Fpath.to_string artefact ]
+
+(* The worse of two reasons a candidate could not answer: a partial tree says
+   the source does not compile, a stale one that a build would refresh it. *)
+let worse a b =
+  let rank : Fact.unusable -> int = function
+    | Partial -> 2
+    | Stale -> 1
+    | Absent -> 0
+  in
+  if rank b > rank a then b else a
+
+let first_answer candidates =
+  let rec go reason = function
+    | [] -> Fact.Unusable reason
+    | ask :: rest -> (
+        match ask () with
+        | Fact.Unusable r -> go (worse reason r) rest
+        | (Facts _ | Signature _ | Failed _) as answer -> answer)
+  in
+  go Absent candidates
+
+(* A catalogue that compiles [file] as one of its modules, and the source it
+   was compiled from, which describes it as it is now. *)
+let catalogue t ~root ~contents file =
   match
-    Merlin.Project.cmt ~root_dir:(Fpath.to_string t.root)
-      (Fpath.to_string source)
+    ( Merlin.Cmt.catalogue_config_file ~root_dir:root file,
+      Merlin.Project.catalogue_cmt ~root_dir:root file )
   with
-  | None -> Fact.Unusable Absent
-  | Some artefact -> unit t ~artefact:(Fpath.v artefact) ~source
+  | Some catalogue, Some { cmt; modname } ->
+      [
+        (fun () ->
+          ask ~contents t [ "nested"; root; cmt; catalogue; file; modname ]);
+      ]
+  | None, _ | _, None -> []
+
+let facts t ?(materialized = []) ~contents source =
+  let root = Fpath.to_string t.root in
+  let file = Fpath.to_string source in
+  let own =
+    match Merlin.Project.cmt_with_root ~root_dir:root file with
+    | None -> []
+    | Some (root, artefact) ->
+        [ (fun () -> unit_under t ~root ~artefact ~source:file ~contents) ]
+  in
+  let copies =
+    List.concat_map
+      (fun target ->
+        Merlin.Project.materialized_cmts ~source:file ~root_dir:root
+          (Fpath.to_string target))
+      materialized
+    |> List.map (fun (m : Merlin.Project.materialized_cmt) () ->
+        unit_under t ~root:m.root_dir ~artefact:m.cmt ~source:m.source_file
+          ~contents)
+  in
+  match own @ copies with
+  | [] -> first_answer (catalogue t ~root ~contents file)
+  | candidates -> first_answer candidates
 
 let of_build ~sw ~fs mgr ~root ~cache =
   match (cache, Build.compiler ~root mgr) with

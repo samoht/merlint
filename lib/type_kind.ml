@@ -1,13 +1,9 @@
-(** Classify a cross-module type as abstract or transparent by reading its
-    declaring module's [.cmti]. Pure: uses [Cmt_format.read_cmt] only, never
-    [Env] / [Load_path] global state. *)
+(** Classify a cross-module type as abstract or transparent by reading the
+    signature its declaring module's [.cmti] exports, through the reader. *)
 
-module Cmt = Ocaml_typing.Cmt_format
-module T = Ocaml_typing.Typedtree
-module Types = Ocaml_typing.Types
-module Ident = Ocaml_typing.Ident
+module F = Fact
 
-type t = Abstract | Transparent of Types.type_expr list | Unknown
+type t = Abstract | Transparent of F.Type.t list | Unknown
 
 (* The modules and module types the compilation unit under analysis defines
    itself. A module bound here has no interface on disk, so a type it names
@@ -15,8 +11,8 @@ type t = Abstract | Transparent of Types.type_expr list | Unknown
    Keyed by the binding's source name, which is how [Project_index.Path.name] spells the head
    of such a type's path. *)
 type locals = {
-  modules : (string, Types.module_type) Hashtbl.t;
-  module_types : (string, Types.module_type) Hashtbl.t;
+  modules : (string, F.Module_type.t) Hashtbl.t;
+  module_types : (string, F.Module_type.t) Hashtbl.t;
   memo : (string option * string, t) Hashtbl.t;
 }
 
@@ -159,31 +155,30 @@ let cmti_index root =
    manifest, the field types for a record, the argument types for a variant.
    A caller compares them in turn so a transparent type containing an abstract
    one is still rejected. *)
-let decl_member_types (td : Types.type_declaration) =
-  match td.Types.type_kind with
+let field_types = List.map (fun (f : F.Field.t) -> f.type_)
+
+let decl_member_types (td : F.Type_decl.t) =
+  match td.kind with
   (* Prefer the concrete representation over a manifest: a record/variant
      defined as [type t = M.t = { ... }] exposes its fields here as plain
      types, while the manifest [M.t] is a short sibling path we may not be
      able to resolve. *)
-  | Types.Type_record (labels, _) ->
-      List.map (fun (l : Types.label_declaration) -> l.ld_type) labels
-  | Types.Type_variant (cstrs, _) ->
+  | Record fields -> field_types fields
+  | Variant constructors ->
       List.concat_map
-        (fun (cd : Types.constructor_declaration) ->
-          match cd.cd_args with
-          | Types.Cstr_tuple types -> types
-          | Types.Cstr_record labels ->
-              List.map (fun (l : Types.label_declaration) -> l.ld_type) labels)
-        cstrs
-  | Types.Type_abstract _ | Types.Type_open -> (
-      match td.type_manifest with Some ty -> [ ty ] | None -> [])
+        (fun (c : F.Constructor.t) ->
+          match c.args with
+          | Tuple types -> types
+          | Record fields -> field_types fields)
+        constructors
+  | Abstract | Open -> Option.to_list td.manifest
 
 (* A private type still exposes its representation (you may read it, only not
    build it), so its members are visible and comparing it structurally is as
    safe as the members allow - recurse rather than reject outright. *)
-let classify_decl (td : Types.type_declaration) =
-  match (td.Types.type_kind, td.type_manifest) with
-  | Types.Type_abstract _, None -> Abstract
+let classify_decl (td : F.Type_decl.t) =
+  match (td.kind, td.manifest) with
+  | Abstract, None -> Abstract
   | _ -> Transparent (decl_member_types td)
 
 let memo : (string * string option * string, t) Hashtbl.t = Hashtbl.create 256
@@ -228,7 +223,7 @@ let collapse_underscores s =
   done;
   Buffer.contents buf
 
-let path_parts p = String.split_on_char '.' (Ocaml_typing.Path.name p)
+let path_parts p = String.split_on_char '.' (F.Path.name p)
 
 (* Read the unit's own module and module-type bindings. Only the top level is
    recorded: a nested module is reached by navigating the enclosing binding's
@@ -238,37 +233,35 @@ let locals tree =
   let add tbl name mty =
     match name with Some n -> Hashtbl.replace tbl n mty | None -> ()
   in
-  let add_modtype (mtd : T.module_type_declaration) =
-    match mtd.mtd_type with
-    | Some mty -> add module_types (Some mtd.mtd_name.txt) mty.T.mty_type
+  let add_modtype (mtd : F.Module_type_declaration.t) =
+    match mtd.type_ with
+    | Some mty -> add module_types (Some mtd.name.txt) mty.type_
     | None -> ()
   in
-  let structure_item (item : T.structure_item) =
-    match item.str_desc with
-    | T.Tstr_module mb -> add modules mb.mb_name.txt mb.mb_expr.mod_type
-    | T.Tstr_recmodule mbs ->
-        List.iter
-          (fun (mb : T.module_binding) ->
-            add modules mb.mb_name.txt mb.mb_expr.mod_type)
-          mbs
-    | T.Tstr_modtype mtd -> add_modtype mtd
+  let binding (mb : F.Module_binding.t) =
+    add modules mb.name.txt mb.expr.type_
+  in
+  let declaration (md : F.Module_declaration.t) =
+    add modules md.name.txt md.type_.type_
+  in
+  let structure_item (item : F.Structure.item) =
+    match item.desc with
+    | Module mb -> binding mb
+    | Recmodule mbs -> List.iter binding mbs
+    | Modtype mtd -> add_modtype mtd
     | _ -> ()
   in
-  let signature_item (item : T.signature_item) =
-    match item.sig_desc with
-    | T.Tsig_module md -> add modules md.md_name.txt md.md_type.mty_type
-    | T.Tsig_recmodule mds ->
-        List.iter
-          (fun (md : T.module_declaration) ->
-            add modules md.md_name.txt md.md_type.mty_type)
-          mds
-    | T.Tsig_modtype mtd -> add_modtype mtd
+  let signature_item (item : F.Signature.item) =
+    match item.desc with
+    | Module md -> declaration md
+    | Recmodule mds -> List.iter declaration mds
+    | Modtype mtd -> add_modtype mtd
     | _ -> ()
   in
   (match tree with
   | None -> ()
-  | Some (`Implementation str) -> List.iter structure_item str.T.str_items
-  | Some (`Interface sg) -> List.iter signature_item sg.T.sig_items);
+  | Some (F.Implementation items) -> List.iter structure_item items
+  | Some (F.Interface items) -> List.iter signature_item items);
   { modules; module_types; memo = Hashtbl.create 64 }
 
 (* A wrapped library records a reference to a sibling compilation unit by its
@@ -297,7 +290,8 @@ let library_of ?enclosing path =
 (* Navigate the typechecker's signatures for both types and values. The leaf
    lookup owns the namespace; aliases, includes and wrapped units share one
    traversal and never load compiler environment state. *)
-let rec resolve_module ~lookup ~fuel ~locals index module_path mods name =
+let rec resolve_module ~lookup ~signature ~fuel ~locals index module_path mods
+    name =
   if fuel <= 0 then None
   else
     match module_path with
@@ -305,12 +299,14 @@ let rec resolve_module ~lookup ~fuel ~locals index module_path mods name =
     | first :: rest -> (
         match local_module locals first with
         | Some mty ->
-            resolve_in_tmty ~lookup ~fuel:(fuel - 1) ~locals index mty
-              (rest @ mods) name
+            resolve_in_tmty ~lookup ~signature ~fuel:(fuel - 1) ~locals index
+              mty (rest @ mods) name
         | None ->
-            resolve_in_index ~lookup ~fuel ~locals index first rest mods name)
+            resolve_in_index ~lookup ~signature ~fuel ~locals index first rest
+              mods name)
 
-and resolve_in_index ~lookup ~fuel ~locals index first rest mods name =
+and resolve_in_index ~lookup ~signature ~fuel ~locals index first rest mods name
+    =
   let lib = mangle_lib first in
   let rec try_depth taken remaining =
     let mangled =
@@ -318,7 +314,8 @@ and resolve_in_index ~lookup ~fuel ~locals index first rest mods name =
     in
     let here =
       match Hashtbl.find_opt index mangled with
-      | Some cmti -> read_cmti ~lookup ~fuel ~locals index cmti remaining name
+      | Some cmti ->
+          read_cmti ~lookup ~signature ~fuel ~locals index cmti remaining name
       | None -> None
     in
     match (here, remaining) with
@@ -327,91 +324,87 @@ and resolve_in_index ~lookup ~fuel ~locals index first rest mods name =
   in
   try_depth [] (rest @ mods)
 
-and read_cmti ~lookup ~fuel ~locals index cmti mods name =
-  match Cmt.read_cmt cmti with
-  | exception
-      ( Sys_error _ | End_of_file | Failure _
-      | Ocaml_typing.Magic_numbers.Cmi.Error _ | Cmt.Error _ ) ->
-      None
-  | cmt -> (
-      match cmt.Cmt.cmt_annots with
-      | Cmt.Interface sg ->
-          resolve_in_tsig ~lookup ~fuel ~locals index sg.T.sig_type mods name
-      | Cmt.Implementation str ->
-          resolve_in_tsig ~lookup ~fuel ~locals index str.T.str_type mods name
-      | _ -> None)
+and read_cmti ~lookup ~signature ~fuel ~locals index cmti mods name =
+  Option.bind
+    (signature (Fpath.v cmti))
+    (fun sg ->
+      resolve_in_tsig ~lookup ~signature ~fuel ~locals index sg mods name)
 
-and resolve_in_tsig ~lookup ~fuel ~locals index (sg : Types.signature) mods name
-    =
+and resolve_in_tsig ~lookup ~signature ~fuel ~locals index
+    (sg : F.Module_type.signature) mods name =
   match mods with
   | [] -> lookup sg name
   | m :: rest -> (
       match
         List.find_map
           (function
-            | Types.Sig_module (id, _, md, _, _)
-              when String.equal (Ident.name id) m ->
-                Some md.Types.md_type
+            | F.Module_type.Module (id, mty)
+              when String.equal (F.Ident.name id) m ->
+                Some mty
             | _ -> None)
           sg
       with
-      | Some mty -> resolve_in_tmty ~lookup ~fuel ~locals index mty rest name
+      | Some mty ->
+          resolve_in_tmty ~lookup ~signature ~fuel ~locals index mty rest name
       | None -> None)
 
-and resolve_in_tmty ~lookup ~fuel ~locals index (mty : Types.module_type) mods
-    name =
+and resolve_in_tmty ~lookup ~signature ~fuel ~locals index
+    (mty : F.Module_type.t) mods name =
   if fuel <= 0 then None
   else
     match mty with
-    | Types.Mty_signature sg ->
-        resolve_in_tsig ~lookup ~fuel ~locals index sg mods name
-    | Types.Mty_alias p ->
-        resolve_module ~lookup ~fuel:(fuel - 1) ~locals index (path_parts p)
-          mods name
-    | Types.Mty_ident p -> (
-        match local_module_type locals (Ocaml_typing.Path.name p) with
+    | Signature sg ->
+        resolve_in_tsig ~lookup ~signature ~fuel ~locals index sg mods name
+    | Alias p ->
+        resolve_module ~lookup ~signature ~fuel:(fuel - 1) ~locals index
+          (path_parts p) mods name
+    | Ident p -> (
+        match local_module_type locals (F.Path.name p) with
         | Some mty ->
-            resolve_in_tmty ~lookup ~fuel:(fuel - 1) ~locals index mty mods name
+            resolve_in_tmty ~lookup ~signature ~fuel:(fuel - 1) ~locals index
+              mty mods name
         | None -> None)
-    | _ -> None
+    | Functor _ -> None
 
-let resolve_member ~lookup ~root ~locals ~path =
+let resolve_member ~lookup ~signature ~root ~locals ~path =
   let index = cmti_index root in
   match List.rev (String.split_on_char '.' path) with
   | name :: (_ :: _ as module_rev) ->
-      resolve_module ~lookup ~fuel:10 ~locals index (List.rev module_rev) []
-        name
+      resolve_module ~lookup ~signature ~fuel:10 ~locals index
+        (List.rev module_rev) [] name
   | _ -> None
 
-let resolve ~root ~locals ~path =
+let resolve ~signature ~root ~locals ~path =
   let lookup sg name =
     List.find_map
       (function
-        | Types.Sig_type (id, td, _, _) when String.equal (Ident.name id) name
+        | F.Module_type.Type (id, td) when String.equal (F.Ident.name id) name
           ->
             Some (classify_decl td)
         | _ -> None)
       sg
   in
-  resolve_member ~lookup ~root ~locals ~path |> Option.value ~default:Unknown
+  resolve_member ~lookup ~signature ~root ~locals ~path
+  |> Option.value ~default:Unknown
 
-let has_value ~root ?locals ~path () =
+let has_value ~signature ~root ?locals ~path () =
   let lookup sg name =
     List.find_map
       (function
-        | Types.Sig_value (id, _, _) when String.equal (Ident.name id) name ->
+        | F.Module_type.Value (id, _) when String.equal (F.Ident.name id) name
+          ->
             Some ()
         | _ -> None)
       sg
   in
-  Option.is_some (resolve_member ~lookup ~root ~locals ~path)
+  Option.is_some (resolve_member ~lookup ~signature ~root ~locals ~path)
 
-let classify ~root ?locals ?lib ~path () =
+let classify ~signature ~root ?locals ?lib ~path () =
   let compute () =
-    match (resolve ~root ~locals ~path, lib) with
+    match (resolve ~signature ~root ~locals ~path, lib) with
     (* a short sibling that did not resolve on its own: retry it as a sub-unit
        of the enclosing library *)
-    | Unknown, Some l -> resolve ~root ~locals ~path:(qualify l path)
+    | Unknown, Some l -> resolve ~signature ~root ~locals ~path:(qualify l path)
     | k, _ -> k
   in
   (* A path headed by one of this unit's own modules answers differently per

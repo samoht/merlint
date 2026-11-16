@@ -1,4 +1,4 @@
-module T = Ocaml_typing.Typedtree
+module F = Fact
 
 type issue_type =
   | Not_lowercase of string
@@ -28,23 +28,19 @@ let extract_expected_name filename =
 (** Extract suite name from a [let suite = ...] binding using the typedtree.
     Handles both [let suite = ("name", ...)] and
     [let suite = \n  ("name", ...)]. *)
-let extract_suite_name_of_expr (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_tuple ((None, name_expr) :: _) ->
-      Option.map
-        (fun name -> (name, expr.exp_loc))
-        (Query.Expr.string name_expr)
+let extract_suite_name_of_expr (expr : F.Expression.t) =
+  match expr.desc with
+  | Tuple ((None, name_expr) :: _) ->
+      Option.map (fun name -> (name, expr.loc)) (Query.Expr.string name_expr)
   | _ -> None
 
 (** Locate the suite name from a typed structure by looking for
     [let suite = ("name", ...)] bindings. *)
 let suite_issue ~filename ~expected_name
-    ((suite_name, name_loc) : string * Ocaml_parsing.Location.t) =
+    ((suite_name, name_loc) : string * F.loc) =
   let loc =
-    Merlin.Location.v ~file:filename
-      ~start_line:name_loc.Ocaml_parsing.Location.loc_start.pos_lnum
-      ~start_col:0 ~end_line:name_loc.Ocaml_parsing.Location.loc_start.pos_lnum
-      ~end_col:80
+    Merlin.Location.v ~file:filename ~start_line:name_loc.F.start.line
+      ~start_col:0 ~end_line:name_loc.F.start.line ~end_col:80
   in
   if suite_name <> String.lowercase_ascii suite_name then
     Some
@@ -72,18 +68,18 @@ let is_test_module_file filename =
 type state = {
   filename : string;
   enabled : bool;
-  suite_name : (string * Ocaml_parsing.Location.t) option ref;
+  suite_name : (string * F.loc) option ref;
 }
 
-let visit_structure_item state (item : T.structure_item) =
+let visit_structure_item state (item : F.Structure.item) =
   if state.enabled then
-    match (item.str_desc, !(state.suite_name)) with
-    | Tstr_value (_, bindings), None ->
+    match (item.desc, !(state.suite_name)) with
+    | Value (_, bindings), None ->
         state.suite_name :=
           List.find_map
-            (fun (vb : T.value_binding) ->
-              match Query.Pattern.var_name vb.vb_pat with
-              | Some "suite" -> extract_suite_name_of_expr vb.vb_expr
+            (fun (vb : F.Value_binding.t) ->
+              match Query.Pattern.var_name vb.pattern with
+              | Some "suite" -> extract_suite_name_of_expr vb.expression
               | _ -> None)
             bindings
     | _ -> ()

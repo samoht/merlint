@@ -1,6 +1,5 @@
-module T = Ocaml_typing.Typedtree
-module Types = Ocaml_typing.Types
-module Path = Ocaml_typing.Path
+module F = Fact
+module Path = F.Path
 
 type payload = { op : string; advice : string }
 
@@ -63,11 +62,10 @@ let is_container path =
 
 let is_custom_compare path =
   match path with
-  | Path.Pdot (Path.Pident id, "file_descr")
-    when Ocaml_typing.Ident.persistent id ->
+  | Path.Dot (Ident id, "file_descr") when F.Ident.persistent id ->
       (* OCaml 5.4.1 otherlibs/unix/unix_unix.ml uses integers;
          unixsupport_win32.c registers handle_compare and handle_hash. *)
-      List.mem (Ocaml_typing.Ident.name id) [ "Unix"; "UnixLabels" ]
+      List.mem (F.Ident.name id) [ "Unix"; "UnixLabels" ]
   | _ -> path_matches path ~names:[] ~modules:custom_compare_modules
 
 (* Stdlib operators that compare or hash by walking the runtime
@@ -106,38 +104,44 @@ let operator fn =
    top, the cross-module type's own library once we descend into it). [locals]
    holds this file's own module bindings, which have no interface on disk to
    read. *)
-let rec dangerous ~root ~locals ~lib ~seen ~visiting ty =
-  File_view.Type_walk.enter visiting ty ~cycle:false (fun visiting ->
-      let dangerous = dangerous ~root ~locals ~lib ~seen ~visiting in
-      match Types.get_desc ty with
-      | Types.Tvar _ | Types.Tunivar _ -> false
-      | Types.Tarrow _ -> true
-      | Types.Ttuple fields -> List.exists (fun (_, t) -> dangerous t) fields
-      | Types.Tpoly (body, _) -> dangerous body
-      | Types.Tvariant row ->
-          dangerous_row ~root ~locals ~lib ~seen ~visiting row
-      | Types.Tconstr (path, args, _) -> (
-          if is_scalar path || is_custom_compare path then false
-          else if is_container path then List.exists dangerous args
-          else
-            match path with
-            | Path.Pident _ -> List.exists dangerous args
-            | _ ->
-                dangerous_named ~root ~locals ~lib ~seen ~visiting
-                  (Path.name path) args)
-      | _ -> true)
+let rec dangerous ~signature ~root ~locals ~lib ~seen ~visiting (ty : F.Type.t)
+    =
+  (* [visiting] is the path of type nodes from the walk's root to [ty]: an
+     occurs check that cuts a cycle, not a depth bound. *)
+  if List.memq ty visiting then false
+  else
+    let visiting = ty :: visiting in
+    let dangerous = dangerous ~signature ~root ~locals ~lib ~seen ~visiting in
+    match ty.desc with
+    | Var _ | Univar _ -> false
+    | Arrow _ -> true
+    | Tuple fields -> List.exists (fun (_, t) -> dangerous t) fields
+    | Poly (body, _) -> dangerous body
+    | Variant row ->
+        dangerous_row ~signature ~root ~locals ~lib ~seen ~visiting row
+    | Constr (path, args) -> (
+        if is_scalar path || is_custom_compare path then false
+        else if is_container path then List.exists dangerous args
+        else
+          match path with
+          | Ident _ -> List.exists dangerous args
+          | _ ->
+              dangerous_named ~signature ~root ~locals ~lib ~seen ~visiting
+                (Path.name path) args)
+    | Object _ | Field _ | Nil | Package _ | Other _ -> true
 
 (* A polymorphic variant is dangerous when any present tag carries a payload
    that is itself dangerous. Nullary and absent tags carry nothing to walk. *)
-and dangerous_row ~root ~locals ~lib ~seen ~visiting row =
-  let dangerous = dangerous ~root ~locals ~lib ~seen ~visiting in
+and dangerous_row ~signature ~root ~locals ~lib ~seen ~visiting
+    (row : F.Type.row) =
+  let dangerous = dangerous ~signature ~root ~locals ~lib ~seen ~visiting in
   List.exists
-    (fun (_, field) ->
-      match Types.row_field_repr field with
-      | Types.Rpresent None | Types.Rabsent -> false
-      | Types.Rpresent (Some ty) -> dangerous ty
-      | Types.Reither (_, tys, _) -> List.exists dangerous tys)
-    (Types.row_fields row)
+    (fun (_, (tag : F.Type.tag)) ->
+      match tag with
+      | Present None | Absent -> false
+      | Present (Some ty) -> dangerous ty
+      | Either (_, tys) -> List.exists dangerous tys)
+    row.tags
 
 (* A type named by another module: dangerous if its declaration is abstract or
    unresolved, or if any type argument or - when transparent - any member is
@@ -152,25 +156,27 @@ and dangerous_row ~root ~locals ~lib ~seen ~visiting row =
    declarations; [visiting] breaks recursion on a cyclic type expression, which
    is a cycle among the nodes of one type and is what a [-rectypes] unit
    produces. Neither substitutes for the other. *)
-and dangerous_named ~root ~locals ~lib ~seen ~visiting name args =
+and dangerous_named ~signature ~root ~locals ~lib ~seen ~visiting name args =
   if List.mem name seen then false
   else
     let seen = name :: seen in
     let local = Type_kind.names_local locals name in
-    List.exists (dangerous ~root ~locals ~lib ~seen ~visiting) args
+    List.exists (dangerous ~signature ~root ~locals ~lib ~seen ~visiting) args
     ||
-    match Type_kind.classify ~root ?locals ?lib ~path:name () with
+    match Type_kind.classify ~signature ~root ?locals ?lib ~path:name () with
     | Type_kind.Abstract | Type_kind.Unknown -> true
     | Type_kind.Transparent members ->
         let locals, lib =
           if local then (locals, lib)
           else (None, Some (Type_kind.library_of ?enclosing:lib name))
         in
-        List.exists (dangerous ~root ~locals ~lib ~seen ~visiting) members
+        List.exists
+          (dangerous ~signature ~root ~locals ~lib ~seen ~visiting)
+          members
 
-let flaggable ~root ~locals (operand : T.expression) =
-  dangerous ~root ~locals:(Some locals) ~lib:None ~seen:[]
-    ~visiting:File_view.Type_walk.root operand.exp_type
+let flaggable ~signature ~root ~locals (operand : F.Expression.t) =
+  dangerous ~signature ~root ~locals:(Some locals) ~lib:None ~seen:[]
+    ~visiting:[] operand.type_
 
 (* The type-specific function the caller should reach for instead. *)
 let replacement = function
@@ -179,19 +185,18 @@ let replacement = function
   | _ -> "compare"
 
 (* Name the function to use, e.g. [Z.equal] for a [Z.t] operand. *)
-let advice ~root ~locals op (operand : T.expression) =
-  match Types.get_desc operand.exp_type with
-  | Types.Tarrow _ ->
-      "comparing a function value raises Invalid_argument at runtime"
-  | Types.Tconstr (path, _, _)
-    when (not (is_scalar path)) && not (is_container path) -> (
+let advice ~signature ~root ~locals op (operand : F.Expression.t) =
+  match operand.type_.desc with
+  | Arrow _ -> "comparing a function value raises Invalid_argument at runtime"
+  | Constr (path, _) when (not (is_scalar path)) && not (is_container path) -> (
       match List.rev (String.split_on_char '.' (Path.name path)) with
       | type_name :: (_ :: _ as module_rev) ->
           let m = String.concat "." (List.rev module_rev) in
           let fn = replacement op in
           let fn = if type_name = "t" then fn else fn ^ "_" ^ type_name in
-          if Type_kind.has_value ~root ~locals ~path:(m ^ "." ^ fn) () then
-            Fmt.str "use %s.%s instead" m fn
+          if
+            Type_kind.has_value ~signature ~root ~locals ~path:(m ^ "." ^ fn) ()
+          then Fmt.str "use %s.%s instead" m fn
           else Fmt.str "ask %s to expose a type-specific %s" m (replacement op)
       | _ -> "use the type's own equal, compare or hash instead")
   | _ -> "use the type's own equal, compare or hash instead"
@@ -203,37 +208,40 @@ let advice ~root ~locals op (operand : T.expression) =
    trivially comparable nested tag, never deep or abstract structure -- [x = Ok
    ()] short-circuits on the tag when [x] is [Error _], so an abstract error
    payload is never walked. Leave those alone. *)
-let rec is_tag_check (e : T.expression) =
-  match e.exp_desc with
-  | Texp_construct (_, _, args) -> List.for_all is_tag_check args
-  | Texp_variant (_, None) -> true
-  | Texp_variant (_, Some arg) -> is_tag_check arg
+let rec is_tag_check (e : F.Expression.t) =
+  match e.desc with
+  | Construct (_, _, args) -> List.for_all is_tag_check args
+  | Variant (_, None) -> true
+  | Variant (_, Some arg) -> is_tag_check arg
   | _ -> false
 
 type state = {
   filename : string;
   root : string;
+  signature : Fpath.t -> F.Module_type.signature option;
   locals : Type_kind.locals;
   issues : payload Issue.t list ref;
 }
 
-let visit_expr state (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_apply (fn, args) -> (
+let visit_expr state (expr : F.Expression.t) =
+  match expr.desc with
+  | Apply (fn, args) -> (
       match operator fn with
       | Some op -> (
           let operands = Query.Expr.positional_args args in
           match operands with
           | operand :: _
-            when flaggable ~root:state.root ~locals:state.locals operand
+            when flaggable ~signature:state.signature ~root:state.root
+                   ~locals:state.locals operand
                  && not (List.exists is_tag_check operands) ->
               state.issues :=
                 Issue.v
-                  ~loc:(Loc.of_typed ~filename:state.filename expr.exp_loc)
+                  ~loc:(Loc.of_fact ~filename:state.filename expr.loc)
                   {
                     op;
                     advice =
-                      advice ~root:state.root ~locals:state.locals op operand;
+                      advice ~signature:state.signature ~root:state.root
+                        ~locals:state.locals op operand;
                   }
                 :: !(state.issues)
           | _ -> ())
@@ -241,10 +249,14 @@ let visit_expr state (expr : T.expression) =
   | _ -> ()
 
 let init ctx =
+  let view = Context.view ctx in
   {
     filename = Context.filename ctx;
     root = Context.project_root_string ctx;
-    locals = Type_kind.locals (File_view.typedtree (Context.view ctx));
+    signature = File_view.signature view;
+    locals =
+      Type_kind.locals
+        (Option.map (fun (u : F.unit_facts) -> u.tree) (File_view.facts view));
     issues = ref [];
   }
 

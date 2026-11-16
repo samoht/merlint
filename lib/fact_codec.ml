@@ -862,6 +862,9 @@ module Out = struct
     | Failed msg ->
         nat o 2;
         string o msg
+    | Signature s ->
+        nat o 3;
+        signature o s
 
   (* The body: the answer, then its table of type nodes. Writing a node's
      description may queue nodes not yet written, so the table is written
@@ -1663,6 +1666,7 @@ module In = struct
         | 2 -> Unusable Partial
         | n -> bad i n)
     | 2 -> Failed (string i)
+    | 3 -> Signature (signature i)
     | n -> bad i n
 
   let table i =
@@ -1700,7 +1704,7 @@ module In = struct
     | exception Malformed msg -> Error msg
 end
 
-let magic = "merlint-facts-1"
+let magic = "merlint-facts-2"
 let length_digits = 16
 let header_length = String.length magic + length_digits
 

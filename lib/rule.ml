@@ -17,14 +17,11 @@ type 'a pass =
   | Pass : {
       select : Context.file -> bool;
       init : Context.file -> 'state;
-      attribute : ('state -> Ocaml_typing.Typedtree.attribute -> unit) option;
-      expr : ('state -> Ocaml_typing.Typedtree.expression -> unit) option;
-      value_binding :
-        ('state -> Ocaml_typing.Typedtree.value_binding -> unit) option;
-      structure_item :
-        ('state -> Ocaml_typing.Typedtree.structure_item -> unit) option;
-      signature_item :
-        ('state -> Ocaml_typing.Typedtree.signature_item -> unit) option;
+      attribute : ('state -> Fact.Attribute.t -> unit) option;
+      expr : ('state -> Fact.Expression.t -> unit) option;
+      value_binding : ('state -> Fact.Value_binding.t -> unit) option;
+      structure_item : ('state -> Fact.Structure.item -> unit) option;
+      signature_item : ('state -> Fact.Signature.item -> unit) option;
       finish : Context.file -> 'state -> 'a Issue.t list;
     }
       -> 'a pass
@@ -113,10 +110,12 @@ let uses_pass (T desc) =
   | Pass _ -> true
   | File _ | Facts _ | Project _ | Project_units _ | Project_files _ -> false
 
-let reads_typed_tree (T desc) =
+let reads_facts (T desc) =
   match desc.check with
-  | Facts _ -> false
-  | File _ | Pass _ | Project _ | Project_units _ | Project_files _ -> true
+  | Facts _ | Pass _ -> true
+  | File _ | Project _ | Project_units _ | Project_files _ -> false
+
+let reads_typed_tree rule = not (reads_facts rule)
 
 let is_project_scoped (T desc) =
   match desc.check with
@@ -134,11 +133,11 @@ module Run = struct
         code : string;
         title : string;
         pp : 'a Fmt.t;
-        attribute : (Ocaml_typing.Typedtree.attribute -> unit) option;
-        expr : (Ocaml_typing.Typedtree.expression -> unit) option;
-        value_binding : (Ocaml_typing.Typedtree.value_binding -> unit) option;
-        structure_item : (Ocaml_typing.Typedtree.structure_item -> unit) option;
-        signature_item : (Ocaml_typing.Typedtree.signature_item -> unit) option;
+        attribute : (Fact.Attribute.t -> unit) option;
+        expr : (Fact.Expression.t -> unit) option;
+        value_binding : (Fact.Value_binding.t -> unit) option;
+        structure_item : (Fact.Structure.item -> unit) option;
+        signature_item : (Fact.Signature.item -> unit) option;
         finish : unit -> 'a Issue.t list;
       }
         -> active_pass

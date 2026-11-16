@@ -18,19 +18,18 @@ type example = {
 }
 (** A code example with label. *)
 
-(** A rule fragment for the engine's shared traversal. *)
+(** A rule fragment for the engine's shared traversal of the facts the reader
+    gives for a file's unit. It runs on a file whose unit has facts and on no
+    other. *)
 type 'a pass =
   | Pass : {
       select : Context.file -> bool;
       init : Context.file -> 'state;
-      attribute : ('state -> Ocaml_typing.Typedtree.attribute -> unit) option;
-      expr : ('state -> Ocaml_typing.Typedtree.expression -> unit) option;
-      value_binding :
-        ('state -> Ocaml_typing.Typedtree.value_binding -> unit) option;
-      structure_item :
-        ('state -> Ocaml_typing.Typedtree.structure_item -> unit) option;
-      signature_item :
-        ('state -> Ocaml_typing.Typedtree.signature_item -> unit) option;
+      attribute : ('state -> Fact.Attribute.t -> unit) option;
+      expr : ('state -> Fact.Expression.t -> unit) option;
+      value_binding : ('state -> Fact.Value_binding.t -> unit) option;
+      structure_item : ('state -> Fact.Structure.item -> unit) option;
+      signature_item : ('state -> Fact.Signature.item -> unit) option;
       finish : Context.file -> 'state -> 'a Issue.t list;
     }
       -> 'a pass
@@ -82,11 +81,11 @@ val v :
 
 val pass :
   ?select:(Context.file -> bool) ->
-  ?attribute:('state -> Ocaml_typing.Typedtree.attribute -> unit) ->
-  ?expr:('state -> Ocaml_typing.Typedtree.expression -> unit) ->
-  ?value_binding:('state -> Ocaml_typing.Typedtree.value_binding -> unit) ->
-  ?structure_item:('state -> Ocaml_typing.Typedtree.structure_item -> unit) ->
-  ?signature_item:('state -> Ocaml_typing.Typedtree.signature_item -> unit) ->
+  ?attribute:('state -> Fact.Attribute.t -> unit) ->
+  ?expr:('state -> Fact.Expression.t -> unit) ->
+  ?value_binding:('state -> Fact.Value_binding.t -> unit) ->
+  ?structure_item:('state -> Fact.Structure.item -> unit) ->
+  ?signature_item:('state -> Fact.Signature.item -> unit) ->
   init:(Context.file -> 'state) ->
   finish:(Context.file -> 'state -> 'a Issue.t list) ->
   unit ->
@@ -126,9 +125,13 @@ val is_direct_file_scoped : t -> bool
 (** [is_direct_file_scoped rule] checks whether [rule] runs as a standalone file
     function. *)
 
+val reads_facts : t -> bool
+(** [reads_facts rule] is [true] when [rule] reads the facts the reader gives
+    for a unit: a {!constructor-Facts} rule or a rule of the shared pass. *)
+
 val reads_typed_tree : t -> bool
 (** [reads_typed_tree rule] is [true] when [rule] may read a typed tree with
-    merlint's own typer: every rule but a {!constructor-Facts} rule. *)
+    merlint's own typer: every rule but one that {!reads_facts}. *)
 
 val uses_pass : t -> bool
 (** [uses_pass rule] checks whether [rule] participates in the shared pass. *)
@@ -161,26 +164,21 @@ module Run : sig
   val pass : t -> Context.file -> active_pass option
   (** [pass rule context] initializes [rule]'s pass for [context], when any. *)
 
-  val pass_attribute :
-    active_pass -> (Ocaml_typing.Typedtree.attribute -> unit) option
+  val pass_attribute : active_pass -> (Fact.Attribute.t -> unit) option
   (** [pass_attribute p] is the attribute callback [p] registered, if any. *)
 
-  val pass_expr :
-    active_pass -> (Ocaml_typing.Typedtree.expression -> unit) option
+  val pass_expr : active_pass -> (Fact.Expression.t -> unit) option
   (** [pass_expr p] is the expression callback [p] registered, if any. *)
 
-  val pass_value_binding :
-    active_pass -> (Ocaml_typing.Typedtree.value_binding -> unit) option
+  val pass_value_binding : active_pass -> (Fact.Value_binding.t -> unit) option
   (** [pass_value_binding p] is the value-binding callback [p] registered, if
       any. *)
 
-  val pass_structure_item :
-    active_pass -> (Ocaml_typing.Typedtree.structure_item -> unit) option
+  val pass_structure_item : active_pass -> (Fact.Structure.item -> unit) option
   (** [pass_structure_item p] is the structure-item callback [p] registered, if
       any. *)
 
-  val pass_signature_item :
-    active_pass -> (Ocaml_typing.Typedtree.signature_item -> unit) option
+  val pass_signature_item : active_pass -> (Fact.Signature.item -> unit) option
   (** [pass_signature_item p] is the signature-item callback [p] registered, if
       any. *)
 

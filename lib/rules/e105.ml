@@ -1,26 +1,24 @@
 open Examples
 (** E105: Catch-all Exception Handler *)
 
-module T = Ocaml_typing.Typedtree
-module Ident = Ocaml_typing.Ident
+module F = Fact
+module Ident = F.Ident
 
 (* [catch_all p] is [Some binder] when [p] matches every value: [_] binds
    nothing ([Some None]), a variable or an alias binds its identifier. *)
-let rec catch_all (p : T.pattern) =
-  match p.pat_desc with
-  | Tpat_any -> Some None
-  | Tpat_var (id, _, _) -> Some (Some id)
-  | Tpat_alias (inner, id, _, _, _) ->
-      Option.map (fun _ -> Some id) (catch_all inner)
-  | Tpat_or (a, b, _) -> (
+let rec catch_all (p : F.Pattern.t) =
+  match p.desc with
+  | Any -> Some None
+  | Var (id, _) -> Some (Some id)
+  | Alias (inner, id, _) -> Option.map (fun _ -> Some id) (catch_all inner)
+  | Or (a, b) -> (
       match catch_all a with Some _ as r -> r | None -> catch_all b)
   | _ -> None
 
-let rec catch_all_exception : T.computation T.general_pattern -> _ =
- fun p ->
-  match p.pat_desc with
-  | Tpat_exception inner -> catch_all inner
-  | Tpat_or (a, b, _) -> (
+let rec catch_all_exception (p : F.Pattern.t) =
+  match p.desc with
+  | Exception inner -> catch_all inner
+  | Or (a, b) -> (
       match catch_all_exception a with
       | Some _ as r -> r
       | None -> catch_all_exception b)
@@ -42,9 +40,9 @@ let raisers =
   ]
 
 let resolved_name path =
-  if not (Ident.persistent (Ocaml_typing.Path.head path)) then None
+  if not (Ident.persistent (F.Path.head path)) then None
   else
-    let name = Ocaml_typing.Path.name path in
+    let name = F.Path.name path in
     let name =
       match Astring.String.cut ~sep:"Stdlib." name with
       | Some ("", rest) -> rest
@@ -55,52 +53,46 @@ let resolved_name path =
 (* Includes and explicit external declarations keep the compiler primitive
    identity even when a value's path no longer names Stdlib. An ordinary
    function with the same name carries no such proof. *)
-let raiser path (value : Ocaml_typing.Types.value_description) =
-  match value.val_kind with
-  | Val_prim primitive
-    when primitive.prim_arity = 1
-         && List.mem primitive.prim_name
-              [ "%raise"; "%reraise"; "%raise_notrace" ] ->
+let raiser path (value : F.Value.t) =
+  match value.kind with
+  | Primitive { name; arity = 1 }
+    when List.mem name [ "%raise"; "%reraise"; "%raise_notrace" ] ->
       Some (0, 1, None)
-  | Val_prim primitive
-    when primitive.prim_arity = 2
-         && String.equal primitive.prim_name "%raise_with_backtrace" ->
-      Some (0, 2, None)
+  | Primitive { name = "%raise_with_backtrace"; arity = 2 } -> Some (0, 2, None)
   | _ ->
       Option.bind (resolved_name path) (fun name -> List.assoc_opt name raisers)
 
-let is_one_of ids (e : T.expression) =
-  match e.exp_desc with
-  | Texp_ident (Pident id, _, _) -> List.exists (Ident.same id) ids
+let is_one_of ids (e : F.Expression.t) =
+  match e.desc with
+  | Ident (F.Path.Ident id, _, _) -> List.exists (Ident.same id) ids
   | _ -> false
 
-let rec binders (p : T.pattern) =
-  match p.pat_desc with
-  | Tpat_var (id, _, _) -> [ id ]
-  | Tpat_alias (inner, id, _, _, _) -> id :: binders inner
-  | Tpat_or (a, b, _) -> binders a @ binders b
+let rec binders (p : F.Pattern.t) =
+  match p.desc with
+  | Var (id, _) -> [ id ]
+  | Alias (inner, id, _) -> id :: binders inner
+  | Or (a, b) -> binders a @ binders b
   | _ -> []
 
-let rec value_binders : T.computation T.general_pattern -> _ =
- fun p ->
-  match p.pat_desc with
-  | Tpat_value v -> binders (v :> T.pattern)
-  | Tpat_or (a, b, _) -> value_binders a @ value_binders b
+let rec value_binders (p : F.Pattern.t) =
+  match p.desc with
+  | Value v -> binders v
+  | Or (a, b) -> value_binders a @ value_binders b
   | _ -> []
 
 (* Aliases carry the exception only when their whole right-hand side names
    it. Constructor payloads and rebound variables are different values. *)
 let aliases ids bindings =
   List.concat_map
-    (fun (binding : T.value_binding) ->
-      if is_one_of ids binding.vb_expr then binders binding.vb_pat else [])
+    (fun (binding : F.Value_binding.t) ->
+      if is_one_of ids binding.expression then binders binding.pattern else [])
     bindings
   @ ids
 
 (* The application's result must be the format's result type node, even when
    that result is itself a function type. Merely checking the result's shape is
    insufficient. *)
-let format_applied (body : T.expression) positional index =
+let format_applied (body : F.Expression.t) positional index =
   match List.nth_opt positional index with
   | None -> false
   | Some format -> Query.Expr.applies_format ~format body
@@ -121,12 +113,12 @@ let raised_argument ids path value args body =
 
 (* A constructor or tuple carries the same exception as typed data. A call
    that consumes it is not evidence that its result still contains it. *)
-let rec transports ids (body : T.expression) =
+let rec transports ids (body : F.Expression.t) =
   is_one_of ids body
   ||
-  match body.exp_desc with
-  | Texp_construct (_, _, args) -> List.exists (transports ids) args
-  | Texp_tuple fields -> List.exists (fun (_, e) -> transports ids e) fields
+  match body.desc with
+  | Construct (_, _, args) -> List.exists (transports ids) args
+  | Tuple fields -> List.exists (fun (_, e) -> transports ids e) fields
   | _ -> false
 
 (* A formal callback delegates the choice to the caller. Its unique typed
@@ -137,60 +129,59 @@ let routes callbacks ids callee args =
 
 (* A returned value can transport the exception; a discarded intermediate
    must raise it. Delayed bodies are not paths through their creator. *)
-let rec propagates ~returned callbacks ids (body : T.expression) =
+let rec propagates ~returned callbacks ids (body : F.Expression.t) =
   (returned && transports ids body)
   ||
-  match body.exp_desc with
-  | Texp_apply (({ exp_desc = Texp_ident (path, _, value); _ } as callee), args)
-    ->
+  match body.desc with
+  | Apply (({ desc = Ident (path, _, value); _ } as callee), args) ->
       raised_argument ids path value args body
       || (returned && routes callbacks ids callee args)
-  | Texp_sequence (first, last) ->
+  | Sequence (first, last) ->
       propagates ~returned:false callbacks ids first
       || propagates ~returned callbacks ids last
-  | Texp_let (Nonrecursive, bindings, last) ->
+  | Let (Nonrecursive, bindings, last) ->
       List.exists
-        (fun (b : T.value_binding) ->
-          propagates ~returned:false callbacks ids b.vb_expr)
+        (fun (b : F.Value_binding.t) ->
+          propagates ~returned:false callbacks ids b.expression)
         bindings
       || propagates ~returned callbacks (aliases ids bindings) last
-  | Texp_ifthenelse (condition, yes, Some no) ->
+  | If (condition, yes, Some no) ->
       propagates ~returned:false callbacks ids condition
       || propagates ~returned callbacks ids yes
          && propagates ~returned callbacks ids no
-  | Texp_match (scrutinee, cases, [], Total) ->
+  | Match (scrutinee, cases, [], Total) ->
       propagates ~returned:false callbacks ids scrutinee
       || propagating_cases ~returned callbacks ids
            ~same:(is_one_of ids scrutinee) cases
-  | Texp_open (_, last) -> propagates ~returned callbacks ids last
+  | Local ({ desc = Open _; _ }, last) ->
+      propagates ~returned callbacks ids last
   | _ -> false
 
 and propagating_cases ~returned callbacks ids ~same cases =
   cases <> []
   && List.for_all
-       (fun (case : T.computation T.case) ->
+       (fun (case : F.Expression.case) ->
          (* Matching the exception may handle explicitly named constructors;
             every generic/default path must still propagate it. *)
          let specific =
-           match case.c_lhs.pat_desc with
-           | Tpat_value p -> Option.is_none (catch_all (p :> T.pattern))
+           match case.lhs.desc with
+           | Value p -> Option.is_none (catch_all p)
            | _ -> false
          in
          (same && specific)
          ||
-         let ids = if same then value_binders case.c_lhs @ ids else ids in
-         propagates ~returned callbacks ids case.c_rhs)
+         let ids = if same then value_binders case.lhs @ ids else ids in
+         propagates ~returned callbacks ids case.rhs)
        cases
 
 (* An unguarded arm that matches every exception without propagating it. *)
-let swallows callbacks binder (case : _ T.case) =
-  Option.is_none case.c_guard
+let swallows callbacks binder (case : F.Expression.case) =
+  Option.is_none case.guard
   &&
   match binder with
   | None -> false
   | Some None -> true
-  | Some (Some id) ->
-      not (propagates ~returned:true callbacks [ id ] case.c_rhs)
+  | Some (Some id) -> not (propagates ~returned:true callbacks [ id ] case.rhs)
 
 type state = {
   filename : string;
@@ -200,30 +191,30 @@ type state = {
 
 let report state loc =
   state.issues :=
-    Issue.v ~loc:(Loc.of_typed ~filename:state.filename loc) ()
+    Issue.v ~loc:(Loc.of_fact ~filename:state.filename loc) ()
     :: !(state.issues)
 
-let visit_expr state (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_function (params, _) ->
+let visit_expr state (expr : F.Expression.t) =
+  match expr.desc with
+  | Function (params, _) ->
       List.iter
-        (fun (param : T.function_param) ->
-          match param.fp_kind with
-          | Tparam_pat pattern ->
+        (fun (param : F.Function_param.t) ->
+          match param.kind with
+          | Pattern pattern ->
               state.callbacks <- binders pattern @ state.callbacks
-          | Tparam_optional_default _ -> ())
+          | Default _ -> ())
         params
-  | Texp_try (_, cases, _) ->
+  | Try (_, cases, _) ->
       List.iter
-        (fun (case : T.value T.case) ->
-          if swallows state.callbacks (catch_all case.c_lhs) case then
-            report state case.c_lhs.pat_loc)
+        (fun (case : F.Expression.case) ->
+          if swallows state.callbacks (catch_all case.lhs) case then
+            report state case.lhs.loc)
         cases
-  | Texp_match (_, cases, _, _) ->
+  | Match (_, cases, _, _) ->
       List.iter
-        (fun (case : T.computation T.case) ->
-          if swallows state.callbacks (catch_all_exception case.c_lhs) case then
-            report state case.c_lhs.pat_loc)
+        (fun (case : F.Expression.case) ->
+          if swallows state.callbacks (catch_all_exception case.lhs) case then
+            report state case.lhs.loc)
         cases
   | _ -> ()
 
