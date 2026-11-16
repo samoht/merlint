@@ -5,8 +5,8 @@
     them. *)
 
 type t
-(** The type for one edit: the bytes [[start, stop)] of a file and the text
-    that replaces them. *)
+(** The type for one edit: the bytes of a file from offset [start] up to, not
+    including, offset [stop], and the text that replaces them. *)
 
 val v : file:Fpath.t -> start:int -> stop:int -> string -> t
 (** [v ~file ~start ~stop text] replaces the bytes from offset [start] up to,
