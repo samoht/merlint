@@ -1,0 +1,280 @@
+(* The reader merlint compiles with a tree's compiler, and the cache it keeps
+   compiled readers in. The magic numbers are those [ocamlc -config] prints as
+   [cmt_magic_number]: Caml1999T035 for OCaml 5.3.0, Caml1999T036 for 5.4.0
+   and 5.4.1, Caml1999T037 for 5.5.1. *)
+
+module Reader = Merlint.Reader
+module Compiler = Merlint.Compiler
+
+let ocaml_530 = Compiler.v ~version:"5.3.0" ~cmt_magic:"Caml1999T035"
+let ocaml_540 = Compiler.v ~version:"5.4.0" ~cmt_magic:"Caml1999T036"
+let ocaml_541 = Compiler.v ~version:"5.4.1" ~cmt_magic:"Caml1999T036"
+let ocaml_551 = Compiler.v ~version:"5.5.1" ~cmt_magic:"Caml1999T037"
+
+(* {1 The source} *)
+
+(* Each compiler compiles the shim of the latest release not after its own, so
+   a release the shims predate still gets one. *)
+let test_shim () =
+  let shim version =
+    Reader.Source.(shim (v (Compiler.v ~version ~cmt_magic:"Caml1999T099")))
+  in
+  Alcotest.(check string) "5.3.0" "5.3" (shim "5.3.0");
+  Alcotest.(check string) "5.4.1" "5.4" (shim "5.4.1");
+  Alcotest.(check string) "5.4.1+options" "5.4" (shim "5.4.1+options");
+  Alcotest.(check string) "5.5.1" "5.5" (shim "5.5.1");
+  Alcotest.(check string) "5.6.0, after every shim" "5.5" (shim "5.6.0");
+  Alcotest.(check string) "5.2.0, before every shim" "5.3" (shim "5.2.0")
+
+(* The program is the fact definitions, the converters, one shim and the main
+   module, in the order the compiler takes them; its identity is the last file
+   the main module reads. *)
+let test_files () =
+  let names = List.map fst (Reader.Source.files (Reader.Source.v ocaml_541)) in
+  Alcotest.(check (list string))
+    "files"
+    [
+      "fact.mli";
+      "fact.ml";
+      "fact_codec.mli";
+      "fact_codec.ml";
+      "merlint_reader_conv.ml";
+      "shim.ml";
+      "merlint_reader_identity.ml";
+      "merlint_reader.ml";
+    ]
+    names
+
+(* The digest is of the files: the 5.4 and 5.5 programs differ by their shim. *)
+let test_digest () =
+  let digest c = Reader.Source.(digest (v c)) in
+  Alcotest.(check string)
+    "5.4.0 and 5.4.1" (digest ocaml_540) (digest ocaml_541);
+  Alcotest.(check bool)
+    "5.4 and 5.5" false
+    (String.equal (digest ocaml_541) (digest ocaml_551))
+
+(* {1 The key} *)
+
+let key c = Reader.Key.v c (Reader.Source.v c)
+
+(* Two releases that write one format share a reader; two formats never do,
+   even when their programs had the same source. *)
+let test_key () =
+  Alcotest.(check bool)
+    "5.4.0 and 5.4.1" true
+    (Reader.Key.equal (key ocaml_540) (key ocaml_541));
+  Alcotest.(check bool)
+    "5.3.0 and 5.4.1" false
+    (Reader.Key.equal (key ocaml_530) (key ocaml_541));
+  let source = Reader.Source.v ocaml_541 in
+  Alcotest.(check bool)
+    "one source, two formats" false
+    (Reader.Key.equal
+       (Reader.Key.v ocaml_541 source)
+       (Reader.Key.v ocaml_551 source))
+
+let test_key_path () =
+  let source = Reader.Source.v ocaml_541 in
+  let digest = Reader.Source.digest source in
+  let key = Reader.Key.v ocaml_541 source in
+  Alcotest.(check string)
+    "path" ("Caml1999T036/" ^ digest)
+    (Fpath.to_string (Reader.Key.path key));
+  Alcotest.(check string)
+    "identity" ("Caml1999T036/" ^ digest) (Reader.Key.to_string key);
+  (* The program carries its identity, so a reader says which it is. *)
+  let identity =
+    List.assoc "merlint_reader_identity.ml" (Reader.Source.files source)
+  in
+  Alcotest.(check bool)
+    "the program names its key" true
+    (Astring.String.is_infix ~affix:(Reader.Key.to_string key) identity)
+
+(* {1 The cache directory} *)
+
+let test_cache_dir () =
+  let dir env =
+    Option.map Fpath.to_string
+      (Reader.cache_dir (fun v -> List.assoc_opt v env))
+  in
+  Alcotest.(check (option string))
+    "XDG_CACHE_HOME" (Some "/x/merlint/readers")
+    (dir [ ("XDG_CACHE_HOME", "/x"); ("HOME", "/h") ]);
+  Alcotest.(check (option string))
+    "relative XDG_CACHE_HOME is ignored" (Some "/h/.cache/merlint/readers")
+    (dir [ ("XDG_CACHE_HOME", "x"); ("HOME", "/h") ]);
+  Alcotest.(check (option string))
+    "HOME" (Some "/h/.cache/merlint/readers")
+    (dir [ ("HOME", "/h") ]);
+  Alcotest.(check (option string)) "neither" None (dir [ ("HOME", "h") ])
+
+(* {1 Installing} *)
+
+(* A compile that writes a reader answering [identify] with [says], counting
+   its calls. A real reader prints its key the same way. *)
+let fake_compile ?(says = fun key -> key) ~calls key : Reader.compile =
+ fun ~cwd _source ~output ->
+  incr calls;
+  Eio.Path.save ~create:(`Or_truncate 0o755)
+    Eio.Path.(cwd / output)
+    (Fmt.str "#!/bin/sh\necho '%s'\n" (says key));
+  Ok ()
+
+let with_cache f =
+  Eio_main.run @@ fun env ->
+  let fs = Eio.Stdenv.fs env in
+  let mgr = Eio.Stdenv.process_mgr env in
+  let tmp = Filename.get_temp_dir_name () in
+  let cache =
+    Fpath.(
+      v tmp
+      / Fmt.str "merlint-reader-test-%d-%d" (Unix.getpid ()) (Random.bits ()))
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      Eio.Path.rmtree ~missing_ok:true Eio.Path.(fs / Fpath.to_string cache))
+    (fun () -> f ~fs ~mgr ~cache)
+
+let entries ~fs dir =
+  match Eio.Path.read_dir Eio.Path.(fs / Fpath.to_string dir) with
+  | entries -> List.sort String.compare entries
+  | exception Eio.Io _ -> []
+
+let installed = function
+  | Ok path -> path
+  | Error e -> Alcotest.failf "install: %a" Reader.pp_error e
+
+(* The first run on a compiler compiles its reader; the next one finds it
+   whole and compiles nothing. The directory holds the reader and nothing the
+   build left: a count of files would miss a reader compiled in place. *)
+let test_install_once () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  let source = Reader.Source.v ocaml_541 in
+  let key = Reader.Key.v ocaml_541 source in
+  let calls = ref 0 in
+  let compile = fake_compile ~calls (Reader.Key.to_string key) in
+  let first =
+    installed (Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+  in
+  Alcotest.(check string)
+    "path"
+    (Fpath.to_string Fpath.(cache // Reader.Key.path key))
+    (Fpath.to_string first);
+  Alcotest.(check int) "compiled once" 1 !calls;
+  let second =
+    installed (Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+  in
+  Alcotest.(check string)
+    "same reader" (Fpath.to_string first) (Fpath.to_string second);
+  Alcotest.(check int) "not compiled again" 1 !calls;
+  Alcotest.(check (list string))
+    "nothing beside it"
+    [ Reader.Source.digest source ]
+    (entries ~fs (Fpath.parent first))
+
+(* A reader cut short by a crash, or overwritten by anything, does not
+   identify: it is compiled again and replaced. *)
+let test_corrupt () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  let source = Reader.Source.v ocaml_541 in
+  let key = Reader.Key.v ocaml_541 source in
+  let calls = ref 0 in
+  let compile = fake_compile ~calls (Reader.Key.to_string key) in
+  let path =
+    installed (Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+  in
+  Eio.Path.save ~create:(`Or_truncate 0o755)
+    Eio.Path.(fs / Fpath.to_string path)
+    "\000\001garbage";
+  let again =
+    installed (Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+  in
+  Alcotest.(check int) "compiled again" 2 !calls;
+  Alcotest.(check string)
+    "replaced in place" (Fpath.to_string path) (Fpath.to_string again);
+  Alcotest.(check string)
+    "the replacement is a reader" "#!/bin/sh"
+    (List.hd
+       (String.split_on_char '\n'
+          (Eio.Path.load Eio.Path.(fs / Fpath.to_string again))))
+
+(* A reader of another key at the path, which a stale install or another
+   merlint left, is replaced by this one. *)
+let test_stale () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  let source = Reader.Source.v ocaml_541 in
+  let key = Reader.Key.to_string (Reader.Key.v ocaml_541 source) in
+  let calls = ref 0 in
+  let stale = fake_compile ~says:(fun _ -> "Caml1999T036/stale") ~calls key in
+  (* A broken compile installs the stale reader and reports it. *)
+  (match Reader.install ~fs mgr ~cache ~compile:stale ocaml_541 source with
+  | Error (Reader.Broken _) -> ()
+  | Ok _ -> Alcotest.fail "a reader of another key was accepted"
+  | Error e -> Alcotest.failf "unexpected: %a" Reader.pp_error e);
+  let compile = fake_compile ~calls key in
+  let _ = installed (Reader.install ~fs mgr ~cache ~compile ocaml_541 source) in
+  Alcotest.(check int) "the stale reader was replaced" 2 !calls
+
+(* A compiler that refuses the reader is reported with what it said, and leaves
+   nothing in the cache. *)
+let test_compile_error () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  let source = Reader.Source.v ocaml_551 in
+  let compile : Reader.compile =
+   fun ~cwd:_ _ ~output:_ ->
+    Error "File \"shim.ml\", line 1: Error: Unbound module"
+  in
+  (match Reader.install ~fs mgr ~cache ~compile ocaml_551 source with
+  | Error (Reader.Compile { compiler; output }) ->
+      Alcotest.(check bool)
+        "the compiler" true
+        (Compiler.equal compiler ocaml_551);
+      Alcotest.(check bool)
+        "what it said" true
+        (Astring.String.is_infix ~affix:"Unbound module" output)
+  | Ok _ -> Alcotest.fail "a refused compile installed a reader"
+  | Error e -> Alcotest.failf "unexpected: %a" Reader.pp_error e);
+  Alcotest.(check (list string))
+    "nothing left" []
+    (entries ~fs Fpath.(cache / "Caml1999T037"))
+
+(* Two runs that both find no reader both compile one; each renames its own
+   onto the path, so the path holds a whole reader whichever wins. *)
+let test_concurrent () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  let source = Reader.Source.v ocaml_541 in
+  let key = Reader.Key.to_string (Reader.Key.v ocaml_541 source) in
+  let calls = ref 0 in
+  let compile : Reader.compile =
+   fun ~cwd source ~output ->
+    Eio.Fiber.yield ();
+    fake_compile ~calls key ~cwd source ~output
+  in
+  let a, b =
+    Eio.Fiber.pair
+      (fun () -> Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+      (fun () -> Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+  in
+  let a = installed a and b = installed b in
+  Alcotest.(check string) "one path" (Fpath.to_string a) (Fpath.to_string b);
+  Alcotest.(check (list string))
+    "one reader, no build left"
+    [ Reader.Source.digest source ]
+    (entries ~fs (Fpath.parent a))
+
+let suite =
+  ( "reader",
+    [
+      Alcotest.test_case "shim" `Quick test_shim;
+      Alcotest.test_case "files" `Quick test_files;
+      Alcotest.test_case "digest" `Quick test_digest;
+      Alcotest.test_case "key" `Quick test_key;
+      Alcotest.test_case "key path" `Quick test_key_path;
+      Alcotest.test_case "cache dir" `Quick test_cache_dir;
+      Alcotest.test_case "install once" `Quick test_install_once;
+      Alcotest.test_case "corrupt" `Quick test_corrupt;
+      Alcotest.test_case "stale" `Quick test_stale;
+      Alcotest.test_case "compile error" `Quick test_compile_error;
+      Alcotest.test_case "concurrent" `Quick test_concurrent;
+    ] )
