@@ -727,6 +727,10 @@ let analyze_files ?pool ~project_ctx ~project_root ~file_rules ~pass_rules
 let drop_vendored_files index files =
   List.filter (fun f -> not (file_is_vendored index f)) files
 
+(* The text of [file] as the checkout holds it, which is what its typed tree
+   was compiled from; [None] for a file the checkout does not hold. *)
+let source_text file = try Some (Fs.read_file file) with Sys_error _ -> None
+
 let analysis_files ~project_root ?analyze_set ?analyze_roots
     ?(include_vendored = false) index =
   let raw =
@@ -758,6 +762,7 @@ let analysis_files ~project_root ?analyze_set ?analyze_roots
                   (fun root ->
                     Fpath.is_prefix root dir || Fpath.is_prefix dir root)
                   roots)
+        |> Catalogue.owners ~read:source_text
         |> List.concat_map (fun owner ->
             Merlin.Cmt.catalogue_sources ~root_dir:project_root
               (Fpath.to_string owner))
