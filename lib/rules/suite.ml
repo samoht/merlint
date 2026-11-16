@@ -1,17 +1,14 @@
-module T = Ocaml_typing.Typedtree
-
 type binding = { loc : Merlin.Location.t; name : string option; empty : bool }
 type expected = Alcotest | Alcobar
 
-let rec strip_open (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_open (_, inner) -> strip_open inner
+let rec strip_open (expr : Fact.Expression.t) =
+  match expr.desc with
+  | Local ({ desc = Open _; _ }, inner) -> strip_open inner
   | _ -> expr
 
-let constructor (expr : T.expression) =
-  match (strip_open expr).exp_desc with
-  | Texp_construct (lid, _, args) ->
-      Some (Ocaml_parsing.Longident.flatten lid.txt, args)
+let constructor expr =
+  match (strip_open expr).desc with
+  | Construct (lid, _, args) -> Some (Fact.Longident.flatten lid.txt, args)
   | _ -> None
 
 let is_empty_list expr =
@@ -30,15 +27,13 @@ let list_elements expr =
   in
   walk [] expr
 
-let string_constant (expr : T.expression) =
-  match expr.exp_desc with
-  | Texp_constant (Ocaml_parsing.Asttypes.Const_string (s, _, _)) -> Some s
-  | _ -> None
+let string_constant (expr : Fact.Expression.t) =
+  match expr.desc with Constant (String (s, _, _)) -> Some s | _ -> None
 
 (* One [(name, cases)] pair, located at [loc]. *)
-let pair ~loc (expr : T.expression) =
-  match (strip_open expr).exp_desc with
-  | Texp_tuple [ (None, name_expr); (None, list_expr) ] ->
+let pair ~loc expr =
+  match (strip_open expr).desc with
+  | Tuple [ (None, name_expr); (None, list_expr) ] ->
       Some
         {
           loc;
@@ -51,31 +46,31 @@ let pair ~loc (expr : T.expression) =
    the list carries a name and an emptiness per element. Each element is
    located at its own expression rather than at the whole [let], so a finding
    points at the entry it is about. *)
-let binding_of_value ~filename (vb : T.value_binding) =
-  match vb.vb_pat.pat_desc with
-  | Tpat_var (_, name, _) when name.txt = "suite" -> (
-      match list_elements vb.vb_expr with
+let binding_of_value ~filename (vb : Fact.Value_binding.t) =
+  match vb.pattern.desc with
+  | Var (_, name) when name.txt = "suite" -> (
+      match list_elements vb.expression with
       | Some elements ->
           List.filter_map
-            (fun (element : T.expression) ->
-              pair ~loc:(Loc.of_typed ~filename element.exp_loc) element)
+            (fun (element : Fact.Expression.t) ->
+              pair ~loc:(Loc.of_fact ~filename element.loc) element)
             elements
       | None ->
           Option.to_list
-            (pair ~loc:(Loc.of_typed ~filename vb.vb_loc) vb.vb_expr))
+            (pair ~loc:(Loc.of_fact ~filename vb.loc) vb.expression))
   | _ -> []
 
 let bindings ~filename view =
-  match File_view.typedtree view with
-  | Some (`Implementation structure) ->
+  match File_view.facts view with
+  | Some { tree = Implementation structure; _ } ->
       List.concat_map
-        (fun (item : T.structure_item) ->
-          match item.str_desc with
-          | Tstr_value (_, values) ->
+        (fun (item : Fact.Structure.item) ->
+          match item.desc with
+          | Value (_, values) ->
               List.concat_map (binding_of_value ~filename) values
           | _ -> [])
-        structure.str_items
-  | Some (`Interface _) | None -> []
+        structure
+  | Some { tree = Interface _; _ } | None -> []
 
 let empty ~filename view =
   bindings ~filename view
@@ -234,9 +229,9 @@ let is_suite_export expected item =
   | Some typ -> expected_type expected typ
   | None -> false
 
-(* [expected] is parsed before the typedtree is consulted: an expectation this
-   module cannot express is the caller's error, answerable without forcing the
-   artefact. *)
+(* [expected] is parsed before the facts are consulted: an expectation this
+   module cannot express is the caller's error, answerable without asking for
+   them. *)
 let is_compliant_view ~expected view =
   match expected_of_string expected with
   | None -> Resolved false

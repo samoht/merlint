@@ -1,16 +1,9 @@
 let src = Logs.Src.create "merlint.file_view" ~doc:"File view"
 
 module Log = (val Logs.src_log src : Logs.LOG)
-module Typedtree = Ocaml_typing.Typedtree
-module Tast_iterator = Ocaml_typing.Tast_iterator
-module Typed_ident = Ocaml_typing.Ident
-module Typed_path = Ocaml_typing.Path
-module Typed_predef = Ocaml_typing.Predef
-module Typed_types = Ocaml_typing.Types
-module Typed_btype = Ocaml_typing.Btype
-open Ocaml_parsing
 
 exception Analysis_error of string
+exception Unreadable of { file : string; error : string }
 
 let fail fmt = Fmt.kstr (fun s -> raise (Analysis_error s)) fmt
 
@@ -29,57 +22,29 @@ let name_of_string_path path =
   |> List.filter (fun s -> s <> "")
   |> name_of_parts
 
-let predef_path_name path =
-  [
-    (Typed_predef.path_int, "int");
-    (Typed_predef.path_char, "char");
-    (Typed_predef.path_string, "string");
-    (Typed_predef.path_bytes, "bytes");
-    (Typed_predef.path_float, "float");
-    (Typed_predef.path_bool, "bool");
-    (Typed_predef.path_unit, "unit");
-    (Typed_predef.path_list, "list");
-    (Typed_predef.path_int32, "int32");
-    (Typed_predef.path_int64, "int64");
-  ]
-  |> List.find_map (fun (predef, name) ->
-      if Typed_path.same path predef then Some name else None)
-
 let name_of_path path =
-  match predef_path_name path with
-  | Some name -> name_of_parts [ name ]
-  | None -> (
-      match Typed_path.flatten path with
-      | `Ok (base, suffix) ->
-          let name = name_of_parts (Typed_ident.name base :: suffix) in
-          if name.Merlin.Refs.base = "" then
-            name_of_string_path (Typed_path.name path)
-          else name
-      | `Contains_apply -> name_of_string_path (Typed_path.name path))
+  match Fact.Path.flatten path with
+  | Some (head, suffix) ->
+      let name = name_of_parts (Fact.Ident.name head :: suffix) in
+      if name.Merlin.Refs.base = "" then
+        name_of_string_path (Fact.Path.name path)
+      else name
+  | None -> name_of_string_path (Fact.Path.name path)
 
-let name_of_ident ident = name_of_parts [ Typed_ident.name ident ]
+let name_of_ident ident = name_of_parts [ Fact.Ident.name ident ]
+let name_of_longident lid = name_of_parts (Fact.Longident.flatten lid)
 
-let name_of_longident lid =
-  let rec parts acc = function
-    | Longident.Lident s -> s :: acc
-    | Ldot (prefix, s) -> parts (s.txt :: acc) prefix.txt
-    | Lapply _ -> acc
-  in
-  name_of_parts (parts [] lid)
-
-let loc_of_typed_loc ~filename loc =
-  if loc.Location.loc_ghost then None else Some (Loc.of_typed ~filename loc)
-
-(* A source range as a view keeps it once its tree is gone: lines and columns,
-   with the file named once by the view rather than by every position. *)
+(* A source range as a view keeps it once its facts are gone: lines and
+   columns, with the file named once by the view rather than by every
+   position. *)
 type span = { start_line : int; start_col : int; end_line : int; end_col : int }
 
-let span_of_loc (loc : Location.t) =
+let span_of_loc (loc : Fact.loc) =
   {
-    start_line = loc.loc_start.pos_lnum;
-    start_col = loc.loc_start.pos_cnum - loc.loc_start.pos_bol;
-    end_line = loc.loc_end.pos_lnum;
-    end_col = loc.loc_end.pos_cnum - loc.loc_end.pos_bol;
+    start_line = loc.start.line;
+    start_col = loc.start.col;
+    end_line = loc.stop.line;
+    end_col = loc.stop.col;
   }
 
 let loc_of_span ~filename s =
@@ -116,9 +81,9 @@ let intern site name =
       Hashtbl.replace site.names name name;
       name
 
-let elt_of_name ~site name (loc : Location.t) =
+let elt_of_name ~site name (loc : Fact.loc) =
   let name = intern site name in
-  if loc.loc_ghost then Unplaced name
+  if loc.ghost then Unplaced name
   else
     let s = span_of_loc loc in
     Placed
@@ -135,8 +100,8 @@ let reference_name = function Unplaced name | Placed { name; _ } -> name
 let elt_of_path ~site path loc = elt_of_name ~site (name_of_path path) loc
 let elt_of_ident ~site ident loc = elt_of_name ~site (name_of_ident ident) loc
 
-let elt_of_longident ~site (lid : Longident.t Asttypes.loc) loc =
-  elt_of_name ~site (name_of_longident lid.txt) loc
+let elt_of_longident ~site (lid : Fact.Longident.t Fact.located) =
+  elt_of_name ~site (name_of_longident lid.txt) lid.loc
 
 let push r x = r := x :: !r
 
@@ -221,116 +186,48 @@ let add_definition target definitions elt =
   push target elt;
   push definitions elt
 
-let rec pattern_value_names : type k.
-    site:site -> k Typedtree.general_pattern -> reference list =
- fun ~site pat ->
-  let rest =
-    match pat.pat_desc with
-    | Tpat_alias (p, ident, loc, _, _) ->
-        elt_of_ident ~site ident loc.loc :: pattern_value_names ~site p
-    | Tpat_tuple fields ->
-        List.concat_map (fun (_, p) -> pattern_value_names ~site p) fields
-    | Tpat_construct (_, _, args, _) ->
-        List.concat_map (pattern_value_names ~site) args
-    | Tpat_variant (_, arg, _) -> (
-        match arg with None -> [] | Some p -> pattern_value_names ~site p)
-    | Tpat_record (fields, _) ->
-        List.concat_map (fun (_, _, p) -> pattern_value_names ~site p) fields
-    | Tpat_array (_, pats) -> List.concat_map (pattern_value_names ~site) pats
-    | Tpat_or (lhs, rhs, _) ->
-        pattern_value_names ~site lhs @ pattern_value_names ~site rhs
-    | Tpat_lazy p | Tpat_exception p -> pattern_value_names ~site p
-    | Tpat_value _ -> []
-    | Tpat_var (ident, loc, _) -> [ elt_of_ident ~site ident loc.loc ]
-    | Tpat_any | Tpat_constant _ -> []
-  in
-  rest
+(* The names a binding's pattern binds. A value pattern holds no binding of
+   its own. *)
+let rec pattern_value_names ~site (pat : Fact.Pattern.t) =
+  match pat.desc with
+  | Alias (p, ident, name) ->
+      elt_of_ident ~site ident name.loc :: pattern_value_names ~site p
+  | Tuple fields ->
+      List.concat_map (fun (_, p) -> pattern_value_names ~site p) fields
+  | Construct (_, _, args) | Array args | Other args ->
+      List.concat_map (pattern_value_names ~site) args
+  | Variant (_, arg) -> (
+      match arg with None -> [] | Some p -> pattern_value_names ~site p)
+  | Record (fields, _) ->
+      List.concat_map (fun (_, _, p) -> pattern_value_names ~site p) fields
+  | Or (lhs, rhs) ->
+      pattern_value_names ~site lhs @ pattern_value_names ~site rhs
+  | Lazy p | Exception p -> pattern_value_names ~site p
+  | Value _ -> []
+  | Var (ident, name) -> [ elt_of_ident ~site ident name.loc ]
+  | Any | Constant _ -> []
 
-let type_path_of_core_type (ct : Typedtree.core_type) =
-  match ct.ctyp_desc with
-  | Ttyp_constr (path, _, _) -> Some (name_of_path path)
+let type_path_of_core_type (ct : Fact.Core_type.t) =
+  match ct.desc with
+  | Constr (path, _, _) -> Some (name_of_path path)
   | _ -> None
 
-let add_typed_module_ident ~site acc id loc =
+let add_module_ident ~site acc id (loc : Fact.loc) =
   Option.iter
     (fun id ->
       let elt = elt_of_ident ~site id loc in
       add_definition acc.modules acc.module_definitions elt)
     id
 
-let add_value_sig ~site acc (vd : Typedtree.value_description) =
+let add_value_sig ~site acc (vd : Fact.Value_declaration.t) =
   push acc.value_sigs
     {
-      Merlin.Refs.name = intern site (name_of_ident vd.val_id);
-      location = loc_of_typed_loc ~filename:site.filename vd.val_loc;
-      type_path = Option.map (intern site) (type_path_of_core_type vd.val_desc);
+      Merlin.Refs.name = intern site (name_of_ident vd.id);
+      location =
+        (if vd.loc.ghost then None
+         else Some (Loc.of_fact ~filename:site.filename vd.loc));
+      type_path = Option.map (intern site) (type_path_of_core_type vd.type_);
     }
-
-let iter_typed_expr ~site acc this (expr : Typedtree.expression) =
-  (match expr.exp_desc with
-  | Texp_ident (path, _, _) ->
-      push acc.identifiers (elt_of_path ~site path expr.exp_loc)
-  | Texp_construct (lid, _, _) ->
-      push acc.variants (elt_of_longident ~site lid lid.loc)
-  | _ -> ());
-  Tast_iterator.default_iterator.expr this expr
-
-let iter_typed_pat ~site acc (type k) this (pat : k Typedtree.general_pattern) =
-  (match pat.pat_desc with
-  | Tpat_var (ident, loc, _) ->
-      push acc.patterns (elt_of_ident ~site ident loc.loc)
-  | Tpat_construct (lid, _, _, _) ->
-      push acc.variants (elt_of_longident ~site lid lid.loc)
-  | Tpat_variant (label, _, _) ->
-      push acc.variants
-        (elt_of_name ~site (name_of_parts [ label ]) pat.pat_loc)
-  | _ -> ());
-  Tast_iterator.default_iterator.pat this pat
-
-let iter_typed_typ ~site acc this (typ : Typedtree.core_type) =
-  (match typ.ctyp_desc with
-  | Ttyp_constr (path, _, _) ->
-      push acc.types (elt_of_path ~site path typ.ctyp_loc)
-  | _ -> ());
-  Tast_iterator.default_iterator.typ this typ
-
-let iter_typed_module_expr ~site acc this (mexpr : Typedtree.module_expr) =
-  (match mexpr.mod_desc with
-  | Tmod_ident (path, _) ->
-      push acc.modules (elt_of_path ~site path mexpr.mod_loc)
-  | _ -> ());
-  Tast_iterator.default_iterator.module_expr this mexpr
-
-let iter_typed_type_declaration ~site acc this
-    (decl : Typedtree.type_declaration) =
-  let elt = elt_of_ident ~site decl.typ_id decl.typ_name.loc in
-  add_definition acc.types acc.type_definitions elt;
-  (match decl.typ_kind with
-  | Ttype_variant constructors ->
-      List.iter
-        (fun (cd : Typedtree.constructor_declaration) ->
-          let elt = elt_of_ident ~site cd.cd_id cd.cd_name.loc in
-          add_definition acc.variants acc.variant_definitions elt)
-        constructors
-  | _ -> ());
-  Tast_iterator.default_iterator.type_declaration this decl
-
-let iter_typed_type_extension ~site acc this (ext : Typedtree.type_extension) =
-  List.iter
-    (fun (ec : Typedtree.extension_constructor) ->
-      let elt = elt_of_ident ~site ec.ext_id ec.ext_name.loc in
-      add_definition acc.variants acc.variant_definitions elt)
-    ext.tyext_constructors;
-  Tast_iterator.default_iterator.type_extension this ext
-
-let iter_typed_type_exception ~site acc this (exn : Typedtree.type_exception) =
-  let ec = exn.tyexn_constructor in
-  push acc.exceptions (elt_of_ident ~site ec.ext_id ec.ext_name.loc);
-  Tast_iterator.default_iterator.type_exception this exn
-
-let iter_typed_value_binding ~site acc this (vb : Typedtree.value_binding) =
-  List.iter (push acc.values) (pattern_value_names ~site vb.vb_pat);
-  Tast_iterator.default_iterator.value_binding this vb
 
 type application_arg = { callee : Merlin.Refs.name option; span : span }
 
@@ -340,40 +237,42 @@ type application_site = {
   args : application_arg list;
 }
 
-let typed_expr_callee_name ~site (expr : Typedtree.expression) =
-  let rec aux (expr : Typedtree.expression) =
-    match expr.exp_desc with
-    | Texp_ident (path, _, _) -> Some (intern site (name_of_path path))
-    | Texp_apply (fn, _) -> aux fn
-    | Texp_construct (lid, _, _) ->
-        Some (intern site (name_of_longident lid.txt))
-    | Texp_open (_, body) -> aux body
-    | _ -> None
+(* The body of a local [open]: the walks read through it to the expression it
+   opens a module for. *)
+let opened (e : Fact.Expression.t) =
+  match e.desc with
+  | Local ({ desc = Open _; _ }, body) -> Some body
+  | _ -> None
+
+let expr_callee_name ~site (expr : Fact.Expression.t) =
+  let rec aux (expr : Fact.Expression.t) =
+    match expr.desc with
+    | Ident (path, _, _) -> Some (intern site (name_of_path path))
+    | Apply (fn, _) -> aux fn
+    | Construct (lid, _, _) -> Some (intern site (name_of_longident lid.txt))
+    | _ -> Option.bind (opened expr) aux
   in
   aux expr
 
 let application_args ~site args =
   List.filter_map
-    (function
-      | _, Typedtree.Omitted _ -> None
-      | _, Typedtree.Arg (expr : Typedtree.expression) ->
-          Some
-            {
-              callee = typed_expr_callee_name ~site expr;
-              span = span_of_loc expr.exp_loc;
-            })
+    (fun (_, arg) ->
+      Option.map
+        (fun (expr : Fact.Expression.t) ->
+          { callee = expr_callee_name ~site expr; span = span_of_loc expr.loc })
+        arg)
     args
 
-let push_application ~site calls expr fn args =
+let push_application ~site calls (expr : Fact.Expression.t) fn args =
   Option.iter
     (fun callee ->
       push calls
         {
           callee;
-          span = span_of_loc expr.Typedtree.exp_loc;
+          span = span_of_loc expr.loc;
           args = application_args ~site args;
         })
-    (typed_expr_callee_name ~site fn)
+    (expr_callee_name ~site fn)
 
 (* A [match] over the protocol message type whose wildcard arm silently
    accepts an unexpected message (the nqsb-tls "Messy State of the Union"
@@ -381,12 +280,10 @@ let push_application ~site calls expr fn args =
 type message_match = { type_path : Merlin.Refs.name; span : span }
 
 (* [true] when [pat] is a catch-all wildcard arm: [_] or a plain variable. *)
-let rec is_wildcard_pattern : type k. k Typedtree.general_pattern -> bool =
- fun pat ->
-  match pat.pat_desc with
-  | Tpat_any | Tpat_var _ -> true
-  | Tpat_value vp ->
-      is_wildcard_pattern (vp :> Typedtree.value Typedtree.general_pattern)
+let rec is_wildcard_pattern (pat : Fact.Pattern.t) =
+  match pat.desc with
+  | Any | Var _ -> true
+  | Value p -> is_wildcard_pattern p
   | _ -> false
 
 (* A catch-all arm SILENTLY ACCEPTS when its result is a normal value -- an [Ok]
@@ -396,22 +293,21 @@ let rec is_wildcard_pattern : type k. k Typedtree.general_pattern -> bool =
    the correct shape for a catch-all, and is not flagged. Recurse through
    [let]/[open]/sequence/[if]/[match] to the result position(s); every result
    must accept for the arm to count as a silent accept. *)
-let rec is_silent_accept (expr : Typedtree.expression) =
-  match expr.exp_desc with
-  | Texp_construct (lid, _, _) -> (
+let rec is_silent_accept (expr : Fact.Expression.t) =
+  match expr.desc with
+  | Construct (lid, _, _) -> (
       match (name_of_longident lid.txt).base with
       | "Ok" | "()" -> true
       | _ -> false)
-  | Texp_tuple _ | Texp_record _ | Texp_ident _ -> true
-  | Texp_let (_, _, body) | Texp_open (_, body) | Texp_sequence (_, body) ->
-      is_silent_accept body
-  | Texp_ifthenelse (_, a, Some b) -> is_silent_accept a && is_silent_accept b
-  | Texp_match (_, comp_cases, value_cases, _) ->
-      let accepts (case : _ Typedtree.case) = is_silent_accept case.c_rhs in
-      (comp_cases <> [] || value_cases <> [])
-      && List.for_all accepts comp_cases
-      && List.for_all accepts value_cases
-  | _ -> false
+  | Tuple _ | Record _ | Ident _ -> true
+  | Let (_, _, body) | Sequence (_, body) -> is_silent_accept body
+  | If (_, a, Some b) -> is_silent_accept a && is_silent_accept b
+  | Match (_, cases, effects, _) ->
+      let accepts (case : Fact.Expression.case) = is_silent_accept case.rhs in
+      (cases <> [] || effects <> [])
+      && List.for_all accepts cases
+      && List.for_all accepts effects
+  | _ -> Option.fold ~none:false ~some:is_silent_accept (opened expr)
 
 (* Split [s] on the [__] dune-mangling separator (e.g. [Ssh__Message] becomes
    [Ssh; Message]) so the [Message] component is visible whether the path is
@@ -426,15 +322,14 @@ let split_on_double_underscore s =
   in
   if s = "" then [ "" ] else aux [] 0 0
 
-(* The scrutinee's type is the protocol message type when its [exp_type] is a
-   [Tconstr] whose path has a module component named [Message]
+(* The scrutinee's type is the protocol message type when it is a type
+   constructor whose path has a module component named [Message]
    (e.g. [Ssh.Message.t], [Ssh__Message.t]). *)
-let message_type_path (expr : Typedtree.expression) =
-  match Typed_types.get_desc expr.exp_type with
-  | Typed_types.Tconstr (path, _, _) ->
-      let dotted = Typed_path.name path in
+let message_type_path (expr : Fact.Expression.t) =
+  match expr.type_.desc with
+  | Constr (path, _) ->
       let components =
-        dotted |> String.split_on_char '.'
+        Fact.Path.name path |> String.split_on_char '.'
         |> List.concat_map split_on_double_underscore
       in
       if List.mem "Message" components then Some (name_of_path path) else None
@@ -444,14 +339,14 @@ let message_type_path (expr : Typedtree.expression) =
    binding, its body included. *)
 type binding_site = { name : string; span : span }
 
-let push_bindings bindings (si : Typedtree.structure_item) =
-  match si.str_desc with
-  | Tstr_value (_, vbs) ->
+let push_bindings bindings (si : Fact.Structure.item) =
+  match si.desc with
+  | Value (_, vbs) ->
       List.iter
-        (fun (vb : Typedtree.value_binding) ->
-          match vb.vb_pat.pat_desc with
-          | Tpat_var (_, name, _) ->
-              push bindings { name = name.txt; span = span_of_loc vb.vb_loc }
+        (fun (vb : Fact.Value_binding.t) ->
+          match vb.pattern.desc with
+          | Var (_, name) ->
+              push bindings { name = name.txt; span = span_of_loc vb.loc }
           | _ -> ())
         vbs
   | _ -> ()
@@ -469,16 +364,16 @@ type walk_result = {
    silently accepts the unexpected message (its body returns a normal value
    rather than rejecting it). A catch-all that rejects -- [| _ -> Error _],
    [| s -> Error (`Unexpected s)] -- is the correct shape and is not flagged. *)
-let message_match_of ~scrutinee value_cases =
+let message_match_of ~scrutinee cases =
   match message_type_path scrutinee with
   | None -> None
   | Some type_path ->
       List.find_map
-        (fun (case : _ Typedtree.case) ->
-          if is_wildcard_pattern case.c_lhs && is_silent_accept case.c_rhs then
-            Some (type_path, case.c_lhs.pat_loc)
+        (fun (case : Fact.Expression.case) ->
+          if is_wildcard_pattern case.lhs && is_silent_accept case.rhs then
+            Some (type_path, case.lhs.loc)
           else None)
-        value_cases
+        cases
 
 let push_message_match ~site message_matches ~scrutinee cases =
   match message_match_of ~scrutinee cases with
@@ -487,63 +382,163 @@ let push_message_match ~site message_matches ~scrutinee cases =
         { type_path = intern site type_path; span = span_of_loc loc }
   | None -> ()
 
-let collect_walk ~filename (tree : Merlin.typedtree) =
-  let site = site filename in
-  let acc = refs_acc () in
-  let calls = ref [] in
-  let asserts = ref [] in
-  let bindings = ref [] in
-  let message_matches = ref [] in
-  let iterator =
+let add_type_declaration ~site acc (decl : Fact.Type_declaration.t) =
+  let elt = elt_of_ident ~site decl.id decl.name.loc in
+  add_definition acc.types acc.type_definitions elt;
+  match decl.kind with
+  | Variant constructors ->
+      List.iter
+        (fun (cd : Fact.Constructor_declaration.t) ->
+          let elt = elt_of_ident ~site cd.id cd.name.loc in
+          add_definition acc.variants acc.variant_definitions elt)
+        constructors
+  | Abstract | Record _ | Open -> ()
+
+let add_extension_constructors ~site acc constructors =
+  List.iter
+    (fun (ec : Fact.Extension_constructor.t) ->
+      let elt = elt_of_ident ~site ec.id ec.name.loc in
+      add_definition acc.variants acc.variant_definitions elt)
+    constructors
+
+(* The declarations an expression binds for its body alone, [let module] and
+   [let exception], are not the unit's own: the walk names neither. *)
+let local_declaration (e : Fact.Expression.t) =
+  match e.desc with
+  | Local (({ desc = Module _ | Exception _; _ } as item), _) -> Some item
+  | _ -> None
+
+(* What one walk of a unit's facts gathers. *)
+type walk = {
+  site : site;
+  acc : refs_acc;
+  calls : application_site list ref;
+  asserts : span list ref;
+  bindings : binding_site list ref;
+  message_matches : message_match list ref;
+  locals : Fact.Structure.item list ref;
+}
+
+let is_local w (item : Fact.Structure.item) =
+  List.exists
+    (fun (i : Fact.Structure.item) ->
+      match (i.desc, item.desc) with
+      | Module a, Module b -> a == b
+      | Exception a, Exception b -> a == b
+      | _ -> false)
+    !(w.locals)
+
+let walk_expr w (expr : Fact.Expression.t) =
+  let site = w.site and acc = w.acc in
+  (match expr.desc with
+  | Apply (fn, args) -> push_application ~site w.calls expr fn args
+  | Assert _ -> push w.asserts (span_of_loc expr.loc)
+  | Match (scrutinee, cases, _, _) ->
+      push_message_match ~site w.message_matches ~scrutinee cases
+  | Ident (path, _, _) -> push acc.identifiers (elt_of_path ~site path expr.loc)
+  | Construct (lid, _, _) -> push acc.variants (elt_of_longident ~site lid)
+  | _ -> ());
+  Option.iter (push w.locals) (local_declaration expr)
+
+let walk_pat w (pat : Fact.Pattern.t) =
+  let site = w.site and acc = w.acc in
+  match pat.desc with
+  | Var (ident, name) -> push acc.patterns (elt_of_ident ~site ident name.loc)
+  | Construct (lid, _, _) -> push acc.variants (elt_of_longident ~site lid)
+  | Variant (label, _) ->
+      push acc.variants (elt_of_name ~site (name_of_parts [ label ]) pat.loc)
+  | _ -> ()
+
+(* The hooks on the nodes that use a name. *)
+let use_hooks w (it : Fact_iter.iterator) =
+  let default = Fact_iter.default in
+  {
+    it with
+    structure_item =
+      (fun i si ->
+        push_bindings w.bindings si;
+        default.structure_item i si);
+    expr =
+      (fun i expr ->
+        walk_expr w expr;
+        default.expr i expr);
+    pat =
+      (fun i pat ->
+        walk_pat w pat;
+        default.pat i pat);
+    typ =
+      (fun i (typ : Fact.Core_type.t) ->
+        (match typ.desc with
+        | Constr (path, _, _) ->
+            push w.acc.types (elt_of_path ~site:w.site path typ.loc)
+        | _ -> ());
+        default.typ i typ);
+    module_expr =
+      (fun i (mexpr : Fact.Module_expr.t) ->
+        (match mexpr.desc with
+        | Ident (path, _) ->
+            push w.acc.modules (elt_of_path ~site:w.site path mexpr.loc)
+        | _ -> ());
+        default.module_expr i mexpr);
+  }
+
+(* The hooks on the nodes that declare a name. *)
+let declaration_hooks w (it : Fact_iter.iterator) =
+  let default = Fact_iter.default and site = w.site and acc = w.acc in
+  {
+    it with
+    module_binding =
+      (fun i mb ->
+        if not (is_local w { desc = Module mb; loc = mb.loc }) then
+          add_module_ident ~site acc mb.id mb.name.loc;
+        default.module_binding i mb);
+    module_declaration =
+      (fun i md ->
+        add_module_ident ~site acc md.id md.name.loc;
+        default.module_declaration i md);
+    type_declaration =
+      (fun i decl ->
+        add_type_declaration ~site acc decl;
+        default.type_declaration i decl);
+    type_extension =
+      (fun i ext ->
+        add_extension_constructors ~site acc ext.constructors;
+        default.type_extension i ext);
+    type_exception =
+      (fun i exn ->
+        (if not (is_local w { desc = Exception exn; loc = exn.loc }) then
+           let ec = exn.constructor in
+           push acc.exceptions (elt_of_ident ~site ec.id ec.name.loc));
+        default.type_exception i exn);
+    value_binding =
+      (fun i vb ->
+        List.iter (push acc.values) (pattern_value_names ~site vb.pattern);
+        default.value_binding i vb);
+    value_declaration =
+      (fun i vd ->
+        add_value_sig ~site acc vd;
+        default.value_declaration i vd);
+  }
+
+let collect_walk ~filename (tree : Fact.tree) =
+  let w =
     {
-      Tast_iterator.default_iterator with
-      structure_item =
-        (fun this si ->
-          push_bindings bindings si;
-          Tast_iterator.default_iterator.structure_item this si);
-      expr =
-        (fun this (expr : Typedtree.expression) ->
-          (match expr.exp_desc with
-          | Texp_apply (fn, args) -> push_application ~site calls expr fn args
-          | Texp_assert _ -> asserts := span_of_loc expr.exp_loc :: !asserts
-          | Texp_match (scrutinee, cases, _, _) ->
-              (* The 2nd field is the full case list; a pure value match leaves
-                 the 3rd (value-only) field empty, so read the cases here. *)
-              push_message_match ~site message_matches ~scrutinee cases
-          | _ -> ());
-          iter_typed_expr ~site acc this expr);
-      pat =
-        (fun (type k) this (pat : k Typedtree.general_pattern) ->
-          iter_typed_pat ~site acc this pat);
-      typ = iter_typed_typ ~site acc;
-      module_expr = iter_typed_module_expr ~site acc;
-      module_binding =
-        (fun this mb ->
-          add_typed_module_ident ~site acc mb.mb_id mb.mb_name.loc;
-          Tast_iterator.default_iterator.module_binding this mb);
-      module_declaration =
-        (fun this md ->
-          add_typed_module_ident ~site acc md.md_id md.md_name.loc;
-          Tast_iterator.default_iterator.module_declaration this md);
-      type_declaration = iter_typed_type_declaration ~site acc;
-      type_extension = iter_typed_type_extension ~site acc;
-      type_exception = iter_typed_type_exception ~site acc;
-      value_binding = iter_typed_value_binding ~site acc;
-      value_description =
-        (fun this vd ->
-          add_value_sig ~site acc vd;
-          Tast_iterator.default_iterator.value_description this vd);
+      site = site filename;
+      acc = refs_acc ();
+      calls = ref [];
+      asserts = ref [];
+      bindings = ref [];
+      message_matches = ref [];
+      locals = ref [];
     }
   in
-  (match tree with
-  | `Implementation structure -> iterator.structure iterator structure
-  | `Interface signature -> iterator.signature iterator signature);
+  Fact_iter.tree (declaration_hooks w (use_hooks w Fact_iter.default)) tree;
   {
-    refs = collected_refs_of_acc acc;
-    applications = rev_array !calls;
-    asserts = rev_array !asserts;
-    bindings = rev_array !bindings;
-    message_matches = rev_array !message_matches;
+    refs = collected_refs_of_acc w.acc;
+    applications = rev_array !(w.calls);
+    asserts = rev_array !(w.asserts);
+    bindings = rev_array !(w.bindings);
+    message_matches = rev_array !(w.message_matches);
   }
 
 type file_item_kind =
@@ -564,80 +559,139 @@ type file_item_kind =
    found by. *)
 type place = { span : span; start_offset : int; end_offset : int }
 
-let place_of_loc (loc : Location.t) =
+let place_of_loc (loc : Fact.loc) =
   {
     span = span_of_loc loc;
+    start_offset = loc.start.offset;
+    end_offset = loc.stop.offset;
+  }
+
+let place_of_parsed (loc : Ocaml_parsing.Location.t) =
+  {
+    span =
+      {
+        start_line = loc.loc_start.pos_lnum;
+        start_col = loc.loc_start.pos_cnum - loc.loc_start.pos_bol;
+        end_line = loc.loc_end.pos_lnum;
+        end_col = loc.loc_end.pos_cnum - loc.loc_end.pos_bol;
+      };
     start_offset = loc.loc_start.pos_cnum;
     end_offset = loc.loc_end.pos_cnum;
   }
 
 (* A declared type in merlint's own shape: what the rules ask of a type and what
-   E333 prints of one, without the compiler's levels, scopes, paths and
-   abbreviation memos, which a view would otherwise hold for the whole run. A
-   node is shared where the compiler shares it, so a cyclic type stays cyclic.
-   A polymorphic variant, an object or a package keeps its printed form, and a
-   variant the name of the type it abbreviates. *)
+   E333 prints of one, without the ids, paths and declarations of the facts'
+   type graph, which a view would otherwise hold for the whole run. A node is
+   shared where the facts share it, so a cyclic type stays cyclic. *)
 type predef = Unit | Bool | String | List | Option | Not_predef
 
 type shape = { mutable desc : shape_desc }
 
 and shape_desc =
-  | Arrow of Asttypes.arg_label * shape * shape
+  | Arrow of Fact.arg_label * shape * shape
   | Tuple of (string option * shape) list
   | Constr of Merlin.Refs.name * predef * shape list
   | Poly of shape * shape list
   | Var of string option
-  | Row of (Merlin.Refs.name * shape list) option * string
-  | Printed of string
+  | Variant of variant
+  | Object of (string * shape) list * bool
+      (** The methods, and [true] when the object is open. *)
+  | Package of Merlin.Refs.name * (string list * shape) list
+  | Unknown  (** A type of a form merlint does not read. *)
 
-let predef_of_path path =
-  let is p = Typed_path.same path p in
-  if is Typed_predef.path_unit then Unit
-  else if is Typed_predef.path_bool then Bool
-  else if is Typed_predef.path_string then String
-  else if is Typed_predef.path_list then List
-  else if is Typed_predef.path_option then Option
-  else Not_predef
+(* A polymorphic variant as the compiler prints it: by the name it has, or by
+   its tags, each with whether it is a conjunction and its arguments. *)
+and variant = {
+  name : (Merlin.Refs.name * shape list) option;
+  tags : (string * bool * shape list) list;
+  closed : bool;
+  present : string list option;
+      (** The tags the type must have, when not all of [tags]. *)
+}
 
-let printed_type ty =
-  let buffer = Buffer.create 64 in
-  let formatter = Format.formatter_of_buffer buffer in
-  Merlin.Cl_lock.with_state (fun () ->
-      Ocaml_typing.Printtyp.type_expr formatter ty);
-  Format.pp_print_flush formatter ();
-  Buffer.contents buffer
+let predef_of_path (path : Fact.Path.t) =
+  match path with
+  | Ident { scope = Predef; name = "unit"; _ } -> Unit
+  | Ident { scope = Predef; name = "bool"; _ } -> Bool
+  | Ident { scope = Predef; name = "string"; _ } -> String
+  | Ident { scope = Predef; name = "list"; _ } -> List
+  | Ident { scope = Predef; name = "option"; _ } -> Option
+  | _ -> Not_predef
+
+(* The methods of an object type, and whether more may follow. *)
+let rec object_fields (t : Fact.Type.t) =
+  match t.desc with
+  | Field (name, ty, rest) ->
+      let fields, open_ = object_fields rest in
+      ((name, ty) :: fields, open_)
+  | Nil -> ([], false)
+  | _ -> ([], true)
+
+(* The tags of [row] as the compiler prints them: the absent ones dropped, the
+   others in the order of their labels, and the labels of those present when
+   some are not. *)
+let printed_tags (row : Fact.Type.row) =
+  let tags =
+    List.filter
+      (fun (_, (tag : Fact.Type.tag)) ->
+        match tag with Absent -> false | Present _ | Either _ -> true)
+      row.tags
+    |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+  in
+  let present =
+    List.filter_map
+      (fun (label, (tag : Fact.Type.tag)) ->
+        match tag with Present _ -> Some label | Either _ | Absent -> None)
+      tags
+  in
+  (tags, if List.length present = List.length tags then None else Some present)
+
+let variant_shape ~node (row : Fact.Type.row) =
+  let tags, present = printed_tags row in
+  let tag (label, (tag : Fact.Type.tag)) =
+    match tag with
+    | Present None | Absent -> (label, false, [])
+    | Present (Some ty) -> (label, false, [ node ty ])
+    | Either (constant, tys) -> (label, constant && tys <> [], List.map node tys)
+  in
+  {
+    name =
+      Option.map
+        (fun (path, args) -> (name_of_path path, List.map node args))
+        row.name;
+    tags = List.map tag tags;
+    closed = row.closed;
+    present;
+  }
 
 let shape_of_type ty =
   let seen = Hashtbl.create 16 in
-  let rec node ty =
-    let id = Typed_types.get_id ty in
-    match Hashtbl.find_opt seen id with
+  let rec node (ty : Fact.Type.t) =
+    match Hashtbl.find_opt seen ty.id with
     | Some shape -> shape
     | None ->
         let shape = { desc = Var None } in
-        Hashtbl.add seen id shape;
+        Hashtbl.add seen ty.id shape;
         shape.desc <- desc ty;
         shape
-  and desc ty =
-    match Typed_types.get_desc ty with
-    | Typed_types.Tarrow (label, dom, ret, _) ->
-        Arrow (label, node dom, node ret)
-    | Typed_types.Ttuple fields ->
+  and desc (ty : Fact.Type.t) =
+    match ty.desc with
+    | Arrow (label, dom, ret) -> Arrow (label, node dom, node ret)
+    | Tuple fields ->
         Tuple (List.map (fun (label, ty) -> (label, node ty)) fields)
-    | Typed_types.Tconstr (path, args, _) ->
+    | Constr (path, args) ->
         Constr (name_of_path path, predef_of_path path, List.map node args)
-    | Typed_types.Tpoly (body, vars) -> Poly (node body, List.map node vars)
-    | Typed_types.Tvar name | Typed_types.Tunivar name -> Var name
-    | Typed_types.Tvariant row ->
-        let name =
-          Option.map
-            (fun (path, args) -> (name_of_path path, List.map node args))
-            (Typed_types.row_name row)
-        in
-        Row (name, printed_type ty)
-    | Typed_types.Tobject _ | Typed_types.Tfield _ | Typed_types.Tnil
-    | Typed_types.Tlink _ | Typed_types.Tsubst _ | Typed_types.Tpackage _ ->
-        Printed (printed_type ty)
+    | Poly (body, vars) -> Poly (node body, List.map node vars)
+    | Var name | Univar name -> Var name
+    | Variant row -> Variant (variant_shape ~node row)
+    | Object fields ->
+        let fields, open_ = object_fields fields in
+        Object (List.map (fun (name, ty) -> (name, node ty)) fields, open_)
+    | Package (path, constraints) ->
+        Package
+          ( name_of_path path,
+            List.map (fun (names, ty) -> (names, node ty)) constraints )
+    | Field _ | Nil | Other _ -> Unknown
   in
   node ty
 
@@ -648,25 +702,26 @@ type file_item = {
   deprecated : bool;
   deriving : string list;
   type_ : shape option;
-  arg_labels : Asttypes.arg_label list;
+  arg_labels : Fact.arg_label list;
       (** The argument labels of the declaration's type, outermost first, and
-          [[]] when it takes none. A parsetree item has them from the type
-          written in the source; a typed item keeps [[]] here and reads them off
-          its [type_], so both tiers answer for a labelled argument. *)
+          [[]] when it takes none. A parsed item has them from the type written
+          in the source; a typed item keeps [[]] here and reads them off its
+          [type_], so both tiers answer for a labelled argument. *)
   children : file_item list;
   mutable_field : bool;  (** [true] for a [mutable] record field. *)
 }
 
-(* The typed tree, held from its first use until {!release}; a use after that
-   loads it again. What a rule derives from it is kept apart, so a released
-   view answers every question already asked of it without the tree. A load
-   the artefact refused raises the same again rather than load twice. Whether
-   a load found a tree outlives the release, so asking it again loads nothing.
-*)
+(* The facts of the file's unit, held from their first use until {!release}; a
+   use after that asks for them again. What a rule derives from them is kept
+   apart, so a released view answers every question already asked of it
+   without them. An answer the reader failed to give raises the same again
+   rather than ask twice. Whether the facts were found outlives the release,
+   so asking it again asks nothing. *)
 type tree = {
-  load : unit -> (Merlin.typedtree * Merlin.docs) option;
-  mutable held : ((Merlin.typedtree * Merlin.docs) option, exn) result option;
+  load : (unit -> Fact.answer) option;
+  mutable held : (Fact.unit_facts option, exn) result option;
   mutable found : bool option;
+  mutable unusable : Fact.unusable option;
 }
 
 type t = {
@@ -678,7 +733,6 @@ type t = {
           artefact nor a typechecker, and the rules that read one answer for the
           file on disk. The tree itself is dropped once these are out of it. *)
   tree : tree;
-  facts : Fact.answer Lazy.t;
   signature : Fpath.t -> Fact.answer;
   values : Function_metrics.value list Lazy.t;
   reference_outline : collected_refs Lazy.t;
@@ -689,7 +743,7 @@ type t = {
   asserts : span array Lazy.t;
   bindings : binding_site array Lazy.t;
       (** Cache of every typed application site whose head is a path identifier.
-          One typedtree walk per file regardless of how many rules call
+          One walk of the facts per file regardless of how many rules call
           {!iter_applications}. *)
   message_matches : message_match array Lazy.t;
       (** Cache of every message-type [match] with a silent-accept wildcard arm.
@@ -702,54 +756,37 @@ let with_lock t f =
 
 let force t lazy_value = with_lock t (fun () -> Lazy.force lazy_value)
 
-let load_tree ~filename typedtree () =
-  match typedtree () with
-  | Ok (Some _ as loaded) -> loaded
-  | Ok None -> None
-  | Error msg ->
-      Log.warn (fun m ->
-          m
-            "Failed to load typedtree for %s: %s; typedtree-backed rules are \
-             skipped for this file. Run dune build @check before merlint so \
-             the .cmt/.cmti artefact exists and is up to date."
-            filename msg);
-      fail "%s" msg
-  (* Loading a typedtree runs the OCaml frontend, which reports a good deal
-     through exceptions -- [Persistent_env] raises [Not_found] for a [.cmi] it
-     expected to find, and does it from inside a lazy, so it surfaces here
-     rather than at the call that started the load. One file the frontend
-     cannot read is a file this run did not examine, which is a thing merlint
-     reports; it is not a reason to abandon the other ten thousand. *)
-  | exception (Eio.Cancel.Cancelled _ as exn) -> raise exn
-  | exception exn ->
-      Log.warn (fun m ->
-          m
-            "Failed to load typedtree for %s: %s; typedtree-backed rules are \
-             skipped for this file."
-            filename (Printexc.to_string exn));
-      None
+let answered ~filename = function
+  | Fact.Facts unit -> (Some unit, None)
+  | Unusable reason -> (None, Some reason)
+  | Signature _ -> fail "reading the facts of %s: a signature" filename
+  | Failed reason -> fail "reading the facts of %s: %s" filename reason
 
-let loaded tree =
+let loaded ~filename tree =
   match tree.held with
   | Some (Ok loaded) -> loaded
   | Some (Error exn) -> raise exn
   | None -> (
-      match tree.load () with
-      | loaded ->
-          tree.held <- Some (Ok loaded);
-          tree.found <- Some (Option.is_some loaded);
-          loaded
-      | exception (Analysis_error _ as exn) ->
-          tree.held <- Some (Error exn);
-          raise exn)
+      match tree.load with
+      | None ->
+          tree.found <- Some false;
+          None
+      | Some load -> (
+          match answered ~filename (load ()) with
+          | facts, unusable ->
+              tree.held <- Some (Ok facts);
+              tree.found <- Some (Option.is_some facts);
+              tree.unusable <- unusable;
+              facts
+          | exception (Analysis_error _ as exn) ->
+              tree.held <- Some (Error exn);
+              raise exn))
 
-let tree_of tree = Option.map fst (loaded tree)
+let tree_of ~filename tree =
+  Option.map (fun (unit : Fact.unit_facts) -> unit.tree) (loaded ~filename tree)
 
 let lazy_walk ~filename tree =
-  lazy
-    (match tree_of tree with
-    | Some tree -> Some (collect_walk ~filename tree)
-    | None -> None)
+  lazy (Option.map (collect_walk ~filename) (tree_of ~filename tree))
 
 let lazy_reference_outline walk =
   lazy
@@ -787,43 +824,21 @@ let lazy_message_matches walk =
     | Some (walk : walk_result) -> walk.message_matches
     | None -> [||])
 
-let typed_has_deprecated attrs =
+let has_deprecated attrs =
   List.exists
-    (fun (attr : Parsetree.attribute) ->
-      attr.attr_name.txt = "deprecated"
-      || attr.attr_name.txt = "ocaml.deprecated")
+    (fun (attr : Fact.Attribute.t) ->
+      attr.name.txt = "deprecated" || attr.name.txt = "ocaml.deprecated")
     attrs
 
-let rec deriving_names_expr expr =
-  match expr.Parsetree.pexp_desc with
-  | Pexp_ident { txt = Longident.Lident name; _ } -> [ name ]
-  | Pexp_tuple fields ->
-      List.concat_map (fun (_, expr) -> deriving_names_expr expr) fields
-  | _ -> []
-
+(* The names a [[@@deriving ...]] lists: each one a plain name. *)
 let deriving_names attrs =
   List.concat_map
-    (fun (attr : Parsetree.attribute) ->
-      match (attr.attr_name.txt, attr.attr_payload) with
-      | "deriving", PStr [ { pstr_desc = Pstr_eval (expr, _); _ } ] ->
-          deriving_names_expr expr
+    (fun (attr : Fact.Attribute.t) ->
+      match (attr.name.txt, attr.payload) with
+      | "deriving", Idents names ->
+          List.filter_map (function [ name ] -> Some name | _ -> None) names
       | _ -> [])
     attrs
-
-(* A type expression is a graph, not a tree: [-rectypes] lets a node be its own
-   descendant, and an object or variant row closes the same way. Each walk below
-   carries the nodes it currently has open and stops when it reaches one again;
-   that is an occurs check over [Btype.TypeSet], keyed on [Types.get_id], so a
-   finite type is walked whole and only a cycle is cut. *)
-module Type_walk = struct
-  type t = Typed_btype.TypeSet.t
-
-  let root = Typed_btype.TypeSet.empty
-
-  let enter visiting ty ~cycle f =
-    if Typed_btype.TypeSet.mem ty visiting then cycle
-    else f (Typed_btype.TypeSet.add ty visiting)
-end
 
 let typed_item ~name ~kind ?type_ ?(children = []) ?(deriving = [])
     ?(deprecated = false) ?(mutable_field = false) loc =
@@ -839,246 +854,178 @@ let typed_item ~name ~kind ?type_ ?(children = []) ?(deriving = [])
     mutable_field;
   }
 
-let rec typed_pattern_items ?loc (pat : Typedtree.pattern) =
-  let loc = Option.value loc ~default:pat.pat_loc in
-  match pat.pat_desc with
-  | Tpat_var (_ident, name, _) ->
-      [ typed_item ~name:name.txt ~kind:Value ~type_:pat.pat_type loc ]
-  | Tpat_alias (p, _ident, name, _, _) ->
-      typed_item ~name:name.txt ~kind:Value ~type_:pat.pat_type loc
+let rec typed_pattern_items ?loc (pat : Fact.Pattern.t) =
+  let loc = Option.value loc ~default:pat.loc in
+  match pat.desc with
+  | Var (_, name) ->
+      [ typed_item ~name:name.txt ~kind:Value ~type_:pat.type_ loc ]
+  | Alias (p, _, name) ->
+      typed_item ~name:name.txt ~kind:Value ~type_:pat.type_ loc
       :: typed_pattern_items ~loc p
-  | Tpat_tuple fields ->
+  | Tuple fields ->
       List.concat_map (fun (_, p) -> typed_pattern_items ~loc p) fields
-  | Tpat_construct (_, _, args, _) ->
+  | Construct (_, _, args) | Array args | Other args ->
       List.concat_map (typed_pattern_items ~loc) args
-  | Tpat_variant (_, arg, _) -> (
+  | Variant (_, arg) -> (
       match arg with None -> [] | Some p -> typed_pattern_items ~loc p)
-  | Tpat_record (fields, _) ->
+  | Record (fields, _) ->
       List.concat_map (fun (_, _, p) -> typed_pattern_items ~loc p) fields
-  | Tpat_array (_, pats) -> List.concat_map (typed_pattern_items ~loc) pats
-  | Tpat_or (lhs, rhs, _) ->
-      typed_pattern_items ~loc lhs @ typed_pattern_items ~loc rhs
-  | Tpat_lazy p -> typed_pattern_items ~loc p
-  | Tpat_any | Tpat_constant _ -> []
+  | Or (lhs, rhs) -> typed_pattern_items ~loc lhs @ typed_pattern_items ~loc rhs
+  | Lazy p | Value p | Exception p -> typed_pattern_items ~loc p
+  | Any | Constant _ -> []
 
-let typed_field_item (ld : Typedtree.label_declaration) =
-  typed_item ~name:ld.ld_name.txt ~kind:Field ~type_:ld.ld_type.ctyp_type
-    ~deprecated:(typed_has_deprecated ld.ld_attributes)
-    ~mutable_field:
-      (match ld.ld_mutable with Mutable -> true | Immutable -> false)
-    ld.ld_loc
+let typed_field_item (ld : Fact.Label_declaration.t) =
+  typed_item ~name:ld.name.txt ~kind:Field ~type_:ld.type_.type_
+    ~deprecated:(has_deprecated ld.attributes)
+    ~mutable_field:ld.mutable_ ld.loc
 
 (* A constructor declared with an inline record owns those fields: they belong
    to it, not to the enclosing type, and no other declaration can reach them.
    Leaving them off made a constructor's own field read as a reference to a
    same-named field of some other record. *)
-let typed_constructor_children (cd : Typedtree.constructor_declaration) =
-  match cd.cd_args with
-  | Cstr_record labels -> List.map typed_field_item labels
-  | Cstr_tuple _ -> []
+let typed_constructor_children (cd : Fact.Constructor_declaration.t) =
+  match cd.args with
+  | Record labels -> List.map typed_field_item labels
+  | Tuple _ -> []
 
-let typed_type_children (decl : Typedtree.type_declaration) =
-  match decl.typ_kind with
-  | Ttype_record labels -> List.map typed_field_item labels
-  | Ttype_variant constructors ->
+let typed_type_children (decl : Fact.Type_declaration.t) =
+  match decl.kind with
+  | Record labels -> List.map typed_field_item labels
+  | Variant constructors ->
       List.map
-        (fun (cd : Typedtree.constructor_declaration) ->
-          typed_item ~name:cd.cd_name.txt ~kind:Constructor
-            ~deprecated:(typed_has_deprecated cd.cd_attributes)
+        (fun (cd : Fact.Constructor_declaration.t) ->
+          typed_item ~name:cd.name.txt ~kind:Constructor
+            ~deprecated:(has_deprecated cd.attributes)
             ~children:(typed_constructor_children cd)
-            cd.cd_loc)
+            cd.loc)
         constructors
-  | Ttype_abstract | Ttype_open -> []
+  | Abstract | Open -> []
 
-let typed_type_item (decl : Typedtree.type_declaration) =
-  typed_item ~name:decl.typ_name.txt ~kind:Type
-    ?type_:
-      (Option.map
-         (fun (ct : Typedtree.core_type) -> ct.ctyp_type)
-         decl.typ_manifest)
-    ~deriving:(deriving_names decl.typ_attributes)
+let typed_type_item (decl : Fact.Type_declaration.t) =
+  typed_item ~name:decl.name.txt ~kind:Type
+    ?type_:(Option.map (fun (ct : Fact.Core_type.t) -> ct.type_) decl.manifest)
+    ~deriving:(deriving_names decl.attributes)
     ~children:(typed_type_children decl)
-    ~deprecated:(typed_has_deprecated decl.typ_attributes)
-    decl.typ_loc
+    ~deprecated:(has_deprecated decl.attributes)
+    decl.loc
 
-let typed_extension_item (ext : Typedtree.extension_constructor) =
-  typed_item ~name:ext.ext_name.txt ~kind:Extension
-    ~deprecated:(typed_has_deprecated ext.ext_attributes)
-    ext.ext_loc
+let typed_extension_item (ext : Fact.Extension_constructor.t) =
+  typed_item ~name:ext.name.txt ~kind:Extension
+    ~deprecated:(has_deprecated ext.attributes)
+    ext.loc
 
-let typed_exception_item (exn : Typedtree.type_exception) =
-  let ext = exn.tyexn_constructor in
-  typed_item ~name:ext.ext_name.txt ~kind:Exception
-    ~deprecated:(typed_has_deprecated ext.ext_attributes)
-    ext.ext_loc
+let typed_exception_item (exn : Fact.Type_exception.t) =
+  let ext = exn.constructor in
+  typed_item ~name:ext.name.txt ~kind:Exception
+    ~deprecated:(has_deprecated ext.attributes)
+    ext.loc
 
-let typed_class_type_field_item (field : Typedtree.class_type_field) =
-  match field.ctf_desc with
-  | Tctf_val (name, _mutable, _virtual, typ) ->
+let typed_class_field_item (field : Fact.Class_field.t) =
+  match field.desc with
+  | Variable (name, typ) ->
       Some
-        (typed_item ~name ~kind:Instance_variable ~type_:typ.ctyp_type
-           ~deprecated:(typed_has_deprecated field.ctf_attributes)
-           field.ctf_loc)
-  | Tctf_method (name, _private, _virtual, typ) ->
+        (typed_item ~name ~kind:Instance_variable ~type_:typ.type_
+           ~deprecated:(has_deprecated field.attributes)
+           field.loc)
+  | Method (name, typ) ->
       Some
-        (typed_item ~name ~kind:Method ~type_:typ.ctyp_type
-           ~deprecated:(typed_has_deprecated field.ctf_attributes)
-           field.ctf_loc)
-  | Tctf_inherit _ | Tctf_constraint _ | Tctf_attribute _ -> None
+        (typed_item ~name ~kind:Method ~type_:typ.type_
+           ~deprecated:(has_deprecated field.attributes)
+           field.loc)
+  | Other -> None
 
-let typed_class_signature_items (signature : Typedtree.class_signature) =
-  List.filter_map typed_class_type_field_item signature.csig_fields
+let typed_class_item ~kind ~children (cd : Fact.Class_declaration.t) =
+  typed_item ~name:cd.name.txt ~kind
+    ~children:
+      (if children then List.filter_map typed_class_field_item cd.fields else [])
+    ~deprecated:(has_deprecated cd.attributes)
+    cd.loc
 
-let rec typed_class_type_children (typ : Typedtree.class_type) =
-  match typ.cltyp_desc with
-  | Tcty_signature s -> typed_class_signature_items s
-  | Tcty_arrow (_, _, typ) | Tcty_open (_, typ) -> typed_class_type_children typ
-  | Tcty_constr _ -> []
+let typed_value_item (vd : Fact.Value_declaration.t) =
+  typed_item ~name:vd.name.txt ~kind:Value ~type_:vd.type_.type_
+    ~deprecated:(has_deprecated vd.attributes)
+    vd.loc
 
-let rec typed_structure_items (structure : Typedtree.structure) =
-  List.concat_map typed_structure_item structure.str_items
+let signature_of (mty : Fact.Module_type_expr.t option) =
+  match mty with Some { desc = Signature s; _ } -> Some s | _ -> None
 
-and typed_module_expr_items (mexpr : Typedtree.module_expr) =
+let rec typed_structure_items items = List.concat_map typed_structure_item items
+
+and typed_module_expr_items (mexpr : Fact.Module_expr.t) =
   (* Descend through functor abstractions and signature constraints so the
      house-style [module Make (B : S) = struct ... end] machine body is
      visible to outline-based rules. The functor parameter contributes no
      value items; the structure inside the body (possibly behind a [: S]
-     constraint) does. [Tmod_ident]/[Tmod_apply] have no inline structure. *)
-  match mexpr.mod_desc with
-  | Tmod_structure s -> typed_structure_items s
-  | Tmod_functor (_param, body) -> typed_module_expr_items body
-  | Tmod_constraint (mexpr, _, _, _) -> typed_module_expr_items mexpr
-  | _ -> []
+     constraint) does. A module path or an application has no inline
+     structure. *)
+  match mexpr.desc with
+  | Structure s -> typed_structure_items s
+  | Functor (_, body) | Constraint (body, _) -> typed_module_expr_items body
+  | Ident _ | Apply _ | Apply_unit _ | Unpack _ -> []
 
-and typed_module_binding_item (mb : Typedtree.module_binding) =
+and typed_module_binding_item (mb : Fact.Module_binding.t) =
   Option.map
     (fun name ->
-      let children = typed_module_expr_items mb.mb_expr in
-      typed_item ~name ~kind:Module ~children
-        ~deprecated:(typed_has_deprecated mb.mb_attributes)
-        mb.mb_loc)
-    mb.mb_name.txt
+      typed_item ~name ~kind:Module
+        ~children:(typed_module_expr_items mb.expr)
+        ~deprecated:(has_deprecated mb.attributes)
+        mb.loc)
+    mb.name.txt
 
-and typed_structure_item (item : Typedtree.structure_item) =
-  match item.str_desc with
-  | Tstr_value (_, bindings) ->
+and typed_module_type_item (mtd : Fact.Module_type_declaration.t) =
+  typed_item ~name:mtd.name.txt ~kind:Module_type
+    ~children:
+      (Option.fold ~none:[] ~some:typed_signature_items (signature_of mtd.type_))
+    ~deprecated:(has_deprecated mtd.attributes)
+    mtd.loc
+
+and typed_structure_item (item : Fact.Structure.item) =
+  match item.desc with
+  | Value (_, bindings) ->
       List.concat_map
-        (fun (vb : Typedtree.value_binding) ->
-          typed_pattern_items ~loc:vb.vb_loc vb.vb_pat)
+        (fun (vb : Fact.Value_binding.t) ->
+          typed_pattern_items ~loc:vb.loc vb.pattern)
         bindings
-  | Tstr_primitive vd ->
-      [
-        typed_item ~name:vd.val_name.txt ~kind:Value
-          ~type_:vd.val_desc.ctyp_type
-          ~deprecated:(typed_has_deprecated vd.val_attributes)
-          vd.val_loc;
-      ]
-  | Tstr_type (_, decls) -> List.map typed_type_item decls
-  | Tstr_module mb ->
-      Option.fold (typed_module_binding_item mb) ~none:[] ~some:(fun item ->
-          [ item ])
-  | Tstr_recmodule mods -> List.filter_map typed_module_binding_item mods
-  | Tstr_modtype mtd ->
-      [
-        typed_item ~name:mtd.mtd_name.txt ~kind:Module_type
-          ~children:
-            (match mtd.mtd_type with
-            | Some { mty_desc = Tmty_signature s; _ } -> typed_signature_items s
-            | _ -> [])
-          ~deprecated:(typed_has_deprecated mtd.mtd_attributes)
-          mtd.mtd_loc;
-      ]
-  | Tstr_exception exn -> [ typed_exception_item exn ]
-  | Tstr_typext te -> List.map typed_extension_item te.tyext_constructors
-  | Tstr_class classes ->
-      List.map
-        (fun ((cd, _) : Typedtree.class_declaration * string list) ->
-          typed_item ~name:cd.ci_id_name.txt ~kind:Class
-            ~deprecated:(typed_has_deprecated cd.ci_attributes)
-            cd.ci_loc)
-        classes
-  | Tstr_class_type classes ->
-      List.map
-        (fun ((_, name, cd) :
-               Typed_ident.t
-               * string Ocaml_parsing.Asttypes.loc
-               * Typedtree.class_type_declaration) ->
-          typed_item ~name:name.txt ~kind:Class_type
-            ~children:(typed_class_type_children cd.ci_expr)
-            ~deprecated:(typed_has_deprecated cd.ci_attributes)
-            cd.ci_loc)
-        classes
-  | Tstr_eval _ | Tstr_open _ | Tstr_include _ | Tstr_attribute _ -> []
+  | Primitive vd -> [ typed_value_item vd ]
+  | Type (_, decls) -> List.map typed_type_item decls
+  | Module mb -> Option.to_list (typed_module_binding_item mb)
+  | Recmodule mods -> List.filter_map typed_module_binding_item mods
+  | Modtype mtd -> [ typed_module_type_item mtd ]
+  | Exception exn -> [ typed_exception_item exn ]
+  | Typext te -> List.map typed_extension_item te.constructors
+  | Class classes ->
+      List.map (typed_class_item ~kind:Class ~children:false) classes
+  | Class_type classes ->
+      List.map (typed_class_item ~kind:Class_type ~children:true) classes
+  | Eval _ | Open _ | Include _ | Attribute _ -> []
 
-and typed_signature_items (signature : Typedtree.signature) =
-  List.concat_map typed_signature_item signature.sig_items
+and typed_signature_items items = List.concat_map typed_signature_item items
 
-and typed_recmodule_item (md : Typedtree.module_declaration) =
+and typed_module_declaration_item (md : Fact.Module_declaration.t) =
   Option.map
     (fun name ->
       typed_item ~name ~kind:Module
         ~children:
-          (match md.md_type.mty_desc with
-          | Tmty_signature s -> typed_signature_items s
-          | _ -> [])
-        ~deprecated:(typed_has_deprecated md.md_attributes)
-        md.md_loc)
-    md.md_name.txt
+          (Option.fold ~none:[] ~some:typed_signature_items
+             (signature_of (Some md.type_)))
+        ~deprecated:(has_deprecated md.attributes)
+        md.loc)
+    md.name.txt
 
-and typed_signature_item (item : Typedtree.signature_item) =
-  match item.sig_desc with
-  | Tsig_value vd ->
-      [
-        typed_item ~name:vd.val_name.txt ~kind:Value
-          ~type_:vd.val_desc.ctyp_type
-          ~deprecated:(typed_has_deprecated vd.val_attributes)
-          vd.val_loc;
-      ]
-  | Tsig_type (_, decls) | Tsig_typesubst decls ->
-      List.map typed_type_item decls
-  | Tsig_module md ->
-      Option.fold md.md_name.txt ~none:[] ~some:(fun name ->
-          [
-            typed_item ~name ~kind:Module
-              ~children:
-                (match md.md_type.mty_desc with
-                | Tmty_signature s -> typed_signature_items s
-                | _ -> [])
-              ~deprecated:(typed_has_deprecated md.md_attributes)
-              md.md_loc;
-          ])
-  | Tsig_recmodule mods -> List.filter_map typed_recmodule_item mods
-  | Tsig_modtype mtd ->
-      [
-        typed_item ~name:mtd.mtd_name.txt ~kind:Module_type
-          ~children:
-            (match mtd.mtd_type with
-            | Some { mty_desc = Tmty_signature s; _ } -> typed_signature_items s
-            | _ -> [])
-          ~deprecated:(typed_has_deprecated mtd.mtd_attributes)
-          mtd.mtd_loc;
-      ]
-  | Tsig_exception exn -> [ typed_exception_item exn ]
-  | Tsig_typext te -> List.map typed_extension_item te.tyext_constructors
-  | Tsig_class classes ->
-      List.map
-        (fun (cd : Typedtree.class_description) ->
-          typed_item ~name:cd.ci_id_name.txt ~kind:Class
-            ~children:(typed_class_type_children cd.ci_expr)
-            ~deprecated:(typed_has_deprecated cd.ci_attributes)
-            cd.ci_loc)
-        classes
-  | Tsig_class_type classes ->
-      List.map
-        (fun (cd : Typedtree.class_type_declaration) ->
-          typed_item ~name:cd.ci_id_name.txt ~kind:Class_type
-            ~children:(typed_class_type_children cd.ci_expr)
-            ~deprecated:(typed_has_deprecated cd.ci_attributes)
-            cd.ci_loc)
-        classes
-  | Tsig_open _ | Tsig_include _ | Tsig_attribute _ | Tsig_modsubst _
-  | Tsig_modtypesubst _ ->
-      []
+and typed_signature_item (item : Fact.Signature.item) =
+  match item.desc with
+  | Value vd -> [ typed_value_item vd ]
+  | Type (_, decls) | Typesubst decls -> List.map typed_type_item decls
+  | Module md -> Option.to_list (typed_module_declaration_item md)
+  | Recmodule mods -> List.filter_map typed_module_declaration_item mods
+  | Modtype mtd -> [ typed_module_type_item mtd ]
+  | Exception exn -> [ typed_exception_item exn ]
+  | Typext te -> List.map typed_extension_item te.constructors
+  | Class classes ->
+      List.map (typed_class_item ~kind:Class ~children:true) classes
+  | Class_type classes ->
+      List.map (typed_class_item ~kind:Class_type ~children:true) classes
+  | Open _ | Include _ | Attribute _ | Modsubst _ | Modtypesubst _ -> []
 
 (* The items of one file name the same few types over and over: each name is
    held once, and so is each type with no variable and no cycle in it, which
@@ -1116,12 +1063,8 @@ let share_shapes items =
       | Poly (body, vars) ->
           t.desc <- Poly (fst (shape visiting body), vars);
           (t, false)
-      | Row (Some (name, args), printed) ->
-          let args = List.map (shape visiting) args in
-          t.desc <- Row (Some (intern site name, List.map fst args), printed);
-          if all (List.map snd args) then share t else (t, false)
-      | Row (None, _) | Printed _ -> share t
-      | Var _ -> (t, false)
+      | Unknown -> share t
+      | Var _ | Variant _ | Object _ | Package _ -> (t, false)
   in
   let rec item i =
     {
@@ -1132,12 +1075,12 @@ let share_shapes items =
   in
   List.map item items
 
-let lazy_typed_items tree =
+let lazy_typed_items ~filename tree =
   lazy
     (share_shapes
-       (match tree_of tree with
-       | Some (`Implementation structure) -> typed_structure_items structure
-       | Some (`Interface signature) -> typed_signature_items signature
+       (match tree_of ~filename tree with
+       | Some (Implementation structure) -> typed_structure_items structure
+       | Some (Interface signature) -> typed_signature_items signature
        | None -> []))
 
 (* {2 The outline the parse gives} *)
@@ -1156,29 +1099,33 @@ let source_kind : Outline.kind -> file_item_kind = function
   | Outline.Method -> Method
   | Outline.Instance_variable -> Instance_variable
 
+let arg_label : Ocaml_parsing.Asttypes.arg_label -> Fact.arg_label = function
+  | Nolabel -> Nolabel
+  | Labelled s -> Labelled s
+  | Optional s -> Optional s
+
 (* A parsed declaration carries no type: an interface writes one for every
-   value, but an implementation infers most of them, and only the typedtree
-   knows what it inferred. What the source does write -- the labels of an arrow
-   -- comes through. *)
+   value, but an implementation infers most of them, and only the facts know
+   what it inferred. What the source does write -- the labels of an arrow --
+   comes through. *)
 let rec source_item (item : Outline.item) =
   {
     name = item.name;
     kind = source_kind item.kind;
-    place = place_of_loc item.loc;
+    place = place_of_parsed item.loc;
     deprecated = item.deprecated;
     deriving = item.deriving;
     type_ = None;
-    arg_labels = item.arg_labels;
+    arg_labels = List.map arg_label item.arg_labels;
     children = List.map source_item item.children;
     mutable_field = item.mutable_field;
   }
 
-let lazy_values tree =
+let lazy_values ~filename tree =
   lazy
-    (match tree_of tree with
-    | Some (`Implementation structure) ->
-        Function_metrics.of_structure structure
-    | Some (`Interface _) | None -> [])
+    (match tree_of ~filename tree with
+    | Some (Implementation structure) -> Function_metrics.of_structure structure
+    | Some (Interface _) | None -> [])
 
 let is_module_name name =
   String.length name > 0
@@ -1205,11 +1152,10 @@ let lazy_module_names reference_outline =
      let names = Array.fold_left module_names_of_ref names refs.values in
      List.sort_uniq String.compare names)
 
-let no_facts () = Fact.Unusable Absent
 let no_signature _ = Fact.Unusable Absent
 
-let v ?profiling ?service ~filename ~content ~typedtree ?(facts = no_facts)
-    ?(signature = no_signature) () =
+let v ?profiling ?service ~filename ~content ?facts ?(signature = no_signature)
+    () =
   let parse () =
     let ast =
       match Lazy.force content with
@@ -1227,48 +1173,30 @@ let v ?profiling ?service ~filename ~content ~typedtree ?(facts = no_facts)
       | Some prof -> Profiling.parse prof ~file:filename parse
       | None -> parse ())
   in
-  let tree =
-    { load = load_tree ~filename typedtree; held = None; found = None }
-  in
-  let values = lazy_values tree in
+  let tree = { load = facts; held = None; found = None; unusable = None } in
   let walk = lazy_walk ~filename tree in
   let reference_outline = lazy_reference_outline walk in
-  let typed_items = lazy_typed_items tree in
-  let resolved = lazy_resolved walk in
-  let module_names = lazy_module_names reference_outline in
-  let applications = lazy_applications walk in
-  let asserts = lazy_asserts walk in
-  let bindings = lazy_bindings walk in
-  let message_matches = lazy_message_matches walk in
   {
     filename;
     lock = Eio.Mutex.create ();
     parsed;
     tree;
-    facts = lazy (facts ());
     signature;
-    values;
+    values = lazy_values ~filename tree;
     reference_outline;
-    typed_items;
-    resolved;
-    module_names;
-    applications;
-    asserts;
-    bindings;
-    message_matches;
+    typed_items = lazy_typed_items ~filename tree;
+    resolved = lazy_resolved walk;
+    module_names = lazy_module_names reference_outline;
+    applications = lazy_applications walk;
+    asserts = lazy_asserts walk;
+    bindings = lazy_bindings walk;
+    message_matches = lazy_message_matches walk;
   }
 
 let filename t = t.filename
 let pp ppf t = Fmt.string ppf t.filename
-let typedtree t = with_lock t (fun () -> tree_of t.tree)
 let values t = force t t.values
-
-let facts t =
-  match force t t.facts with
-  | Fact.Facts unit -> Some unit
-  | Unusable _ -> None
-  | Signature _ -> fail "reading the facts of %s: a signature" t.filename
-  | Failed reason -> fail "reading the facts of %s: %s" t.filename reason
+let facts t = with_lock t (fun () -> loaded ~filename:t.filename t.tree)
 
 let signature t artefact =
   match t.signature artefact with
@@ -1278,19 +1206,13 @@ let signature t artefact =
   | Failed reason ->
       fail "reading the signature of %a: %s" Fpath.pp artefact reason
 
-let unusable_facts t =
-  with_lock t (fun () ->
-      if Lazy.is_val t.facts then
-        match Lazy.force t.facts with
-        | Fact.Unusable reason -> Some reason
-        | Facts _ | Signature _ | Failed _ -> None
-      else None)
+let unusable_facts t = with_lock t (fun () -> t.tree.unusable)
 
 let is_resolved t =
   with_lock t (fun () ->
       match t.tree.found with
       | Some found -> found
-      | None -> Option.is_some (tree_of t.tree))
+      | None -> Option.is_some (loaded ~filename:t.filename t.tree))
 
 let release t =
   with_lock t (fun () ->
@@ -1330,8 +1252,8 @@ end
 module Type_view = struct
   type t = shape
 
-  (* Every walk carries the nodes it has open and stops on reaching one again,
-     as {!Type_walk} does over the compiler's graph. *)
+  (* Every walk carries the nodes it has open and stops on reaching one again:
+     a type is a graph, and only a cycle is cut. *)
   let enter visiting (t : t) ~cycle f =
     if List.memq t visiting then cycle else f (t :: visiting)
 
@@ -1360,9 +1282,11 @@ module Type_view = struct
           | Arrow (_, dom, ret) -> walk visiting dom @ walk visiting ret
           | Poly (body, vars) ->
               walk visiting body @ List.concat_map (walk visiting) vars
-          | Row (Some (name, args), _) ->
+          | Variant { name = Some (name, args); _ } ->
               name :: List.concat_map (walk visiting) args
-          | Row (None, _) | Var _ | Printed _ -> [])
+          | Variant { name = None; _ } | Object _ | Package _ | Var _ | Unknown
+            ->
+              [])
     in
     walk [] t
 
@@ -1413,7 +1337,7 @@ module Type_view = struct
     let rec aux visiting acc (t : t) =
       enter visiting t ~cycle:acc (fun visiting ->
           match t.desc with
-          | Arrow (Asttypes.Nolabel, dom, rest) ->
+          | Arrow (Nolabel, dom, rest) ->
               let acc = if match_ dom then acc + 1 else acc in
               aux visiting acc rest
           | Arrow (_, _, rest) -> aux visiting acc rest
@@ -1421,44 +1345,66 @@ module Type_view = struct
     in
     aux [] 0 t
 
-  (* The printer builds the tree the compiler's own printer builds for these
-     shapes and prints it with the compiler's [Oprint], so the text and its
-     line breaks are the compiler's. An anonymous variable is named by
-     occurrence, skipping the names written in the source. *)
-  module Out = Ocaml_typing.Outcometree
+  (* The printer prints these shapes as the compiler's own printer prints the
+     types they were made from: the same parentheses, separators and boxes, so
+     the text and its line breaks are the compiler's. An anonymous variable is
+     named by occurrence, skipping the names written in the source. *)
+  module Out = struct
+    type t =
+      | Var of string
+      | Arrow of Fact.arg_label * t * t
+      | Tuple of (string option * t) list
+      | Constr of string * t list
+      | Poly of string list * t
+      | Variant of row * bool * string list option
+      | Object of (string * t) list * bool
+      | Package of string * (string * t) list
+      | Stuff of string
+
+    and row = Tags of (string * bool * t list) list | Named of t
+  end
 
   let letter_of_int n =
     let letter = String.make 1 (Char.chr (Char.code 'a' + (n mod 26))) in
     if n / 26 = 0 then letter else letter ^ Int.to_string (n / 26)
+
+  let children (t : t) =
+    match t.desc with
+    | Var _ | Unknown -> []
+    | Arrow (_, dom, ret) -> [ dom; ret ]
+    | Tuple fields -> List.map snd fields
+    | Constr (_, _, args) -> args
+    | Poly (body, vars) -> body :: vars
+    | Variant { name; tags; _ } ->
+        Option.fold ~none:[] ~some:snd name
+        @ List.concat_map (fun (_, _, args) -> args) tags
+    | Object (fields, _) -> List.map snd fields
+    | Package (_, constraints) -> List.map snd constraints
 
   let named_vars t =
     let rec walk visiting acc t =
       enter visiting t ~cycle:acc (fun visiting ->
           match t.desc with
           | Var (Some name) when name <> "_" -> name :: acc
-          | Var _ | Row _ | Printed _ -> acc
-          | Arrow (_, dom, ret) -> walk visiting (walk visiting acc dom) ret
-          | Tuple fields ->
-              List.fold_left (fun acc (_, t) -> walk visiting acc t) acc fields
-          | Constr (_, _, args) -> List.fold_left (walk visiting) acc args
-          | Poly (body, vars) ->
-              List.fold_left (walk visiting) (walk visiting acc body) vars)
+          | _ -> List.fold_left (walk visiting) acc (children t))
     in
     walk [] [] t
 
-  let out_ident (n : Name.t) =
-    let ident s = Out.Oide_ident { Out.printed_name = s } in
-    (* The compiler prints [Stdlib.M.t] as [M.t]. *)
+  (* The compiler prints [Stdlib.M.t] as [M.t]. *)
+  let ident (n : Name.t) =
     let prefix =
       match n.prefix with "Stdlib" :: prefix -> prefix | prefix -> prefix
     in
-    match prefix with
-    | [] -> ident n.base
-    | first :: rest ->
-        let path =
-          List.fold_left (fun id s -> Out.Oide_dot (id, s)) (ident first) rest
-        in
-        Out.Oide_dot (path, n.base)
+    String.concat "." (prefix @ [ n.base ])
+
+  (* A row the compiler names by the type it abbreviates: one whose undecided
+     tags each take a single argument, or none when constant. *)
+  let nameable (row : variant) =
+    row.closed
+    && List.for_all
+         (fun (_, conjunction, args) ->
+           (not conjunction) || List.length args <= 1)
+         row.tags
 
   let out_type t =
     let reserved = named_vars t in
@@ -1495,45 +1441,197 @@ module Type_view = struct
           name
     in
     let rec tree visiting (t : t) =
-      if List.memq t visiting then Out.Otyp_var (false, name_of t)
+      if List.memq t visiting then Out.Var (name_of t)
       else
         let visiting = t :: visiting in
         match t.desc with
-        | Var _ -> Out.Otyp_var (false, name_of t)
+        | Var _ -> Out.Var (name_of t)
         | Arrow (label, dom, ret) ->
             let dom =
               match label with
-              | Asttypes.Optional _ -> (
+              | Optional _ -> (
                   match dom.desc with
                   | Constr (_, Option, [ arg ]) -> tree visiting arg
-                  | _ -> Out.Otyp_stuff "<hidden>")
-              | Asttypes.Nolabel | Asttypes.Labelled _ -> tree visiting dom
+                  | _ -> Out.Stuff "<hidden>")
+              | Nolabel | Labelled _ -> tree visiting dom
             in
-            Out.Otyp_arrow (label, dom, tree visiting ret)
+            Out.Arrow (label, dom, tree visiting ret)
         | Tuple fields ->
-            Out.Otyp_tuple
+            Out.Tuple
               (List.map (fun (label, t) -> (label, tree visiting t)) fields)
         | Constr (name, _, args) ->
-            Out.Otyp_constr (out_ident name, List.map (tree visiting) args)
+            Out.Constr (ident name, List.map (tree visiting) args)
         | Poly (body, []) -> tree visiting body
         | Poly (body, vars) ->
             let vars = List.map name_of vars in
-            Out.Otyp_poly (vars, tree visiting body)
-        | Row (_, printed) | Printed printed -> Out.Otyp_stuff printed
+            Out.Poly (vars, tree visiting body)
+        | Variant row -> (
+            let all_present = Option.is_none row.present in
+            match row.name with
+            | Some (name, args) when nameable row ->
+                let named =
+                  Out.Constr (ident name, List.map (tree visiting) args)
+                in
+                if row.closed && all_present then named
+                else Out.Variant (Out.Named named, row.closed, row.present)
+            | _ ->
+                let tag (label, conjunction, args) =
+                  (label, conjunction, List.map (tree visiting) args)
+                in
+                Out.Variant
+                  (Out.Tags (List.map tag row.tags), row.closed, row.present))
+        | Object (fields, open_) ->
+            let fields =
+              List.sort (fun (a, _) (b, _) -> String.compare a b) fields
+            in
+            Out.Object
+              (List.map (fun (name, t) -> (name, tree visiting t)) fields, open_)
+        | Package (name, constraints) ->
+            Out.Package
+              ( ident name,
+                List.map
+                  (fun (names, t) -> (String.concat "." names, tree visiting t))
+                  constraints )
+        | Unknown -> Out.Stuff "_"
     in
     tree [] t
 
-  let pp ppf (t : t) =
-    let buffer = Buffer.create 64 in
-    let formatter = Format.formatter_of_buffer buffer in
-    Merlin_utils.Format_doc.compat
-      !Ocaml_typing.Oprint.out_type
-      formatter (out_type t);
-    Format.pp_print_flush formatter ();
-    match Buffer.contents buffer with
-    | "" -> (
-        match constr t with Some (name, []) -> Name.pp ppf name | _ -> ())
-    | s -> Fmt.string ppf s
+  let var ppf s =
+    if String.length s > 0 && s.[0] = '\'' then Fmt.pf ppf "' %s" s
+    else Fmt.pf ppf "'%s" s
+
+  let label ppf : Fact.arg_label -> unit = function
+    | Nolabel -> ()
+    | Labelled s -> Fmt.pf ppf "%s:" s
+    | Optional s -> Fmt.pf ppf "?%s:" s
+
+  let rec list pr sep ppf = function
+    | [] -> ()
+    | [ a ] -> pr ppf a
+    | a :: l ->
+        pr ppf a;
+        sep ppf;
+        list pr sep ppf l
+
+  let typlist pr sep ppf l =
+    list pr
+      (fun ppf ->
+        Format.pp_print_string ppf sep;
+        Format.pp_print_space ppf ())
+      ppf l
+
+  let rec out ppf = function
+    | Out.Poly (vars, t) ->
+        Fmt.pf ppf "@[<hov 2>%a.@ %a@]"
+          (list var (fun ppf -> Fmt.pf ppf "@ "))
+          vars out t
+    | t -> out_arrow ppf t
+
+  and out_arrow ppf = function
+    | Out.Arrow (l, dom, ret) ->
+        Format.pp_open_box ppf 0;
+        label ppf l;
+        out_tuple ~arg:true ppf dom;
+        Format.pp_print_string ppf " ->";
+        Format.pp_print_space ppf ();
+        out_arrow ppf ret;
+        Format.pp_close_box ppf ()
+    | t -> out_tuple ~arg:false ppf t
+
+  and out_tuple ~arg ppf = function
+    | Out.Tuple fields ->
+        let parens = match fields with (Some _, _) :: _ -> arg | _ -> false in
+        if parens then Format.pp_print_char ppf '(';
+        let elem ppf (l, t) =
+          Format.pp_open_box ppf 0;
+          Option.iter (Fmt.pf ppf "%s:") l;
+          simple ppf t;
+          Format.pp_close_box ppf ()
+        in
+        Fmt.pf ppf "@[<0>%a@]" (typlist elem " *") fields;
+        if parens then Format.pp_print_char ppf ')'
+    | t -> simple ppf t
+
+  and simple ppf = function
+    | Out.Constr (id, args) ->
+        Format.pp_open_box ppf 0;
+        typargs ppf args;
+        Format.pp_print_string ppf id;
+        Format.pp_close_box ppf ()
+    | Out.Object (fields, open_) ->
+        Fmt.pf ppf "@[<2>< %a >@]" (methods open_) fields
+    | Out.Stuff s -> Format.pp_print_string ppf s
+    | Out.Var s -> var ppf s
+    | Out.Variant (row, closed, present) ->
+        let pp_present ppf = function
+          | None | Some [] -> ()
+          | Some l ->
+              Fmt.pf ppf "@;<1 -2>> @[<hov>%a@]"
+                (list
+                   (fun ppf s -> Fmt.pf ppf "`%s" s)
+                   (fun ppf -> Fmt.pf ppf "@ "))
+                l
+        in
+        let fields ppf = function
+          | Out.Tags tags ->
+              list tag (fun ppf -> Fmt.pf ppf "@;<1 -2>| ") ppf tags
+          | Out.Named t -> simple ppf t
+        in
+        Fmt.pf ppf "@[<hov>[%s@[<hv>@[<hv>%a@]%a@]@ ]@]"
+          (if closed then if Option.is_none present then " " else "< "
+           else if Option.is_none present then "> "
+           else "? ")
+          fields row pp_present present
+    | (Out.Poly _ | Out.Arrow _ | Out.Tuple _) as t ->
+        Format.pp_open_box ppf 1;
+        Format.pp_print_char ppf '(';
+        out ppf t;
+        Format.pp_print_char ppf ')';
+        Format.pp_close_box ppf ()
+    | Out.Package (id, constraints) ->
+        let first = ref true in
+        let constraint_ ppf (name, t) =
+          let sep =
+            if !first then (
+              first := false;
+              "with")
+            else "and"
+          in
+          Fmt.pf ppf " %s type %s = %a" sep name out t
+        in
+        Fmt.pf ppf "@[<1>(module %s%a)@]" id
+          (fun ppf -> List.iter (constraint_ ppf))
+          constraints
+
+  and methods open_ ppf = function
+    | [] -> if open_ then Fmt.pf ppf ".."
+    | [ (s, t) ] ->
+        Fmt.pf ppf "%s : %a" s out t;
+        if open_ then Fmt.pf ppf ";@ ";
+        methods open_ ppf []
+    | (s, t) :: l -> Fmt.pf ppf "%s : %a;@ %a" s out t (methods open_) l
+
+  and tag ppf (l, conjunction, args) =
+    let of_ ppf =
+      if conjunction then Fmt.pf ppf " of@ &@ "
+      else if args <> [] then Fmt.pf ppf " of@ "
+    in
+    Fmt.pf ppf "@[<hv 2>`%s%t%a@]" l of_ (typlist out " &") args
+
+  and typargs ppf = function
+    | [] -> ()
+    | [ t ] ->
+        simple ppf t;
+        Format.pp_print_space ppf ()
+    | l ->
+        Format.pp_open_box ppf 1;
+        Format.pp_print_char ppf '(';
+        typlist out "," ppf l;
+        Format.pp_print_char ppf ')';
+        Format.pp_close_box ppf ();
+        Format.pp_print_space ppf ()
+
+  let pp ppf t = out ppf (out_type t)
 end
 
 (* {2 Item} *)
@@ -1589,8 +1687,9 @@ module Item = struct
   let deprecated (t : t) = t.item.deprecated
   let loc (t : t) = loc_of_span ~filename:t.filename t.item.place.span
 
-  (* The declaration's own byte range is the key: both trees come from the same
-     buffer, so the parser and the typechecker record the same span for it. *)
+  (* The declaration's own byte range is the key: the parse and the facts come
+     from the same bytes, so the parser and the typechecker record the same
+     span for it. *)
   let doc (t : t) =
     Doc_comments.find (t.docstrings ()) ~start:t.item.place.start_offset
       ~stop:t.item.place.end_offset

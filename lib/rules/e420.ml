@@ -201,7 +201,7 @@ let leading_code_span doc =
     | Some stop -> Some (String.sub doc 1 (stop - 1))
 
 let arg_label = function
-  | Ocaml_parsing.Asttypes.Labelled name | Optional name -> Some name
+  | Fact.Labelled name | Optional name -> Some name
   | Nolabel -> None
 
 let arg_labels item =

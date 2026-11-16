@@ -18,7 +18,7 @@ let metric_at metrics name (loc : Merlin.Location.t) =
   List.find_opt
     (fun (value : Function_metrics.value) ->
       String.equal value.name name
-      && Int.equal value.loc.loc_start.pos_lnum loc.start.line)
+      && Int.equal value.loc.start.line loc.start.line)
     metrics
 
 let issue_of_item ~config ~metrics item =

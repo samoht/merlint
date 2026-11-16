@@ -1,12 +1,17 @@
 (** Unified per-file view for rules, with a parsetree tier read from the source
-    and a typedtree tier read from a lazy [.cmt]/[.cmti] load. A typedtree
-    accessor returns [None] or an empty collection when no fresh typedtree is
-    available, so a rule depending on one skips the file rather than reading
+    and a typed tier read from the facts the reader gives for the file's unit. A
+    typed accessor returns [None] or an empty collection when no facts describe
+    the file, so a rule depending on one skips the file rather than reading
     unresolved names. *)
 
 exception Analysis_error of string
 (** Raised by the lazy accessors when the underlying source cannot be read (file
-    I/O failure, Merlin error, ...). *)
+    I/O failure, a reader that failed, ...). *)
+
+exception Unreadable of { file : string; error : string }
+(** Raised by an accessor that needs the bytes of [file] when they cannot be
+    read, saying why: whichever rule asked, the work it stopped was reading
+    [file]. *)
 
 type t
 
@@ -18,29 +23,29 @@ val v :
   ?service:Merlin.Cl_lock.Service.t ->
   filename:string ->
   content:string Lazy.t ->
-  typedtree:(unit -> ((Merlin.typedtree * Merlin.docs) option, string) result) ->
   ?facts:(unit -> Fact.answer) ->
   ?signature:(Fpath.t -> Fact.answer) ->
   unit ->
   t
-(** [v ~filename ~content ~typedtree ?facts ?signature ()] builds a fresh view
-    over [filename]. [facts] is the reader's answer for the file's unit, asked
-    on first access to {!facts} and never twice; it defaults to no facts.
+(** [v ~filename ~content ?facts ?signature ()] builds a fresh view over
+    [filename]. [facts] is the reader's answer for the file's unit, asked when a
+    typed question first needs it and again only after {!release}; without it no
+    unit is expected for the file, which then has no facts and is not unread.
     [signature] is the reader's answer for another unit's [.cmti] or [.cmt],
-    asked by {!signature}; it defaults to none. The [typedtree] thunk is called
-    on first access and never twice; [content] is forced only if something asks
-    for a declaration or a doc comment, both of which are read from a parse of
-    the source rather than from the typedtree. The parse is timed in [profiling]
-    when one is given, and runs on [service]'s domain when one is given (see
-    {!Ast.v}). *)
+    asked by {!signature}; it defaults to none. [content] is forced only if
+    something asks for a declaration or a doc comment, both of which are read
+    from a parse of the source rather than from the facts. The parse is timed in
+    [profiling] when one is given, and runs on [service]'s domain when one is
+    given (see {!Ast.v}). *)
 
 val filename : t -> string
 (** [filename t] is the source file this view describes. *)
 
 val facts : t -> Fact.unit_facts option
 (** [facts t] is the facts the reader gave for [t]'s unit, or [None] when the
-    unit's typed tree cannot answer for the source: absent, stale or partial.
-    Raises {!Analysis_error} when the reader failed. *)
+    unit's typed tree cannot answer for the source -- absent, stale or partial
+    -- or no unit is expected for it. [t] holds them until {!release}. Raises
+    {!Analysis_error} when the reader failed. *)
 
 val signature : t -> Fpath.t -> Fact.Module_type.signature option
 (** [signature t artefact] is the signature the unit of the [.cmti] or [.cmt]
@@ -49,12 +54,12 @@ val signature : t -> Fpath.t -> Fact.Module_type.signature option
     reader failed. *)
 
 val unusable_facts : t -> Fact.unusable option
-(** [unusable_facts t] is why {!facts} answered [None], once something asked it,
-    and [None] otherwise. *)
+(** [unusable_facts t] is why the reader gave no facts for [t]'s unit, once
+    something asked for them, and [None] otherwise. *)
 
 val is_resolved : t -> bool
-(** [is_resolved t] is [true] iff a fresh typedtree was loaded from [.cmt] or
-    [.cmti]. The answer outlives {!release}: asking again loads nothing. *)
+(** [is_resolved t] is [true] iff the reader gave facts for [t]'s unit. The
+    answer outlives {!release}: asking again asks nothing. *)
 
 (** {2 Names -- qualified identifiers}
 
@@ -81,27 +86,13 @@ end
 (** {2 Types -- structured shape queries on declared types}
 
     A type expression is a graph, not a tree: under [-rectypes] a node can be
-    its own descendant. Every walk over one carries a {!Type_walk.t} so that it
-    terminates. *)
-
-module Type_walk : sig
-  type t
-  (** The type for the set of type nodes a walk currently has open: the path
-      from the root of the walk to the node it is looking at. *)
-
-  val root : t
-  (** [root] is the empty path, where a walk starts. *)
-
-  val enter : t -> Ocaml_typing.Types.type_expr -> cycle:'a -> (t -> 'a) -> 'a
-  (** [enter visiting ty ~cycle f] is [f visiting'], with [ty] added to the open
-      path, when [ty] is not already open; it is [cycle] when [ty] is. This is
-      an occurs check, not a depth bound: only a cycle is cut. *)
-end
+    its own descendant. Every walk over one stops at a node it has open, so that
+    it terminates. *)
 
 module Type_view : sig
   type t
 
-  val arrow : t -> (Ocaml_parsing.Asttypes.arg_label * t * t) option
+  val arrow : t -> (Fact.arg_label * t * t) option
   (** [arrow t] returns the top-level arrow shape, if any. *)
 
   val is_function : t -> bool
@@ -146,7 +137,7 @@ module Type_view : sig
       target. *)
 
   val pp : t Fmt.t
-  (** [pp ppf t] prints the type using the compiler's pretty-printer. *)
+  (** [pp] prints a type as the compiler prints it. *)
 
   val count_unlabelled : t -> match_:(t -> bool) -> int
   (** [count_unlabelled t ~match_] counts unlabelled positional argument types
@@ -216,7 +207,7 @@ module Item : sig
   (** [type_sig i] is the type the compiler gave [i], when {!typed_items}
       supplied one. *)
 
-  val arg_labels : t -> Ocaml_parsing.Asttypes.arg_label list
+  val arg_labels : t -> Fact.arg_label list
   (** [arg_labels i] is the labels of the arguments [i]'s type takes, outermost
       first, and [[]] when it takes none. *)
 
@@ -262,7 +253,7 @@ module Value_sig : sig
       tuples, variables, etc. *)
 end
 
-(** {2 Function-application sites -- typedtree walk} *)
+(** {2 Function-application sites -- a walk of the facts} *)
 module Call : sig
   type t
   type arg
@@ -329,14 +320,14 @@ val value_items : t -> Item.t list
 
 val typed_items : t -> Item.t list
 (** [typed_items t] is the file's top-level declarations as the compiler typed
-    them, so {!Item.type_sig} answers on each; empty when no fresh typedtree is
-    available. *)
+    them, so {!Item.type_sig} answers on each; empty when no facts describe the
+    file. *)
 
 val typed_all_items : t -> Item.t list
 (** [typed_all_items t] is {!typed_items} together with everything nested inside
     them. *)
 
-(** {3 Resolved typedtree accessors}
+(** {3 Resolved accessors}
 
     These return fully-qualified names; a rule that matches by path skips the
     file on [None] rather than falling back to unresolved names. *)
@@ -372,7 +363,7 @@ val resolved_signatures : t -> Value_sig.t list option
 
 val referenced_module_names : t -> string list
 (** [referenced_module_names t] is the capitalised module path components of the
-    shared typedtree reference outline. *)
+    shared reference outline of the facts. *)
 
 val iter_applications : t -> (Call.t -> unit) -> unit
 (** [iter_applications t f] applies [f] to every [Pexp_apply] site whose callee
@@ -404,56 +395,53 @@ val references_suffix : t -> string list -> bool
     whose resolved path ends in [suffix]. *)
 
 val outline_identifiers : t -> Reference.t list
-(** [outline_identifiers t] is the value identifier use sites of the typedtree
+(** [outline_identifiers t] is the value identifier use sites of the facts'
     outline. *)
 
 val outline_patterns : t -> Reference.t list
-(** [outline_patterns t] is the value-binding pattern names of the typedtree
+(** [outline_patterns t] is the value-binding pattern names of the facts'
     outline. *)
 
 val outline_variants : t -> Reference.t list
 (** [outline_variants t] is the variant constructor declarations and use sites
-    of the typedtree outline. *)
+    of the facts' outline. *)
 
 val outline_variant_definitions : t -> Reference.t list
 (** [outline_variant_definitions t] is the variant constructor declarations of
-    the typedtree outline. *)
+    the facts' outline. *)
 
 val outline_modules : t -> Reference.t list
-(** [outline_modules t] is the module declarations and references of the
-    typedtree outline. *)
+(** [outline_modules t] is the module declarations and references of the facts'
+    outline. *)
 
 val outline_module_definitions : t -> Reference.t list
-(** [outline_module_definitions t] is the module declarations of the typedtree
+(** [outline_module_definitions t] is the module declarations of the facts'
     outline. *)
 
 val outline_types : t -> Reference.t list
-(** [outline_types t] is the type declarations and references of the typedtree
+(** [outline_types t] is the type declarations and references of the facts'
     outline. *)
 
 val outline_type_definitions : t -> Reference.t list
-(** [outline_type_definitions t] is the type declarations of the typedtree
-    outline. *)
+(** [outline_type_definitions t] is the type declarations of the facts' outline.
+*)
 
 val outline_exceptions : t -> Reference.t list
-(** [outline_exceptions t] is the exception declarations of the typedtree
-    outline. *)
+(** [outline_exceptions t] is the exception declarations of the facts' outline.
+*)
 
 val outline_values : t -> Reference.t list
-(** [outline_values t] is the value definitions of the typedtree outline. *)
-
-val typedtree : t -> Merlin.typedtree option
-(** [typedtree t] is the typedtree for the file, when a fresh [.cmt] made it
-    available. [t] holds it until {!release}. *)
+(** [outline_values t] is the value definitions of the facts' outline. *)
 
 val release : t -> unit
-(** [release t] lets go of [t]'s typedtree. What [t] already derived from it
-    stays; a later question that needs the tree itself loads it again. *)
+(** [release t] lets go of [t]'s facts. What [t] already derived from them
+    stays; a later question that needs the facts themselves asks for them again.
+*)
 
 val holds_tree : t -> bool
-(** [holds_tree t] is [true] while [t] holds a typedtree: from its first use to
-    {!release}. *)
+(** [holds_tree t] is [true] while [t] holds its unit's facts: from their first
+    use to {!release}. *)
 
 val values : t -> Function_metrics.value list
-(** [values t] is the file's top-level value bindings with typedtree-derived
-    control-flow metrics. *)
+(** [values t] is the file's top-level value bindings with their control-flow
+    metrics. *)

@@ -1,4 +1,4 @@
-(** Typedtree queries for test-suite definitions and references. *)
+(** Queries of a unit's facts for test-suite definitions and references. *)
 
 type binding = { loc : Merlin.Location.t; name : string option; empty : bool }
 (** One [(name, cases)] suite a test module's top-level [suite] declares. [loc]
@@ -7,7 +7,7 @@ type binding = { loc : Merlin.Location.t; name : string option; empty : bool }
     them, so a finding points at the entry it is about rather than at the list.
 *)
 
-val is_empty_list : Ocaml_typing.Typedtree.expression -> bool
+val is_empty_list : Fact.Expression.t -> bool
 (** [is_empty_list expr] checks whether [expr] is the empty list constructor. *)
 
 val bindings : filename:string -> File_view.t -> binding list

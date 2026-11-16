@@ -28,7 +28,6 @@ type result = {
   rules_applied : int;
   unresolved_files : string list;
   uncompilable_files : string list;
-  recovered_files : string list;
   unclaimed_files : string list;
   unbuilt_files : string list;
   failed : failure list;
@@ -46,33 +45,31 @@ type result = {
     apply.
 
     {!field-unresolved_files} and {!field-uncompilable_files} are the analysed
-    files no typedtree could be had for: the first because nothing said what to
-    type them against, the second because the typechecker refused them, which a
-    source error does and so does a build tree whose dependency artefacts
-    predate the source. {!field-recovered_files} are the analysed files typed
-    from source because no artefact described them. {!field-unclaimed_files} are
-    the files the run was pointed at that no dune stanza claims; reporting them
-    is what makes the run's numbers add up. {!field-unbuilt_files} are the
-    analysed files dune does not compile in this build context: a [(select ...)]
-    branch it did not pick and a file of a stanza it proves disabled. Their
-    source was read and no typedtree rule ran on them, which a run in the
-    context that builds them does. {!field-failed} is the work the run began and
-    did not finish: a rule whose body raised, a file whose whole analysis did,
-    or a rule that could not decide. Each leaves the verdict short by whatever
-    the rule would have said. *)
+    files whose unit the reader could give no facts for: the first because no
+    typed tree of the unit describes the source, absent or stale, the second
+    because the typechecker refused it, which a source error does and so does a
+    build tree whose dependency artefacts predate the source. A build makes the
+    facts of either. {!field-unclaimed_files} are the files the run was pointed
+    at that no dune stanza claims; reporting them is what makes the run's
+    numbers add up. {!field-unbuilt_files} are the analysed files dune does not
+    compile in this build context: a [(select ...)] branch it did not pick and a
+    file of a stanza it proves disabled. Their source was read and no typedtree
+    rule ran on them, which a run in the context that builds them does.
+    {!field-failed} is the work the run began and did not finish: a rule whose
+    body raised, a file whose whole analysis did, or a rule that could not
+    decide. Each leaves the verdict short by whatever the rule would have said.
+*)
 
 val reads_any :
-  ?fs:Eio.Fs.dir_ty Eio.Path.t ->
+  Reader.t ->
   load_file:(string -> string) ->
   index:Project_index.t ->
   unread:string list ->
-  recovered:string list ->
-  string ->
   bool
-(** [reads_any ~load_file ~index ~unread ~recovered project_root] is [true] iff
-    a typedtree now reads one of [unread], or a [.cmt] now describes one of
-    [recovered], which a pass typechecked from source. A repair build after
-    which it is [false] leaves a second pass every input the first one read. *)
+(** [reads_any reader ~load_file ~index ~unread] is [true] iff [reader] now
+    gives the facts of one of [unread], read with [load_file]. A repair build
+    after which it is [false] leaves a second pass every input the first one
+    read. *)
 
 val run :
   ?domain_mgr:[> Eio.Domain_manager.ty ] Eio.Resource.t ->

@@ -773,18 +773,9 @@ let log_analysing analyze_set =
    typedtree and the build made one readable: [true] beside its result when the
    build ran. *)
 let analyse_repaired ~repair ~project_root analyse result =
-  let {
-    Merlint.Engine.unresolved_files;
-    uncompilable_files;
-    recovered_files;
-    _;
-  } =
-    result
-  in
+  let { Merlint.Engine.unresolved_files; uncompilable_files; _ } = result in
   match
-    repair ~project_root
-      ~unread:(unresolved_files @ uncompilable_files)
-      ~recovered:recovered_files
+    repair ~project_root ~unread:(unresolved_files @ uncompilable_files)
   with
   | `Not_built -> (false, result)
   | `Built_unread -> (true, result)
@@ -857,7 +848,6 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
     rules_applied;
     unresolved_files;
     uncompilable_files;
-    recovered_files = _;
     unclaimed_files;
     unbuilt_files;
     failed;
@@ -1021,12 +1011,11 @@ let enables rule_filter p =
           Merlint.Filter.is_enabled_by_code filter (Merlint.Rule.code rule))
     Merlint.Data.all_rules
 
-(* The rules over a unit's facts read them from the reader the tree's own
-   compiler compiled; a run that enables one starts it, and a run whose
-   compiler cannot compile it is refused, naming that compiler and what it
-   said. *)
+(* The rules read a unit's facts from the reader the tree's own compiler
+   compiled; a run that enables a rule starts it, and a run whose compiler
+   cannot compile it is refused, naming that compiler and what it said. *)
 let with_facts ~json_output ~fs mgr ~project_root rule_filter k =
-  if not (enables rule_filter Merlint.Rule.reads_facts) then k None
+  if not (enables rule_filter (Fun.const true)) then k None
   else
     Eio.Switch.run @@ fun sw ->
     match
@@ -1050,34 +1039,30 @@ let with_facts ~json_output ~fs mgr ~project_root rule_filter k =
         end;
         Stdlib.exit Merlint_doc.Exit_status.refused
 
-(* A file [unread] has no typedtree: nothing said what to type it against, or
-   the typechecker refused it, which a build tree older than the source does as
+(* A file [unread] has no facts: no typed tree of its unit describes it, or the
+   typechecker refused it, which a build tree older than the source does as
    readily as a source error, since the typecheck reads the dependencies'
    artefacts as they were built. One [dune build] produces the artefacts the
-   typedtree-backed rules read, so merlint runs that build itself and looks
-   again, once per run. It runs after a pass rather than before one, so it
-   fires on the files a run really failed to read rather than on every
-   out-of-date artefact. Of an executable's module it asks for the module's own
-   typedtree, which the byte compile writes, and never for the executable,
-   whose link compiles the stanza's closure natively. The build also covers the
-   [recovered] files, typed from
-   source in that pass: rebuilding what an unread file depends on would leave
-   their artefacts compiled against the interfaces it replaced, and the second
-   pass would refuse them as inconsistent. Refusal is what is left when the
-   build changes nothing. A build after which no unread file reads and no
-   recovered one has an artefact leaves the second pass the first one's inputs,
-   so the first pass's result stands: [`Built_unread] says so. *)
-let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index ~build_index
-    mgr ~project_root ~unread ~recovered =
-  match unread with
-  | [] -> `Not_built
-  | _ :: _ when built -> `Not_built
-  | unread ->
+   reader reads, so merlint runs that build itself and looks again, once per
+   run. It runs after a pass rather than before one, so it fires on the files a
+   run really failed to read rather than on every out-of-date artefact. Of an
+   executable's module it asks for the module's own typed tree, which the byte
+   compile writes, and never for the executable, whose link compiles the
+   stanza's closure natively. Refusal is what is left when the build changes
+   nothing. A build after which no unread file reads leaves the second pass the
+   first one's inputs, so the first pass's result stands: [`Built_unread] says
+   so. A run that enables a project rule reads units' imports with merlint's
+   own compiler, so the build's artefacts must be that compiler's. *)
+let repair_unread ?reader ~built ~reads_typed_tree ~json_output ~clock ~fs
+    ~load_file ~index ~build_index mgr ~project_root ~unread =
+  match (reader, unread) with
+  | None, _ | _, [] -> `Not_built
+  | _, _ :: _ when built -> `Not_built
+  | Some reader, unread ->
       let n = List.length unread in
       if n = 1 then
         Fmt.epr "Building the file above, then analysing it again.@."
       else Fmt.epr "Building the %d files above, then analysing them again.@." n;
-      let files = List.rev_append unread recovered in
       let targets, scopes =
         List.fold_left
           (fun (targets, scopes) file ->
@@ -1086,17 +1071,16 @@ let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index ~build_index
               Project_index.typedtree_targets_of_source (build_index ()) file
             in
             (List.rev_append file_targets targets, Fpath.parent file :: scopes))
-          ([], []) files
+          ([], []) unread
       in
       let targets = List.sort_uniq Fpath.compare targets in
       let scopes = List.sort_uniq Fpath.compare scopes in
       ensure_project_built ~json_output ~clock ~fs ~root:(Fpath.v project_root)
         ~scopes ~targets mgr;
-      refuse_foreign ~json_output ~fs mgr ~project_root
-        (List.map Fpath.v unread);
-      if
-        Merlint.Engine.reads_any ~fs ~load_file ~index:(index ()) ~unread
-          ~recovered project_root
+      if reads_typed_tree then
+        refuse_foreign ~json_output ~fs mgr ~project_root
+          (List.map Fpath.v unread);
+      if Merlint.Engine.reads_any reader ~load_file ~index:(index ()) ~unread
       then `Built_read
       else `Built_unread
 
@@ -1459,6 +1443,13 @@ let project_indexes ~fs ~monorepo ~overlay ~installed ~index_roots =
   let whole_index () = Lazy.force (snd (Lazy.force views)) in
   (build_index, whole_index)
 
+(* Whether the index a run over [index_roots] builds leaves part of the source
+   tree out. A root at [monorepo] or above it narrows nothing; anything below
+   leaves packages unscanned. *)
+let index_is_partial ~monorepo = function
+  | None -> false
+  | Some roots -> not (List.exists (root_covers ~monorepo) roots)
+
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
     ?(include_vendored = false) ?(json_output = false)
@@ -1482,14 +1473,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   let build_scopes = build_scopes_of_files files in
   let monorepo = monorepo_for_index project_root in
   let index_roots = index_roots_of_files files in
-  (* Whether the index this run builds covers the whole source tree. A root at
-     [monorepo] or above it narrows nothing; anything below leaves packages
-     unscanned. Derived here once and threaded down. *)
-  let index_is_partial =
-    match index_roots with
-    | None -> false
-    | Some roots -> not (List.exists (root_covers ~monorepo) roots)
-  in
+  let index_is_partial = index_is_partial ~monorepo index_roots in
   let installed = installed_index_mode rule_filter in
   let build_index, whole_index =
     project_indexes ~fs ~monorepo ~overlay ~installed ~index_roots
@@ -1506,7 +1490,8 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
         (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
     else None
   in
-  if enables rule_filter Merlint.Rule.reads_typed_tree then
+  let reads_typed_tree = enables rule_filter Merlint.Rule.reads_typed_tree in
+  if reads_typed_tree then
     refuse_foreign ~json_output ~fs mgr ~project_root
       (match analyze_set with
       | Some files -> files
@@ -1515,8 +1500,9 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   run_analysis ~domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~named ~tracked
     ~repair:
-      (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
-         ~load_file ~index:build_index ~build_index:repair_index mgr)
+      (repair_unread ?reader ~built:(Option.is_some build) ~reads_typed_tree
+         ~json_output ~clock ~fs ~load_file ~index:build_index
+         ~build_index:repair_index mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     build_index whole_index rule_filter show_profile ~bail
     ~exclude:(exclude_patterns @ Overlay.absent ~root:project_root overlay)

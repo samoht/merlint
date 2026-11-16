@@ -21,7 +21,6 @@ type result = {
   rules_applied : int;
   unresolved_files : string list;
   uncompilable_files : string list;
-  recovered_files : string list;
   unclaimed_files : string list;
   unbuilt_files : string list;
   failed : failure list;
@@ -44,7 +43,11 @@ let no_outcome = { found = []; dropped = []; applied = []; failed = [] }
    the backtrace goes to the debug log and only when the program was started
    with backtraces on. *)
 let failure_of_exn ?rule ?file exn =
-  let error = Printexc.to_string exn in
+  let file, error =
+    match exn with
+    | File_view.Unreadable u -> (Some u.file, u.error)
+    | exn -> (file, Printexc.to_string exn)
+  in
   let backtrace = Printexc.get_backtrace () in
   Log.debug (fun m ->
       m "%s raised %s:@\n%s"
@@ -93,22 +96,20 @@ let path_mem paths =
   List.iter (fun p -> Hashtbl.replace tbl (norm (Fpath.to_string p)) ()) paths;
   fun f -> Hashtbl.mem tbl (norm f)
 
-(* A file whose artefact no longer describes it is typechecked instead, so the
-   only files a run cannot look at are the ones nothing could say what to type
-   against. Missing: a stanza compiles the file and this build tree holds no
-   artefact for it, which a build of the stanza produces, and the only case that
-   warrants the warning. Unavailable: no artefact is expected -- a gated stanza
-   the host does not build, or an mdx prelude. The question is asked of [analyzed] alone. *)
-let warn_unresolved ~index ~analyzed ~unclaimed stats =
+(* A file whose unit's typed tree is absent or describes other source is a file
+   the rules over facts could not read. Missing: a stanza compiles the file and
+   this build tree holds no artefact for it, which a build of the stanza
+   produces, and the only case that warrants the warning. Unavailable: no
+   artefact is expected -- a gated stanza the host does not build, or an mdx
+   prelude. The question is asked of [analyzed] alone. *)
+let warn_unresolved ~index ~analyzed ~unclaimed unresolved =
   let in_scope = path_mem analyzed in
   let is_unclaimed = path_mem unclaimed in
   let expects_no_artefact =
     path_mem (Project_index.artefact_free_source_files index)
   in
   let _unavailable, missing =
-    List.filter
-      (fun f -> in_scope f && not (is_unclaimed f))
-      stats.Merlin.unresolved_files
+    List.filter (fun f -> in_scope f && not (is_unclaimed f)) unresolved
     |> List.partition expects_no_artefact
   in
   (if missing <> [] then
@@ -130,13 +131,11 @@ let warn_unresolved ~index ~analyzed ~unclaimed stats =
 (* Another way a run can be left without a typedtree: the typechecker refused
    the source. It gets its own warning, naming what clears it, and is asked of
    [analyzed] alone. *)
-let warn_uncompilable ~analyzed ~unclaimed stats =
+let warn_uncompilable ~analyzed ~unclaimed uncompilable =
   let in_scope = path_mem analyzed in
   let is_unclaimed = path_mem unclaimed in
   let broken =
-    List.filter
-      (fun f -> in_scope f && not (is_unclaimed f))
-      stats.Merlin.uncompilable_files
+    List.filter (fun f -> in_scope f && not (is_unclaimed f)) uncompilable
   in
   (if broken <> [] then
      let n = List.length broken in
@@ -153,18 +152,6 @@ let warn_uncompilable ~analyzed ~unclaimed stats =
            (if n = 1 then "" else "s")
            pp_sample broken));
   broken
-
-(* The files the run typechecked from source because no artefact described
-   them, asked of [analyzed] alone. They were read, so nothing warns about
-   them; a repair build covers them, because a build that rebuilds what they
-   depend on leaves their own artefacts compiled against the interfaces it
-   replaced. *)
-let recovered ~analyzed ~unclaimed stats =
-  let in_scope = path_mem analyzed in
-  let is_unclaimed = path_mem unclaimed in
-  List.filter
-    (fun f -> in_scope f && not (is_unclaimed f))
-    stats.Merlin.recovered_files
 
 (* A source file no dune stanza claims is never analysed, so left silent the run
    reports the verdict of the files it reached as the verdict of the directory
@@ -237,28 +224,10 @@ let log_fs_stats () =
         m "FS stats: readdirs=%d is_directory=%d file_exists=%d file_opens=%d"
           s.readdirs s.is_directory_checks s.file_exists_checks s.file_opens)
 
-let log_backend_stats ~index ~analyzed ~unclaimed ~project_ctx backend =
-  let s = Merlin.stats backend in
-  Log.info (fun m ->
-      m
-        "Merlin stats: cmt_hits=%d cmt_misses=%d cmt_reads=%d typechecks=%d \
-         source_parses=%d cmt_kept=%d trees_held=%d"
-        s.cmt_hits s.cmt_misses s.cmt_reads s.typechecks s.source_parses
-        s.cmt_kept
-        (Context.trees_held project_ctx));
-  (* Typechecking a file costs about ten times an artefact read, so a run that
-     did many of them was working from a tree nobody had built. Worth saying,
-     but not a warning: the files were examined. *)
-  (match s.recovered_files with
-  | [] -> ()
-  | recovered ->
-      Log.info (fun m ->
-          m "Typechecked %d file%s whose build artefact did not describe %s"
-            (List.length recovered)
-            (if List.length recovered = 1 then "" else "s")
-            (if List.length recovered = 1 then "it" else "them")));
-  (* A unit whose facts a rule asked for and the reader could not give is a
-     file those rules skipped, as one the typer could not read is. *)
+(* A unit whose facts a rule asked for and the reader could not give is a file
+   those rules skipped: absent or stale, a build makes them; partial, the
+   typechecker refused the source. *)
+let unread_files ~index ~analyzed ~unclaimed ~project_ctx =
   let unread reasons =
     List.filter_map
       (fun view ->
@@ -267,20 +236,10 @@ let log_backend_stats ~index ~analyzed ~unclaimed ~project_ctx backend =
             Some (File_view.filename view)
         | Some _ | None -> None)
       (project_ctx.Context.file_views ())
+    |> List.sort_uniq String.compare
   in
-  let s =
-    {
-      s with
-      unresolved_files =
-        List.sort_uniq String.compare
-          (unread [ Absent; Stale ] @ s.unresolved_files);
-      uncompilable_files =
-        List.sort_uniq String.compare (unread [ Partial ] @ s.uncompilable_files);
-    }
-  in
-  ( warn_unresolved ~index ~analyzed ~unclaimed s,
-    warn_uncompilable ~analyzed ~unclaimed s,
-    recovered ~analyzed ~unclaimed s )
+  ( warn_unresolved ~index ~analyzed ~unclaimed (unread [ Absent; Stale ]),
+    warn_uncompilable ~analyzed ~unclaimed (unread [ Partial ]) )
 
 (* The whole-repo index builders are meant to run a handful of times per
    analysis (roughly once per project rule). A count orders of magnitude higher
@@ -322,19 +281,6 @@ let run_project_job ?profiling job =
   with
   | Eio.Cancel.Cancelled _ as exn -> raise exn
   | exn -> Error (failure_of_exn ~rule:code exn)
-
-let merlin_op ?profiling filename f =
-  timed_by profiling (Profiling.load ~file:filename) f
-
-let source ~load_file ~index source_filename =
-  let content = lazy (load_file source_filename) in
-  let materialized_files =
-    Project_index.materialized_source_files index (Fpath.v source_filename)
-    |> List.map Fpath.to_string
-  in
-  ( content,
-    Merlin.Source.v ~file:source_filename ~content |> fun source ->
-    Merlin.Source.with_materialized_files source materialized_files )
 
 (* Whether dune compiles [file] in none of the build contexts under
    [project_root]: a file only a stanza dune proves disabled here claims, or a
@@ -394,34 +340,38 @@ let compiled_copies index file =
   List.sort_uniq Fpath.compare
     (imported @ Project_index.materialized_source_files index file)
 
-let file_view ?profiling ?service ?reader ~load_file ~index ~backend ~unbuilt
-    filename =
+(* The reader's answer for [file], from the bytes the rules read of it. *)
+let facts reader ~index ~contents file =
+  Reader.facts reader
+    ~materialized:(compiled_copies index file)
+    ~contents:(Lazy.force contents) file
+
+let file_view ?profiling ?service ?reader ~load_file ~index ~unbuilt filename =
   let source_filename = Project_index.Path.to_string filename in
-  let content, source = source ~load_file ~index source_filename in
-  let typedtree () =
-    (* Only OCaml units have a typedtree. A grammar/lexer source (.mly/.mll) or
-       any other non-.ml/.mli file has no .cmt of its own -- the generated .ml
-       does -- so don't probe for one (which would be a spurious cmt miss). *)
-    if
-      (not (File_kind.is_ml_or_mli source_filename))
-      || unbuilt (Project_index.Path.fpath filename)
-    then Ok None
-    else
-      merlin_op ?profiling source_filename (fun () ->
-          Merlin.typedtree backend ~source)
+  let file = Project_index.Path.fpath filename in
+  let content =
+    lazy
+      (try load_file source_filename
+       with (Eio.Io _ | Sys_error _) as e ->
+         raise
+           (File_view.Unreadable
+              { file = source_filename; error = Printexc.to_string e }))
   in
+  (* Only an OCaml unit has facts. A grammar or lexer source (.mly/.mll) has
+     no unit of its own -- the generated .ml does -- and a file dune does not
+     compile here has none in this build: no unit is expected for either. *)
   let facts =
-    Option.map
-      (fun reader () ->
-        let file = Project_index.Path.fpath filename in
-        Reader.facts reader
-          ~materialized:(compiled_copies index file)
-          ~contents:(Lazy.force content) file)
-      reader
+    if (not (File_kind.is_ml_or_mli source_filename)) || unbuilt file then None
+    else
+      Option.map
+        (fun reader () ->
+          timed_by profiling (Profiling.load ~file:source_filename) (fun () ->
+              facts reader ~index ~contents:content file))
+        reader
   in
   let signature = Option.map Reader.signature reader in
-  File_view.v ?profiling ?service ~filename:source_filename ~content ~typedtree
-    ?facts ?signature ()
+  File_view.v ?profiling ?service ~filename:source_filename ~content ?facts
+    ?signature ()
 
 (* The rules that take the view or contents of one of [watched], and the
    [on_read] that tells them, safe to call from any domain. *)
@@ -867,9 +817,8 @@ let run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
   results
 
 let build_result ?(bail = false) ?(unresolved_files = [])
-    ?(uncompilable_files = []) ?(recovered_files = []) ?(unclaimed_files = [])
-    ?(unbuilt_files = []) ?(unevaluated = []) ?(reading = []) project
-    file_outcomes files_analyzed =
+    ?(uncompilable_files = []) ?(unclaimed_files = []) ?(unbuilt_files = [])
+    ?(unevaluated = []) ?(reading = []) project file_outcomes files_analyzed =
   let outcomes = project :: file_outcomes in
   let issues =
     List.sort Rule.Run.compare (List.concat_map (fun o -> o.found) outcomes)
@@ -889,7 +838,6 @@ let build_result ?(bail = false) ?(unresolved_files = [])
     rules_applied = List.length applied;
     unresolved_files;
     uncompilable_files;
-    recovered_files;
     unclaimed_files;
     unbuilt_files;
     failed =
@@ -1031,7 +979,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
       ~file_content:(file_content ~load_file)
       ~file_view:
         (file_view ?profiling ?service ?reader ~load_file ~index:idx_value
-           ~backend ~unbuilt)
+           ~unbuilt)
       ~imports:(imports backend) ~object_imports:(object_imports backend)
       project_root
   in
@@ -1049,35 +997,24 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
       (unclaimed_files ~project_root ~exclude ~include_vendored
          ~analyze_set:requested_set ~analyze_roots idx_value)
   in
-  let unresolved_files, uncompilable_files, recovered_files =
-    log_backend_stats ~index:idx_value ~analyzed:analyze_set
+  let unresolved_files, uncompilable_files =
+    unread_files ~index:idx_value ~analyzed:analyze_set
       ~unclaimed:(List.map Fpath.v unclaimed_files)
-      ~project_ctx backend
+      ~project_ctx
   in
-  build_result ?bail ~unresolved_files ~uncompilable_files ~recovered_files
-    ~unclaimed_files
+  build_result ?bail ~unresolved_files ~uncompilable_files ~unclaimed_files
     ~unbuilt_files:(List.filter unbuilt analyze_set |> List.map Fpath.to_string)
     ~unevaluated:(Context.unevaluated_questions project_ctx)
     ~reading:(reading ()) project_results file_results files_analyzed
 
-let reads_any ?fs ~load_file ~index ~unread ~recovered project_root =
-  let backend = Merlin.v ?fs ~root_dir:project_root () in
-  Fun.protect ~finally:(fun () -> Merlin.close backend) @@ fun () ->
-  let typedtree file =
-    Merlin.typedtree backend ~source:(snd (source ~load_file ~index file))
-  in
+let reads_any reader ~load_file ~index ~unread =
   List.exists
     (fun file ->
-      match typedtree file with
-      | Ok (Some _) -> true
-      | Ok None | Error _ -> false)
+      let path = Fpath.v file in
+      match facts reader ~index ~contents:(lazy (load_file file)) path with
+      | Fact.Facts _ -> true
+      | Unusable _ | Signature _ | Failed _ -> false)
     unread
-  || List.exists
-       (fun file ->
-         match typedtree file with
-         | Ok (Some (_, Merlin.Recorded)) -> true
-         | Ok (Some (_, Merlin.Unavailable)) | Ok None | Error _ -> false)
-       recovered
 
 (* Each view holds its own typedtree until the file's rules are done, and the
    backend keeps every unit's imports, so the backend need keep no artefact

@@ -57,10 +57,8 @@ let read_file f = In_channel.with_open_text f In_channel.input_all
 (* The reader of [root]'s compiler, as the command line starts it for a run
    that enables a rule over a unit's facts. *)
 let with_reader env ~filter root k =
-  let reads_facts rule =
-    Filter.is_enabled_by_code filter (Rule.code rule) && Rule.reads_facts rule
-  in
-  if not (List.exists reads_facts Data.all_rules) then k None
+  let enabled rule = Filter.is_enabled_by_code filter (Rule.code rule) in
+  if not (List.exists enabled Data.all_rules) then k None
   else
     Eio.Switch.run @@ fun sw ->
     match
@@ -579,8 +577,6 @@ let check_unread ~interface ~valid ~compiled () =
       in
       Alcotest.(check (list string))
         "the source is unresolved" [ file ] result.Engine.unresolved_files;
-      Alcotest.(check (list string))
-        "nothing was typed from source" [] result.Engine.recovered_files;
       Alcotest.(check (list string))
         "no finding without a typed tree" []
         (List.map Rule.Run.code result.Engine.issues);

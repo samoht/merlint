@@ -1,4 +1,5 @@
-(** Typedtree-derived control-flow metrics for top-level value bindings. *)
+(** Control-flow metrics of top-level value bindings, read from a unit's facts.
+*)
 
 type complexity = {
   total : int;
@@ -8,11 +9,11 @@ type complexity = {
   boolean_operators : int;
   loops : int;
 }
-(** Control-flow complexity counters for a typed expression. *)
+(** Control-flow complexity counters for an expression. *)
 
 type value = {
   name : string;
-  loc : Ocaml_parsing.Location.t;
+  loc : Fact.loc;
   is_function : bool;
   complexity : int;
   complexity_breakdown : complexity;
@@ -23,15 +24,15 @@ type value = {
 }
 (** Top-level value metrics consumed by complexity and size rules. *)
 
-val complexity : Ocaml_typing.Typedtree.expression -> int
+val complexity : Fact.Expression.t -> int
 (** [complexity expr] returns the cyclomatic complexity of [expr]. *)
 
-val nesting : Ocaml_typing.Typedtree.expression -> int
+val nesting : Fact.Expression.t -> int
 (** [nesting expr] returns the maximum control-flow nesting depth of [expr]. *)
 
-val of_structure : Ocaml_typing.Typedtree.structure -> value list
+val of_structure : Fact.Structure.t -> value list
 (** [of_structure structure] extracts metrics for top-level value bindings. *)
 
-val of_nesting_structure : Ocaml_typing.Typedtree.structure -> value list
+val of_nesting_structure : Fact.Structure.t -> value list
 (** [of_nesting_structure structure] includes local bindings and anonymous
     callbacks for nesting analysis. *)

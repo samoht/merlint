@@ -33,10 +33,7 @@ let split_separator_pattern ~sep name =
 
 let rec strip_labeled_args typ =
   match File_view.Type_view.arrow typ with
-  | Some
-      ( (Ocaml_parsing.Asttypes.Labelled _ | Ocaml_parsing.Asttypes.Optional _),
-        _,
-        rest ) ->
+  | Some ((Fact.Labelled _ | Fact.Optional _), _, rest) ->
       strip_labeled_args rest
   | _ -> typ
 
@@ -61,7 +58,7 @@ let is_unit_result typ =
     single-source/single-result conversions. *)
 let is_conversion_type ct =
   match File_view.Type_view.arrow (strip_labeled_args ct) with
-  | Some (Ocaml_parsing.Asttypes.Nolabel, _, ret) ->
+  | Some (Fact.Nolabel, _, ret) ->
       (not (File_view.Type_view.is_function ret))
       && (not (File_view.Type_view.is_unit ret))
       && not (is_unit_result ret)
@@ -70,7 +67,7 @@ let is_conversion_type ct =
 (** Pretty-print the source type of a single-arrow conversion. *)
 let source_type_pretty ct =
   match File_view.Type_view.arrow (strip_labeled_args ct) with
-  | Some (Ocaml_parsing.Asttypes.Nolabel, src, _) ->
+  | Some (Fact.Nolabel, src, _) ->
       Fmt.kstr Option.some "%a" File_view.Type_view.pp src
   | _ -> None
 
@@ -79,7 +76,7 @@ let source_type_pretty ct =
     types. *)
 let source_type_name ct =
   match File_view.Type_view.arrow (strip_labeled_args ct) with
-  | Some (Ocaml_parsing.Asttypes.Nolabel, src, _) -> (
+  | Some (Fact.Nolabel, src, _) -> (
       match File_view.Type_view.constr src with
       | Some (name, _) -> Some (File_view.Name.base name)
       | None -> None)
@@ -125,7 +122,7 @@ let has_polymorphic_arg typ =
     of an [.ml] body that the [.mli] constrains to [t -> ...]. *)
 let is_t_sourced ~aliases ct =
   match File_view.Type_view.arrow (strip_labeled_args ct) with
-  | Some (Ocaml_parsing.Asttypes.Nolabel, src, _) -> (
+  | Some (Fact.Nolabel, src, _) -> (
       match File_view.Type_view.constr src with
       | Some _ -> (
           match source_type_name ct with
@@ -209,8 +206,7 @@ let to_prefix_issue ~loc ~aliases ~name ~ct =
       in
       let polymorphic_arg =
         match File_view.Type_view.arrow (strip_labeled_args ct) with
-        | Some (Ocaml_parsing.Asttypes.Nolabel, src, _) ->
-            has_polymorphic_arg src
+        | Some (Fact.Nolabel, src, _) -> has_polymorphic_arg src
         | _ -> false
       in
       let suggested = dst ^ "_of_" ^ src_type_name in

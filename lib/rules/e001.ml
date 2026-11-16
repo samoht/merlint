@@ -26,7 +26,7 @@ let check (ctx : Context.file) =
         if complexity > config.max_complexity then
           if pure_boolean_predicate then None
           else
-            let loc = Loc.of_typed ~filename:(Context.filename ctx) loc in
+            let loc = Loc.of_fact ~filename:(Context.filename ctx) loc in
             Some
               (Issue.v ~loc
                  { name; complexity; threshold = config.max_complexity })

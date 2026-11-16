@@ -6,7 +6,7 @@ type payload = {
 
 let doc_signature labels =
   let arg = function
-    | Ocaml_parsing.Asttypes.Optional _ -> "?arg"
+    | Fact.Optional _ -> "?arg"
     | Labelled _ | Nolabel -> "arg"
   in
   String.concat " -> " (List.map arg labels @ [ "ret" ])

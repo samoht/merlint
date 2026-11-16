@@ -91,7 +91,6 @@ let file ~analyze_set ~selected_file ~project_index ~filename ~config
       File_view.v
         ~filename:(Project_index.Path.to_string filename)
         ~content:(lazy (load_content ()))
-        ~typedtree:(fun () -> Ok None)
         ();
     content = lazy (load_content ());
   }
@@ -114,8 +113,7 @@ let default_load_content filename () =
   with Sys_error msg ->
     fail_analysis_error "Failed to read file %s: %s" filename msg
 
-let default_file_view filename =
-  File_view.v ~filename ~content:(lazy "") ~typedtree:(fun () -> Ok None) ()
+let default_file_view filename = File_view.v ~filename ~content:(lazy "") ()
 
 (* Memoise [make] keyed by file path. The lock guards only the cache table, not
    [make] itself: [make] reads (and parses) a file, and holding the lock across

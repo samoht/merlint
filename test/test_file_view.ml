@@ -160,7 +160,10 @@ val long :
 |}
 
 let shapes =
-  [ ("dune", "(library (name shapes))\n"); ("shapes.mli", shapes_mli) ]
+  [
+    ("dune", "(library (name shapes) (modules_without_implementation shapes))\n");
+    ("shapes.mli", shapes_mli);
+  ]
 
 (* The compiler's own rendering of each value of the interface [cmti]. *)
 let compiler_types cmti =
@@ -325,9 +328,10 @@ let words_held view =
   view := None;
   with_view - live_words ()
 
-let large_view p =
-  let answer = Built_project.facts p "large.ml" in
-  view "large.ml" (fun () -> answer)
+(* The view asks the reader each time it needs the facts, as a run's view does:
+   a view that kept an answer to give again would hold the facts it
+   released. *)
+let large_view p = view "large.ml" (fun () -> Built_project.facts p "large.ml")
 
 let test_released_view_is_compact () =
   Built_project.with_project large @@ fun p ->

@@ -7,7 +7,8 @@ says so through `Rule.reads`; the engine asks every enabled project rule once
 the analysis set is fixed and before any rule reads, and `--build` then asks
 dune for the check alias of the directory of each such source beside the
 scopes the command line named. Each read then finds the artefact the build
-left rather than typechecking the source, or being refused it, or skipping.
+left, rather than a stale one or none, either of which leaves the file
+unread.
 
 Two rules declare reads here. E610 asks whether the project provides the
 library module a test names, and the project's index answers for most tests:
@@ -57,8 +58,6 @@ typed tree at all.
 
   $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep '^Running: '
   Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/test/check'
-  $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep -o 'cmt_reads=[0-9]* typechecks=[0-9]*'
-  cmt_reads=0 typechecks=0
   $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep -o 'Reader stats: .*'
   Reader stats: facts=0 unusable=0 signatures=0
 
@@ -72,8 +71,6 @@ source of the libraries the test links beside the test's own, and not for
 
 every one of those reads finds its artefact,
 
-  $ merlint -v --build -r E610 app/test/test_nowhere.ml 2>&1 | grep -o 'cmt_misses=[0-9]*'
-  cmt_misses=0
   $ merlint -v --build -r E610 app/test/test_nowhere.ml 2>&1 | grep -o 'unusable=[0-9]*'
   unusable=0
 
@@ -98,7 +95,5 @@ source's own, and reads the runner rather than skipping it:
 
   $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep '^Running: '
   Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/lib/check' '@_build/default/app/fuzz/check'
-  $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep -o 'cmt_hits=[0-9]* cmt_misses=[0-9]*'
-  cmt_hits=1 cmt_misses=0
   $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep -o 'facts=[0-9]* unusable=[0-9]*'
   facts=1 unusable=0

@@ -180,37 +180,6 @@ Build stale fixture project:
   Summary: ✓ 0 total issues (applied 1 rule)
   ✓ All checks passed!
 
-Edit the library source and its .cmt no longer describes it. The artefact is
-refused, the source is typechecked in its place, and the reference to
-Mylib.Gadget.Control is read off that tree instead -- so the rule has evidence
-the module exists and stays silent, with nothing to hedge about:
-
-  $ chmod +w stale/lib/gadget.ml
-  $ printf '\n(* A comment the .cmt predates. *)\n' >> stale/lib/gadget.ml
-
-  $ merlint -r E610 stale/
-  Dune root: $TESTCASE_ROOT/stale/
-  Running merlint analysis...
-  
-  Analyzing 2 files
-  
-  ✓ Code Quality (0 total issues)
-  ✓ Code Style (0 total issues)
-  ✓ Naming Conventions (0 total issues)
-  ✓ Documentation (0 total issues)
-  ✓ Project Structure (0 total issues)
-  ✓ Test Quality (0 total issues)
-  ✓ Interop Testing (0 total issues)
-  ✓ Code Generation (0 total issues)
-  
-  Summary: ✓ 0 total issues (applied 1 rule)
-  ✓ All checks passed!
-
-The build has nothing left to do about a stale artefact: merlint typechecks
-the source in its place, so a Dune process that restores the same CMT from its
-cache costs the run nothing. [--build] is only asked for the .cmi files a file
-is typed against.
-
 A unit whose artefact no longer describes its source is unread: merlint
 builds it, reads the artefact the build writes, and the reference to
 Mylib.Gadget.Control is read off that artefact, so the rule has evidence the

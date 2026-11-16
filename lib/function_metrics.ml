@@ -1,7 +1,4 @@
-module T = Ocaml_typing.Typedtree
-module Tast_iterator = Ocaml_typing.Tast_iterator
-module Typed_ident = Ocaml_typing.Ident
-module Typed_path = Ocaml_typing.Path
+open Fact
 
 type complexity = {
   total : int;
@@ -14,7 +11,7 @@ type complexity = {
 
 type value = {
   name : string;
-  loc : Ocaml_parsing.Location.t;
+  loc : loc;
   is_function : bool;
   complexity : int;
   complexity_breakdown : complexity;
@@ -57,20 +54,25 @@ let clean_name_part s =
   match String.index_opt s '!' with None -> s | Some i -> String.sub s 0 i
 
 let path_parts path =
-  match Typed_path.flatten path with
-  | `Ok (base, suffix) ->
-      List.map clean_name_part (Typed_ident.name base :: suffix)
-  | `Contains_apply ->
-      Typed_path.name path |> String.split_on_char '.'
+  match Path.flatten path with
+  | Some (base, suffix) -> List.map clean_name_part (Ident.name base :: suffix)
+  | None ->
+      Path.name path |> String.split_on_char '.'
       |> List.filter (fun s -> s <> "")
       |> List.map clean_name_part
 
-let rec callee_parts expr =
-  match expr.T.exp_desc with
-  | Texp_ident (path, _, _) -> Some (path_parts path)
-  | Texp_apply (fn, _) -> callee_parts fn
-  | Texp_open (_, inner) -> callee_parts inner
+(* The body of a local [open], which the metrics read through; a local module
+   or exception is a binding of its own and is not. *)
+let opened (e : Expression.t) =
+  match e.desc with
+  | Local ({ desc = Open _; _ }, inner) -> Some inner
   | _ -> None
+
+let rec callee_parts (expr : Expression.t) =
+  match expr.desc with
+  | Ident (path, _, _) -> Some (path_parts path)
+  | Apply (fn, _) -> callee_parts fn
+  | _ -> Option.bind (opened expr) callee_parts
 
 let is_boolean_operator expr =
   match callee_parts expr with
@@ -81,98 +83,95 @@ let is_boolean_operator expr =
       true
   | _ -> false
 
-let rec is_function_expr expr =
-  match expr.T.exp_desc with
-  | Texp_function _ -> true
-  | Texp_open (_, inner) -> is_function_expr inner
-  | _ -> false
+let rec is_function_expr (expr : Expression.t) =
+  match expr.desc with
+  | Function _ -> true
+  | _ -> Option.fold ~none:false ~some:is_function_expr (opened expr)
 
-let rec analyze_expr expr =
-  match expr.T.exp_desc with
-  | Texp_ifthenelse (cond, then_expr, else_expr) ->
-      analyze_if_chain cond then_expr else_expr
-  | Texp_match (expr, computation_cases, value_cases, _) ->
-      let cases =
-        List.map analyze_case computation_cases
-        @ List.map analyze_case value_cases
-      in
+(* The expressions an application gives its arguments, the ones left out
+   aside. *)
+let applied args = List.filter_map snd args
+
+let overridden fields =
+  List.filter_map
+    (fun (_, (field : Expression.record_field)) ->
+      match field with Kept -> None | Overridden (_, e) -> Some e)
+    fields
+
+(* The module a [let module] binds, which the match-case count and the
+   nesting depth read into. *)
+let local_module (item : Structure.item) =
+  match item.desc with Module mb -> Some mb.expr | _ -> None
+
+let rec analyze_expr (expr : Expression.t) =
+  match expr.desc with
+  | If (cond, then_expr, else_expr) -> analyze_if_chain cond then_expr else_expr
+  | Match (expr, cases, effects, _) ->
+      let cases = List.map analyze_case cases @ List.map analyze_case effects in
       let match_decision =
         if cases = [] then empty else decision ~matches:1 1
       in
       merge match_decision (merge (analyze_expr expr) (max_by_total cases))
-  | Texp_try (expr, value_cases, effect_cases) ->
-      let handlers = List.length value_cases + List.length effect_cases in
+  | Try (expr, cases, effects) ->
+      let handlers = List.length cases + List.length effects in
       let handler_decisions =
         if handlers = 0 then empty else decision ~try_handlers:1 1
       in
-      let cases =
-        List.map analyze_case value_cases @ List.map analyze_case effect_cases
-      in
+      let cases = List.map analyze_case cases @ List.map analyze_case effects in
       merge handler_decisions (merge (analyze_expr expr) (max_by_total cases))
-  | Texp_function _ -> empty
-  | Texp_let (_, bindings, body) ->
+  | Function _ -> empty
+  | Let (_, bindings, body) ->
       merge (sum (List.map analyze_let_binding bindings)) (analyze_expr body)
-  | Texp_apply (fn, args) ->
+  | Apply (fn, args) ->
       let boolean =
         if is_boolean_operator fn then decision ~boolean_operators:1 1
         else empty
       in
-      merge boolean (merge (analyze_expr fn) (sum (List.map analyze_arg args)))
-  | Texp_sequence (lhs, rhs) -> merge (analyze_expr lhs) (analyze_expr rhs)
-  | Texp_tuple fields ->
-      sum (List.map (fun (_, expr) -> analyze_expr expr) fields)
-  | Texp_construct (_, _, args) | Texp_array (_, args) ->
-      sum (List.map analyze_expr args)
-  | Texp_record { fields; extended_expression; _ } ->
+      merge boolean
+        (merge (analyze_expr fn) (sum (List.map analyze_expr (applied args))))
+  | Sequence (lhs, rhs) -> merge (analyze_expr lhs) (analyze_expr rhs)
+  | Tuple fields -> sum (List.map (fun (_, expr) -> analyze_expr expr) fields)
+  | Construct (_, _, args) | Array args -> sum (List.map analyze_expr args)
+  | Record { fields; extended } ->
       merge
-        (sum (Array.to_list (Array.map analyze_record_field fields)))
-        (match extended_expression with
-        | Some expr -> analyze_expr expr
-        | None -> empty)
-  | Texp_atomic_loc (expr, _, _)
-  | Texp_field (expr, _, _)
-  | Texp_lazy expr
-  | Texp_assert (expr, _)
-  | Texp_open (_, expr)
-  | Texp_letexception (_, expr) ->
+        (sum (List.map analyze_expr (overridden fields)))
+        (match extended with Some expr -> analyze_expr expr | None -> empty)
+  | Atomic_loc (expr, _, _)
+  | Field (expr, _, _)
+  | Lazy expr
+  | Assert expr
+  | Local (_, expr) ->
       analyze_expr expr
-  | Texp_setfield (record, _, _, value) ->
+  | Setfield (record, _, _, value) ->
       merge (analyze_expr record) (analyze_expr value)
-  | Texp_while (cond, body) ->
+  | While (cond, body) ->
       merge (decision ~loops:1 1)
         (merge (analyze_expr cond) (analyze_expr body))
-  | Texp_for (_, _, first, last, _, body) ->
+  | For { low; high; body; _ } ->
       merge (decision ~loops:1 1)
-        (sum [ analyze_expr first; analyze_expr last; analyze_expr body ])
-  | Texp_letmodule (_, _, _, _, body) -> analyze_expr body
-  | Texp_letop { let_; ands; body; _ } ->
+        (sum [ analyze_expr low; analyze_expr high; analyze_expr body ])
+  | Letop { let_; ands; body } ->
       let binding_count = 1 + List.length ands in
       let binding_exprs =
-        analyze_expr let_.bop_exp
-        :: List.map (fun (op : T.binding_op) -> analyze_expr op.bop_exp) ands
+        analyze_expr let_.expression
+        :: List.map (fun (op : Binding_op.t) -> analyze_expr op.expression) ands
       in
       merge (decision binding_count)
         (merge (sum binding_exprs) (analyze_case body))
-  | Texp_variant (_, arg) -> (
+  | Variant (_, arg) -> (
       match arg with Some expr -> analyze_expr expr | None -> empty)
-  | Texp_override (_, fields) ->
-      sum (List.map (fun (_, _, expr) -> analyze_expr expr) fields)
-  | Texp_send (expr, _) | Texp_pack { mod_desc = Tmod_unpack (expr, _); _ } ->
-      analyze_expr expr
-  | Texp_constant _ | Texp_ident _ | Texp_new _ | Texp_instvar _
-  | Texp_setinstvar _ | Texp_object _ | Texp_pack _ | Texp_unreachable
-  | Texp_extension_constructor _ | Texp_typed_hole ->
+  | Override fields ->
+      sum (List.map (fun (_, expr) -> analyze_expr expr) fields)
+  | Send (expr, _) | Pack { desc = Unpack expr; _ } -> analyze_expr expr
+  | Constant _ | Ident _ | New _ | Instvar _ | Setinstvar _ | Object _ | Pack _
+  | Unreachable | Extension_constructor _ ->
       empty
 
-and analyze_arg = function
-  | _, T.Arg expr -> analyze_expr expr
-  | _, T.Omitted () -> empty
-
 and analyze_if_chain cond then_expr else_expr =
-  let rec arms acc cond then_expr else_expr =
+  let rec arms acc cond then_expr (else_expr : Expression.t option) =
     let current = merge (analyze_expr cond) (analyze_expr then_expr) in
     match else_expr with
-    | Some { T.exp_desc = Texp_ifthenelse (cond, then_expr, else_expr); _ } ->
+    | Some { desc = If (cond, then_expr, else_expr); _ } ->
         arms (current :: acc) cond then_expr else_expr
     | Some expr -> analyze_expr expr :: current :: acc
     | None -> current :: acc
@@ -181,488 +180,371 @@ and analyze_if_chain cond then_expr else_expr =
     (decision ~if_then_else:1 1)
     (max_by_total (arms [] cond then_expr else_expr))
 
-and analyze_case : type k. k T.case -> complexity =
- fun case ->
+and analyze_case (case : Expression.case) =
   let guard =
-    match case.c_guard with Some expr -> analyze_expr expr | None -> empty
+    match case.guard with Some expr -> analyze_expr expr | None -> empty
   in
-  merge guard (analyze_expr case.c_rhs)
+  merge guard (analyze_expr case.rhs)
 
-and analyze_let_binding (vb : T.value_binding) =
-  if is_function_expr vb.vb_expr then empty else analyze_expr vb.vb_expr
-
-and analyze_record_field = function
-  | _, T.Kept _ -> empty
-  | _, T.Overridden (_, expr) -> analyze_expr expr
+and analyze_let_binding (vb : Value_binding.t) =
+  if is_function_expr vb.expression then empty else analyze_expr vb.expression
 
 let analyze_function_cases cases =
   let match_decision = if cases = [] then empty else decision ~matches:1 1 in
   merge match_decision (max_by_total (List.map analyze_case cases))
 
-let analyze_function_params params =
-  sum
-    (List.map
-       (fun (param : T.function_param) ->
-         match param.fp_kind with
-         | Tparam_optional_default (_, expr) -> analyze_expr expr
-         | Tparam_pat _ -> empty)
-       params)
+let default_values params =
+  List.filter_map
+    (fun (param : Function_param.t) ->
+      match param.kind with Default (_, expr) -> Some expr | Pattern _ -> None)
+    params
 
-let rec analyze_function_body params body =
+let analyze_function_params params =
+  sum (List.map analyze_expr (default_values params))
+
+let rec analyze_function_body params (body : Expression.body) =
   let params = analyze_function_params params in
   let body =
     match body with
-    | T.Tfunction_body expr -> analyze_named_body expr
-    | T.Tfunction_cases { cases; _ } -> analyze_function_cases cases
+    | Body expr -> analyze_named_body expr
+    | Cases { cases; _ } -> analyze_function_cases cases
   in
   merge params body
 
-and analyze_named_body expr =
-  match expr.T.exp_desc with
-  | Texp_function (params, body) -> analyze_function_body params body
+and analyze_named_body (expr : Expression.t) =
+  match expr.desc with
+  | Function (params, body) -> analyze_function_body params body
   | _ -> analyze_expr expr
 
 let complexity expr = 1 + (analyze_named_body expr).total
 let complexity_breakdown expr = analyze_named_body expr
+let count_list f l = List.fold_left (fun acc x -> acc + f x) 0 l
 
-let rec count_match_cases_expr expr =
-  match expr.T.exp_desc with
-  | Texp_function _ -> 0
-  | Texp_match (scrutinee, computation_cases, value_cases, _) ->
-      List.length computation_cases
-      + List.length value_cases
+let rec count_match_cases_expr (expr : Expression.t) =
+  match expr.desc with
+  | Function _ -> 0
+  | Match (scrutinee, cases, effects, _) ->
+      List.length cases + List.length effects
       + count_match_cases_expr scrutinee
-      + count_match_cases_cases computation_cases
-      + count_match_cases_cases value_cases
-  | Texp_ifthenelse (cond, then_expr, else_expr) ->
+      + count_match_cases_cases cases
+      + count_match_cases_cases effects
+  | If (cond, then_expr, else_expr) ->
       count_match_cases_expr cond
       + count_match_cases_expr then_expr
       + Option.fold ~none:0 ~some:count_match_cases_expr else_expr
-  | Texp_try (expr, value_cases, effect_cases) ->
+  | Try (expr, cases, effects) ->
       count_match_cases_expr expr
-      + count_match_cases_cases value_cases
-      + count_match_cases_cases effect_cases
-  | Texp_let (_, bindings, body) ->
-      List.fold_left
-        (fun acc (vb : T.value_binding) ->
-          acc
-          +
-          if is_function_expr vb.vb_expr then 0
-          else count_match_cases_expr vb.vb_expr)
-        (count_match_cases_expr body)
+      + count_match_cases_cases cases
+      + count_match_cases_cases effects
+  | Let (_, bindings, body) ->
+      count_list
+        (fun (vb : Value_binding.t) ->
+          if is_function_expr vb.expression then 0
+          else count_match_cases_expr vb.expression)
         bindings
-  | Texp_sequence (lhs, rhs) ->
-      count_match_cases_expr lhs + count_match_cases_expr rhs
-  | Texp_apply (fn, args) ->
-      count_match_cases_expr fn
-      + List.fold_left
-          (fun acc -> function
-            | _, T.Arg expr -> acc + count_match_cases_expr expr
-            | _, T.Omitted () -> acc)
-          0 args
-  | Texp_tuple fields ->
-      List.fold_left
-        (fun acc (_, expr) -> acc + count_match_cases_expr expr)
-        0 fields
-  | Texp_construct (_, _, args) | Texp_array (_, args) ->
-      List.fold_left (fun acc expr -> acc + count_match_cases_expr expr) 0 args
-  | Texp_record { fields; extended_expression; _ } ->
-      Array.fold_left
-        (fun acc field ->
-          acc
-          +
-          match field with
-          | _, T.Kept _ -> 0
-          | _, T.Overridden (_, expr) -> count_match_cases_expr expr)
-        (Option.fold ~none:0 ~some:count_match_cases_expr extended_expression)
-        fields
-  | Texp_atomic_loc (expr, _, _)
-  | Texp_field (expr, _, _)
-  | Texp_lazy expr
-  | Texp_assert (expr, _)
-  | Texp_open (_, expr)
-  | Texp_letexception (_, expr) ->
-      count_match_cases_expr expr
-  | Texp_setfield (record, _, _, value) ->
-      count_match_cases_expr record + count_match_cases_expr value
-  | Texp_while (cond, body) ->
-      count_match_cases_expr cond + count_match_cases_expr body
-  | Texp_for (_, _, first, last, _, body) ->
-      count_match_cases_expr first
-      + count_match_cases_expr last
       + count_match_cases_expr body
-  | Texp_letmodule (_, _, _, module_expr, body) ->
-      count_match_cases_module_expr module_expr + count_match_cases_expr body
-  | Texp_letop { let_; ands; body; _ } ->
-      count_match_cases_expr let_.bop_exp
-      + List.fold_left
-          (fun acc (op : T.binding_op) ->
-            acc + count_match_cases_expr op.bop_exp)
-          0 ands
-      + count_match_cases_case body
-  | Texp_variant (_, arg) ->
-      Option.fold ~none:0 ~some:count_match_cases_expr arg
-  | Texp_override (_, fields) ->
-      List.fold_left
-        (fun acc (_, _, expr) -> acc + count_match_cases_expr expr)
-        0 fields
-  | Texp_send (expr, _) | Texp_pack { mod_desc = Tmod_unpack (expr, _); _ } ->
+  | Sequence (lhs, rhs) | Setfield (lhs, _, _, rhs) | While (lhs, rhs) ->
+      count_match_cases_expr lhs + count_match_cases_expr rhs
+  | Apply (fn, args) ->
+      count_match_cases_expr fn
+      + count_list count_match_cases_expr (applied args)
+  | Tuple fields ->
+      count_list (fun (_, expr) -> count_match_cases_expr expr) fields
+  | Construct (_, _, args) | Array args ->
+      count_list count_match_cases_expr args
+  | Record { fields; extended } ->
+      Option.fold ~none:0 ~some:count_match_cases_expr extended
+      + count_list count_match_cases_expr (overridden fields)
+  | Atomic_loc (expr, _, _)
+  | Field (expr, _, _)
+  | Lazy expr
+  | Assert expr
+  | Send (expr, _)
+  | Pack { desc = Unpack expr; _ } ->
       count_match_cases_expr expr
-  | _ -> 0
+  | Local (item, body) ->
+      Option.fold ~none:0 ~some:count_match_cases_module_expr
+        (local_module item)
+      + count_match_cases_expr body
+  | For { low; high; body; _ } ->
+      count_match_cases_expr low
+      + count_match_cases_expr high
+      + count_match_cases_expr body
+  | Letop { let_; ands; body } ->
+      count_match_cases_expr let_.expression
+      + count_list
+          (fun (op : Binding_op.t) -> count_match_cases_expr op.expression)
+          ands
+      + count_match_cases_case body
+  | Variant (_, arg) -> Option.fold ~none:0 ~some:count_match_cases_expr arg
+  | Override fields ->
+      count_list (fun (_, expr) -> count_match_cases_expr expr) fields
+  | Constant _ | Ident _ | New _ | Instvar _ | Setinstvar _ | Object _ | Pack _
+  | Unreachable | Extension_constructor _ ->
+      0
 
-and count_match_cases_case : type k. k T.case -> int =
- fun case ->
-  Option.fold ~none:0 ~some:count_match_cases_expr case.c_guard
-  + count_match_cases_expr case.c_rhs
+and count_match_cases_case (case : Expression.case) =
+  Option.fold ~none:0 ~some:count_match_cases_expr case.guard
+  + count_match_cases_expr case.rhs
 
-and count_match_cases_cases : type k. k T.case list -> int =
- fun cases ->
-  List.fold_left (fun acc case -> acc + count_match_cases_case case) 0 cases
+and count_match_cases_cases cases = count_list count_match_cases_case cases
 
-and count_match_cases_module_expr module_expr =
-  match module_expr.T.mod_desc with
-  | Tmod_structure structure ->
-      List.fold_left
-        (fun acc item -> acc + count_match_cases_structure_item item)
-        0 structure.str_items
-  | Tmod_functor (_, body)
-  | Tmod_constraint (body, _, _, _)
-  | Tmod_apply (body, _, _)
-  | Tmod_apply_unit body ->
+and count_match_cases_module_expr (module_expr : Module_expr.t) =
+  match module_expr.desc with
+  | Structure items -> count_list count_match_cases_structure_item items
+  | Functor (_, body) | Constraint (body, _) | Apply (body, _) | Apply_unit body
+    ->
       count_match_cases_module_expr body
-  | Tmod_unpack (expr, _) -> count_match_cases_expr expr
-  | Tmod_ident _ | Tmod_typed_hole -> 0
+  | Unpack expr -> count_match_cases_expr expr
+  | Ident _ -> 0
 
-and count_match_cases_structure_item item =
-  match item.T.str_desc with
-  | Tstr_eval (expr, _) -> count_match_cases_expr expr
-  | Tstr_value (_, bindings) ->
-      List.fold_left
-        (fun acc (vb : T.value_binding) ->
-          acc
-          +
-          if is_function_expr vb.vb_expr then 0
-          else count_match_cases_expr vb.vb_expr)
-        0 bindings
-  | Tstr_module mb -> count_match_cases_module_expr mb.mb_expr
-  | Tstr_recmodule modules ->
-      List.fold_left
-        (fun acc (mb : T.module_binding) ->
-          acc + count_match_cases_module_expr mb.mb_expr)
-        0 modules
+and count_match_cases_structure_item (item : Structure.item) =
+  match item.desc with
+  | Eval (expr, _) -> count_match_cases_expr expr
+  | Value (_, bindings) ->
+      count_list
+        (fun (vb : Value_binding.t) ->
+          if is_function_expr vb.expression then 0
+          else count_match_cases_expr vb.expression)
+        bindings
+  | Module mb -> count_match_cases_module_expr mb.expr
+  | Recmodule modules ->
+      count_list
+        (fun (mb : Module_binding.t) -> count_match_cases_module_expr mb.expr)
+        modules
   | _ -> 0
 
-let rec count_match_cases expr =
-  match expr.T.exp_desc with
-  | Texp_function (params, body) -> (
-      let param_cases =
-        List.fold_left
-          (fun acc (param : T.function_param) ->
-            match param.fp_kind with
-            | Tparam_optional_default (_, expr) ->
-                acc + count_match_cases_expr expr
-            | Tparam_pat _ -> acc)
-          0 params
-      in
-      param_cases
+let rec count_match_cases (expr : Expression.t) =
+  match expr.desc with
+  | Function (params, body) -> (
+      count_list count_match_cases_expr (default_values params)
       +
       match body with
-      | T.Tfunction_body expr -> count_match_cases expr
-      | T.Tfunction_cases { cases; _ } ->
-          List.length cases
-          + List.fold_left
-              (fun acc case -> acc + count_match_cases_case case)
-              0 cases)
+      | Body expr -> count_match_cases expr
+      | Cases { cases; _ } ->
+          List.length cases + count_list count_match_cases_case cases)
   | _ -> count_match_cases_expr expr
 
-let rec trailing_record_fields_case : type k. k T.case -> int =
- fun case -> trailing_record_fields_expr case.c_rhs
-
-and trailing_record_fields_expr expr =
-  match expr.T.exp_desc with
-  | Texp_record { fields; _ } -> Array.length fields
-  | Texp_let (_, _, body) -> trailing_record_fields_expr body
-  | Texp_letop { body; _ } -> trailing_record_fields_case body
-  | Texp_sequence (_, rhs) -> trailing_record_fields_expr rhs
-  | Texp_ifthenelse (_, then_expr, None) ->
-      trailing_record_fields_expr then_expr
-  | Texp_ifthenelse (_, _, Some else_expr) ->
-      trailing_record_fields_expr else_expr
-  | Texp_try (expr, _, _) -> trailing_record_fields_expr expr
-  | Texp_function ([], T.Tfunction_body body) ->
+let rec trailing_record_fields_expr (expr : Expression.t) =
+  match expr.desc with
+  | Record { fields; _ } -> List.length fields
+  | Let (_, _, body) | Sequence (_, body) | Try (body, _, _) ->
       trailing_record_fields_expr body
-  | Texp_open (_, body) -> trailing_record_fields_expr body
-  | Texp_construct (_, _, [ expr ]) | Texp_variant (_, Some expr) ->
+  | Letop { body; _ } -> trailing_record_fields_expr body.rhs
+  | If (_, then_expr, None) -> trailing_record_fields_expr then_expr
+  | If (_, _, Some else_expr) -> trailing_record_fields_expr else_expr
+  | Function ([], Body body) -> trailing_record_fields_expr body
+  | Construct (_, _, [ expr ]) | Variant (_, Some expr) ->
       trailing_record_fields_expr expr
-  | _ -> 0
+  | _ -> Option.fold ~none:0 ~some:trailing_record_fields_expr (opened expr)
 
-let rec trailing_record_fields expr =
-  match expr.T.exp_desc with
-  | Texp_function (_, T.Tfunction_body body) -> trailing_record_fields body
+let rec trailing_record_fields (expr : Expression.t) =
+  match expr.desc with
+  | Function (_, Body body) -> trailing_record_fields body
   | _ -> trailing_record_fields_expr expr
 
-let rec is_pure_data_expr expr =
-  match expr.T.exp_desc with
-  | Texp_construct (_, _, args) -> List.for_all is_pure_data_expr args
-  | Texp_array (_, exprs) -> List.for_all is_pure_data_expr exprs
-  | Texp_record { fields; extended_expression = None; _ } ->
-      Array.length fields >= 3
-      && Array.for_all
-           (function
-             | _, T.Kept _ -> true
-             | _, T.Overridden (_, expr) -> is_pure_data_expr expr)
-           fields
-  | Texp_tuple fields ->
+let rec is_pure_data_expr (expr : Expression.t) =
+  match expr.desc with
+  | Construct (_, _, args) | Array args -> List.for_all is_pure_data_expr args
+  | Record { fields; extended = None } ->
+      List.length fields >= 3
+      && List.for_all is_pure_data_expr (overridden fields)
+  | Tuple fields ->
       List.for_all (fun (_, expr) -> is_pure_data_expr expr) fields
-  | Texp_variant (_, arg) -> Option.fold ~none:true ~some:is_pure_data_expr arg
-  | Texp_sequence (lhs, rhs) -> is_pure_data_expr lhs && is_pure_data_expr rhs
-  | Texp_field (expr, _, _) -> is_pure_data_expr expr
-  | Texp_constant _ | Texp_ident _ -> true
+  | Variant (_, arg) -> Option.fold ~none:true ~some:is_pure_data_expr arg
+  | Sequence (lhs, rhs) -> is_pure_data_expr lhs && is_pure_data_expr rhs
+  | Field (expr, _, _) -> is_pure_data_expr expr
+  | Constant _ | Ident _ -> true
   | _ -> false
-
-let record_field_exprs fields =
-  Array.to_list fields
-  |> List.filter_map (function
-    | _, T.Kept _ -> None
-    | _, T.Overridden (_, expr) -> Some expr)
 
 let max_depth current_depth depths = List.fold_left max current_depth depths
 
-let rec depth_expr ~in_closure current_depth expr =
-  match expr.T.exp_desc with
-  | Texp_ifthenelse (cond, then_expr, else_expr) ->
+let rec depth_expr ~in_closure current_depth (expr : Expression.t) =
+  match expr.desc with
+  | If (cond, then_expr, else_expr) ->
       let new_depth = current_depth + 1 in
       let d1 = depth_expr ~in_closure current_depth cond in
       let d2 = depth_expr ~in_closure new_depth then_expr in
       let d3 =
         match else_expr with
-        | Some { exp_desc = Texp_ifthenelse _; _ } as nested ->
-            Option.fold nested ~none:current_depth
-              ~some:(depth_expr ~in_closure current_depth)
+        | Some ({ desc = If _; _ } as nested) ->
+            depth_expr ~in_closure current_depth nested
         | Some expr -> depth_expr ~in_closure new_depth expr
         | None -> new_depth
       in
       max (max d1 d2) d3
-  | Texp_match (expr, computation_cases, value_cases, _) ->
+  | Match (expr, cases, effects, _) | Try (expr, cases, effects) ->
       let new_depth = current_depth + 1 in
       let case_depths =
-        List.map (depth_case ~in_closure new_depth) computation_cases
-        @ List.map (depth_case ~in_closure new_depth) value_cases
+        List.map (depth_case ~in_closure new_depth) (cases @ effects)
       in
       List.fold_left max (depth_expr ~in_closure current_depth expr) case_depths
-  | Texp_try (expr, value_cases, effect_cases) ->
-      let new_depth = current_depth + 1 in
-      let case_depths =
-        List.map (depth_case ~in_closure new_depth) value_cases
-        @ List.map (depth_case ~in_closure new_depth) effect_cases
-      in
-      List.fold_left max (depth_expr ~in_closure current_depth expr) case_depths
-  | Texp_while (cond, body) ->
+  | While (cond, body) ->
       let new_depth = current_depth + 1 in
       max
         (depth_expr ~in_closure current_depth cond)
         (depth_expr ~in_closure new_depth body)
-  | Texp_for (_, _, first, last, _, body) ->
+  | For { low; high; body; _ } ->
       let new_depth = current_depth + 1 in
       List.fold_left max new_depth
         [
-          depth_expr ~in_closure current_depth first;
-          depth_expr ~in_closure current_depth last;
+          depth_expr ~in_closure current_depth low;
+          depth_expr ~in_closure current_depth high;
           depth_expr ~in_closure new_depth body;
         ]
-  | Texp_function (params, body) ->
+  | Function (params, body) ->
       depth_function ~in_closure:true current_depth params body
-  | Texp_let (_, bindings, body) ->
-      depth_let ~in_closure current_depth bindings body
-  | Texp_sequence (lhs, rhs) -> depth_pair ~in_closure current_depth lhs rhs
-  | Texp_apply (fn, args) -> depth_apply ~in_closure current_depth fn args
-  | Texp_record { fields; extended_expression; _ } ->
-      depth_record ~in_closure current_depth fields extended_expression
-  | Texp_tuple fields ->
-      List.fold_left max current_depth
+  | Let (_, bindings, body) -> depth_let ~in_closure current_depth bindings body
+  | Sequence (lhs, rhs) | Setfield (lhs, _, _, rhs) ->
+      max_depth current_depth
+        [
+          depth_expr ~in_closure current_depth lhs;
+          depth_expr ~in_closure current_depth rhs;
+        ]
+  | Apply (fn, args) ->
+      max_depth
+        (depth_expr ~in_closure current_depth fn)
+        (List.map (depth_expr ~in_closure current_depth) (applied args))
+  | Record { fields; extended } ->
+      max_depth current_depth
+        (List.map
+           (depth_expr ~in_closure current_depth)
+           (Option.to_list extended @ overridden fields))
+  | Tuple fields ->
+      max_depth current_depth
         (List.map
            (fun (_, expr) -> depth_expr ~in_closure current_depth expr)
            fields)
-  | Texp_construct (_, _, args) | Texp_array (_, args) ->
-      List.fold_left max current_depth
+  | Construct (_, _, args) | Array args ->
+      max_depth current_depth
         (List.map (depth_expr ~in_closure current_depth) args)
-  | Texp_atomic_loc (expr, _, _)
-  | Texp_field (expr, _, _)
-  | Texp_lazy expr
-  | Texp_assert (expr, _)
-  | Texp_open (_, expr)
-  | Texp_letexception (_, expr)
-  | Texp_send (expr, _)
-  | Texp_pack { mod_desc = Tmod_unpack (expr, _); _ } ->
+  | Atomic_loc (expr, _, _)
+  | Field (expr, _, _)
+  | Lazy expr
+  | Assert expr
+  | Send (expr, _)
+  | Pack { desc = Unpack expr; _ } ->
       depth_expr ~in_closure current_depth expr
-  | Texp_setfield (record, _, _, value) ->
-      depth_pair ~in_closure current_depth record value
-  | Texp_letmodule (_, _, _, module_expr, body) ->
-      max
-        (depth_module_expr ~in_closure current_depth module_expr)
+  | Local (item, body) ->
+      max_depth
         (depth_expr ~in_closure current_depth body)
-  | Texp_letop { let_; ands; body; _ } ->
-      depth_letop ~in_closure current_depth let_ ands body
-  | Texp_variant (_, arg) -> (
-      match arg with
-      | Some expr -> depth_expr ~in_closure current_depth expr
-      | None -> current_depth)
-  | Texp_override (_, fields) ->
-      List.fold_left max current_depth
         (List.map
-           (fun (_, _, expr) -> depth_expr ~in_closure current_depth expr)
+           (depth_module_expr ~in_closure current_depth)
+           (Option.to_list (local_module item)))
+  | Letop { let_; ands; body } ->
+      max_depth
+        (depth_case ~in_closure current_depth body)
+        (List.map
+           (fun (op : Binding_op.t) ->
+             depth_expr ~in_closure current_depth op.expression)
+           (let_ :: ands))
+  | Variant (_, arg) ->
+      max_depth current_depth
+        (List.map (depth_expr ~in_closure current_depth) (Option.to_list arg))
+  | Override fields ->
+      max_depth current_depth
+        (List.map
+           (fun (_, expr) -> depth_expr ~in_closure current_depth expr)
            fields)
-  | Texp_constant _ | Texp_ident _ | Texp_new _ | Texp_instvar _
-  | Texp_setinstvar _ | Texp_object _ | Texp_pack _ | Texp_unreachable
-  | Texp_extension_constructor _ | Texp_typed_hole ->
+  | Constant _ | Ident _ | New _ | Instvar _ | Setinstvar _ | Object _ | Pack _
+  | Unreachable | Extension_constructor _ ->
       current_depth
 
-and depth_case : type k. in_closure:bool -> int -> k T.case -> int =
- fun ~in_closure current_depth case ->
+and depth_case ~in_closure current_depth (case : Expression.case) =
   let guard =
     Option.fold ~none:current_depth
       ~some:(depth_expr ~in_closure current_depth)
-      case.c_guard
+      case.guard
   in
-  max guard (depth_expr ~in_closure current_depth case.c_rhs)
-
-and depth_pair ~in_closure current_depth lhs rhs =
-  max
-    (depth_expr ~in_closure current_depth lhs)
-    (depth_expr ~in_closure current_depth rhs)
-
-and depth_apply ~in_closure current_depth fn args =
-  let arg_depths =
-    List.map
-      (function
-        | _, T.Arg expr -> depth_expr ~in_closure current_depth expr
-        | _, T.Omitted () -> current_depth)
-      args
-  in
-  max_depth (depth_expr ~in_closure current_depth fn) arg_depths
-
-and depth_letop ~in_closure current_depth let_ ands body =
-  let binding_depths =
-    depth_expr ~in_closure current_depth let_.T.bop_exp
-    :: List.map
-         (fun (op : T.binding_op) ->
-           depth_expr ~in_closure current_depth op.bop_exp)
-         ands
-  in
-  max_depth (depth_case ~in_closure current_depth body) binding_depths
+  max guard (depth_expr ~in_closure current_depth case.rhs)
 
 and depth_let ~in_closure current_depth bindings body =
   let binding_depth =
     List.fold_left
-      (fun acc (vb : T.value_binding) ->
+      (fun acc (vb : Value_binding.t) ->
         let depth =
-          if is_function_expr vb.vb_expr then current_depth
-          else depth_expr ~in_closure current_depth vb.vb_expr
+          if is_function_expr vb.expression then current_depth
+          else depth_expr ~in_closure current_depth vb.expression
         in
         max acc depth)
       current_depth bindings
   in
   max binding_depth (depth_expr ~in_closure current_depth body)
 
-and depth_record ~in_closure current_depth fields extended_expression =
-  let field_exprs = record_field_exprs fields in
-  let depths =
-    List.map (fun expr -> depth_expr ~in_closure current_depth expr) field_exprs
-  in
-  let depths =
-    match extended_expression with
-    | Some expr -> depth_expr ~in_closure current_depth expr :: depths
-    | None -> depths
-  in
-  List.fold_left max current_depth depths
-
-and depth_module_expr ~in_closure current_depth module_expr =
-  match module_expr.T.mod_desc with
-  | Tmod_structure structure ->
-      List.fold_left max current_depth
-        (List.map
-           (depth_structure_item ~in_closure current_depth)
-           structure.str_items)
-  | Tmod_functor (_, body)
-  | Tmod_constraint (body, _, _, _)
-  | Tmod_apply (body, _, _) ->
+and depth_module_expr ~in_closure current_depth (module_expr : Module_expr.t) =
+  match module_expr.desc with
+  | Structure items ->
+      max_depth current_depth
+        (List.map (depth_structure_item ~in_closure current_depth) items)
+  | Functor (_, body) | Constraint (body, _) | Apply (body, _) | Apply_unit body
+    ->
       depth_module_expr ~in_closure current_depth body
-  | Tmod_apply_unit body -> depth_module_expr ~in_closure current_depth body
-  | Tmod_unpack (expr, _) -> depth_expr ~in_closure current_depth expr
-  | Tmod_ident _ | Tmod_typed_hole -> current_depth
+  | Unpack expr -> depth_expr ~in_closure current_depth expr
+  | Ident _ -> current_depth
 
-and depth_structure_item ~in_closure current_depth item =
-  match item.T.str_desc with
-  | Tstr_eval (expr, _) -> depth_expr ~in_closure current_depth expr
-  | Tstr_value (_, bindings) ->
-      List.fold_left max current_depth
+and depth_structure_item ~in_closure current_depth (item : Structure.item) =
+  match item.desc with
+  | Eval (expr, _) -> depth_expr ~in_closure current_depth expr
+  | Value (_, bindings) ->
+      max_depth current_depth
         (List.map
-           (fun (vb : T.value_binding) ->
-             if is_function_expr vb.vb_expr then current_depth
-             else depth_expr ~in_closure current_depth vb.vb_expr)
+           (fun (vb : Value_binding.t) ->
+             if is_function_expr vb.expression then current_depth
+             else depth_expr ~in_closure current_depth vb.expression)
            bindings)
-  | Tstr_module mb -> depth_module_expr ~in_closure current_depth mb.mb_expr
-  | Tstr_recmodule modules ->
-      List.fold_left max current_depth
+  | Module mb -> depth_module_expr ~in_closure current_depth mb.expr
+  | Recmodule modules ->
+      max_depth current_depth
         (List.map
-           (fun (mb : T.module_binding) ->
-             depth_module_expr ~in_closure current_depth mb.mb_expr)
+           (fun (mb : Module_binding.t) ->
+             depth_module_expr ~in_closure current_depth mb.expr)
            modules)
   | _ -> current_depth
 
-and depth_function ~in_closure current_depth params body =
+and depth_function ~in_closure current_depth params (body : Expression.body) =
   let default_depths =
-    List.map
-      (fun (param : T.function_param) ->
-        match param.fp_kind with
-        | Tparam_optional_default (_, expr) ->
-            depth_expr ~in_closure current_depth expr
-        | Tparam_pat _ -> current_depth)
-      params
+    List.map (depth_expr ~in_closure current_depth) (default_values params)
   in
-  let new_depth = current_depth in
   let body_depth =
     match body with
-    | T.Tfunction_body body -> depth_expr ~in_closure:true new_depth body
-    | T.Tfunction_cases { cases; _ } ->
-        let match_depth = new_depth + 1 in
-        List.fold_left max match_depth
+    | Body body -> depth_expr ~in_closure:true current_depth body
+    | Cases { cases; _ } ->
+        let match_depth = current_depth + 1 in
+        max_depth match_depth
           (List.map (depth_case ~in_closure:true match_depth) cases)
   in
-  List.fold_left max body_depth default_depths
+  max_depth body_depth default_depths
 
-let nesting expr =
-  match expr.T.exp_desc with
-  | Texp_function (params, body) ->
-      depth_function ~in_closure:false 0 params body
+let nesting (expr : Expression.t) =
+  match expr.desc with
+  | Function (params, body) -> depth_function ~in_closure:false 0 params body
   | _ -> depth_expr ~in_closure:false 0 expr
 
-let name_of_pattern (pat : T.pattern) =
-  match pat.pat_desc with
-  | Tpat_var (_, name, _) -> Some name.txt
-  | Tpat_alias (_, _, name, _, _) -> Some name.txt
+let name_of_pattern (pat : Pattern.t) =
+  match pat.desc with
+  | Var (_, name) | Alias (_, _, name) -> Some name.txt
   | _ -> None
 
-let of_binding (vb : T.value_binding) =
+let of_binding (vb : Value_binding.t) =
   Option.map
     (fun name ->
       {
         name;
-        loc = vb.vb_loc;
-        is_function = is_function_expr vb.vb_expr;
-        complexity = complexity vb.vb_expr;
-        complexity_breakdown = complexity_breakdown vb.vb_expr;
-        nesting = nesting vb.vb_expr;
-        match_cases = count_match_cases vb.vb_expr;
-        trailing_record_fields = trailing_record_fields vb.vb_expr;
-        pure_data = is_pure_data_expr vb.vb_expr;
+        loc = vb.loc;
+        is_function = is_function_expr vb.expression;
+        complexity = complexity vb.expression;
+        complexity_breakdown = complexity_breakdown vb.expression;
+        nesting = nesting vb.expression;
+        match_cases = count_match_cases vb.expression;
+        trailing_record_fields = trailing_record_fields vb.expression;
+        pure_data = is_pure_data_expr vb.expression;
       })
-    (name_of_pattern vb.vb_pat)
+    (name_of_pattern vb.pattern)
 
-let of_anonymous (expr : T.expression) =
+let of_anonymous (expr : Expression.t) =
   {
     name = "<anonymous>";
-    loc = expr.exp_loc;
+    loc = expr.loc;
     is_function = true;
     complexity = complexity expr;
     complexity_breakdown = complexity_breakdown expr;
@@ -672,23 +554,23 @@ let of_anonymous (expr : T.expression) =
     pure_data = false;
   }
 
-let of_nesting_structure (structure : T.structure) =
+let of_nesting_structure (structure : Structure.t) =
   let values = ref [] in
   let binding_root = ref None in
   let iterator =
     {
-      Tast_iterator.default_iterator with
+      Fact_iter.default with
       value_binding =
-        (fun this binding ->
+        (fun w binding ->
           Option.iter
             (fun value -> values := value :: !values)
             (of_binding binding);
           let previous = !binding_root in
-          binding_root := Some binding.vb_expr;
-          Tast_iterator.default_iterator.value_binding this binding;
+          binding_root := Some binding.expression;
+          Fact_iter.default.value_binding w binding;
           binding_root := previous);
       expr =
-        (fun this expr ->
+        (fun w expr ->
           if
             is_function_expr expr
             && not
@@ -696,35 +578,34 @@ let of_nesting_structure (structure : T.structure) =
                     ~some:(fun root -> root == expr)
                     !binding_root)
           then values := of_anonymous expr :: !values;
-          Tast_iterator.default_iterator.expr this expr);
+          Fact_iter.default.expr w expr);
     }
   in
-  iterator.structure iterator structure;
+  Fact_iter.tree iterator (Implementation structure);
   List.rev !values
 
-let of_structure (structure : T.structure) =
+let of_structure (structure : Structure.t) =
   let values = ref [] in
   let push value = values := value :: !values in
-  let rec process_module_expr (module_expr : T.module_expr) =
-    match module_expr.T.mod_desc with
-    | Tmod_structure structure ->
-        List.iter process_structure_item structure.str_items
-    | Tmod_functor (_, body)
-    | Tmod_constraint (body, _, _, _)
-    | Tmod_apply (body, _, _)
-    | Tmod_apply_unit body ->
+  let rec process_module_expr (module_expr : Module_expr.t) =
+    match module_expr.desc with
+    | Structure items -> List.iter process_structure_item items
+    | Functor (_, body)
+    | Constraint (body, _)
+    | Apply (body, _)
+    | Apply_unit body ->
         process_module_expr body
-    | Tmod_ident _ | Tmod_unpack _ | Tmod_typed_hole -> ()
-  and process_structure_item item =
-    match item.T.str_desc with
-    | Tstr_value (_, bindings) ->
+    | Ident _ | Unpack _ -> ()
+  and process_structure_item (item : Structure.item) =
+    match item.desc with
+    | Value (_, bindings) ->
         List.filter_map of_binding bindings |> List.iter push
-    | Tstr_module mb -> process_module_expr mb.mb_expr
-    | Tstr_recmodule modules ->
+    | Module mb -> process_module_expr mb.expr
+    | Recmodule modules ->
         List.iter
-          (fun (mb : T.module_binding) -> process_module_expr mb.mb_expr)
+          (fun (mb : Module_binding.t) -> process_module_expr mb.expr)
           modules
     | _ -> ()
   in
-  List.iter process_structure_item structure.str_items;
+  List.iter process_structure_item structure;
   List.rev !values

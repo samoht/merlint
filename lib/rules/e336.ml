@@ -12,11 +12,10 @@ let printer_value_type typ =
       Some value
   | _ -> (
       match File_view.Type_view.arrow typ with
-      | Some (Ocaml_parsing.Asttypes.Nolabel, fmt, rest) when is_formatter fmt
-        -> (
+      | Some (Fact.Nolabel, fmt, rest) when is_formatter fmt -> (
           match File_view.Type_view.arrow rest with
-          | Some (Ocaml_parsing.Asttypes.Nolabel, value, ret)
-            when File_view.Type_view.is_unit ret ->
+          | Some (Fact.Nolabel, value, ret) when File_view.Type_view.is_unit ret
+            ->
               Some value
           | _ -> None)
       | _ -> None)
