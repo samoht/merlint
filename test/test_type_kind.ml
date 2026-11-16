@@ -64,6 +64,31 @@ let build_root name files =
 
 let colour = "intf_fixture/colour.cmti.staged"
 let opaque = "intf_fixture/opaque.cmti.staged"
+let sibling = "intf_fixture/wrapfix__Sibling.cmti.staged"
+
+(* The signatures the reader gives for the staged interfaces: [Colour] and
+   [Sibling] export a variant [t], [Opaque] an abstract one. Classification
+   reads an interface only through [signature], so a fake that answers by the
+   bytes of the file asked for tells which file [classify] chose: the bytes of
+   [colour] at a path named [shadow.cmti] answer as [Colour]. *)
+let t = { Merlint.Fact.Ident.name = "t"; stamp = 0; scope = Local }
+
+let declares kind : Merlint.Fact.Module_type.signature =
+  [ Type (t, { params = []; kind; manifest = None; private_ = false }) ]
+
+let variant =
+  declares (Variant [ { name = "Red"; args = Tuple []; result = None } ])
+
+let staged =
+  [ (colour, variant); (opaque, declares Abstract); (sibling, variant) ]
+
+let bytes path = In_channel.with_open_bin path In_channel.input_all
+
+let signature artefact =
+  let read = bytes (Fpath.to_string artefact) in
+  List.find_map
+    (fun (file, sg) -> if String.equal (bytes file) read then Some sg else None)
+    staged
 
 let tag = function
   | Merlint.Type_kind.Abstract -> "abstract"
@@ -74,13 +99,13 @@ let check_classify ?lib path expected () =
   let root = Lazy.force fixture_root in
   Alcotest.(check string)
     path expected
-    (tag (Merlint.Type_kind.classify ~root ?lib ~path ()))
+    (tag (Merlint.Type_kind.classify ~signature ~root ?lib ~path ()))
 
 let check_build ~name files path expected () =
   let root = build_root name files in
   Alcotest.(check string)
     path expected
-    (tag (Merlint.Type_kind.classify ~root ~path ()))
+    (tag (Merlint.Type_kind.classify ~signature ~root ~path ()))
 
 (* A test's runtime output under the default context can hold a directory
    symlink back to an ancestor ([_build/_tests/latest] is one, and a loop is
@@ -95,7 +120,7 @@ let check_symlink ~name () =
   if not (Sys.file_exists link) then Unix.symlink ".." link;
   Alcotest.(check string)
     "Colour.t" "transparent"
-    (tag (Merlint.Type_kind.classify ~root ~path:"Colour.t" ()))
+    (tag (Merlint.Type_kind.classify ~signature ~root ~path:"Colour.t" ()))
 
 let check_library_of ?enclosing path expected () =
   Alcotest.(check string)

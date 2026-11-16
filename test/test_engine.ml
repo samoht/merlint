@@ -54,6 +54,26 @@ let read_file f = In_channel.with_open_text f In_channel.input_all
    the file-accounting cases want: no rule reading an artefact means nothing
    lands in [unchecked_files] for the unrelated reason that this fixture was
    never built. [load_file] is what the rules read a source through. *)
+(* The reader of [root]'s compiler, as the command line starts it for a run
+   that enables a rule over a unit's facts. *)
+let with_reader env ~filter root k =
+  let reads_facts rule =
+    Filter.is_enabled_by_code filter (Rule.code rule) && Rule.reads_facts rule
+  in
+  if not (List.exists reads_facts Data.all_rules) then k None
+  else
+    Eio.Switch.run @@ fun sw ->
+    match
+      Reader.of_build ~sw ~fs:(Eio.Stdenv.fs env)
+        (Eio.Stdenv.process_mgr env)
+        ~root:(Fpath.v root)
+        ~cache:(Reader.cache_dir Sys.getenv_opt)
+    with
+    | Error e -> Alcotest.failf "the reader: %a" Reader.pp_error e
+    | Ok reader ->
+        Fun.protect ~finally:(fun () -> Reader.stop reader) @@ fun () ->
+        k (Some reader)
+
 let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
   match Filter.parse spec with
   | Error msg -> Alcotest.failf "Failed to create filter: %s" msg
@@ -64,7 +84,8 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
         Project_index.build ~installed:Project_index.Skip ~fs
           ~monorepo:(Fpath.v root) ()
       in
-      Engine.run ~fs ~load_file ~filter ?analyze_set ?watch ~index root
+      with_reader env ~filter root @@ fun reader ->
+      Engine.run ~fs ~load_file ~filter ?analyze_set ?watch ?reader ~index root
 
 (* A two-package source root whose [fuzz/] holds a private executable: the shape
    every fuzz and bench directory in a multi-package repository has. Dune
