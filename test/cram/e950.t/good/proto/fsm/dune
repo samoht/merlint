@@ -1,0 +1,3 @@
+(library
+ (name fsm)
+ (public_name proto.fsm))

@@ -1,3 +1,4 @@
 (library
  (name proto)
- (public_name proto))
+ (public_name proto)
+ (libraries fsm))
