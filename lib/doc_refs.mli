@@ -53,6 +53,19 @@ val anchors : string -> string list
     the slug of each heading as GitHub derives it (a repeated slug gets [-1],
     [-2]...), each HTML [id] or [name] attribute and each [{#id}]. *)
 
+module Anchors : sig
+  type t
+  (** The anchors of the pages a run links into, each page's computed once. *)
+
+  val v : unit -> t
+  (** [v ()] holds no page. *)
+
+  val find : t -> Fpath.t -> (unit -> string option) -> string list option
+  (** [find t page text] is the {!anchors} of [page], whose text is [text ()],
+      or [None] when [page] has no text. [text] is called on the first lookup of
+      [page] and on no later one. *)
+end
+
 val slug : string -> string
 (** [slug heading] is GitHub's fragment for a heading's text: link destinations,
     HTML tags, backticks and emphasis dropped, lowercased, every character that

@@ -133,9 +133,45 @@ let test_line_count () =
     "lines" [ 0; 1; 1; 2 ]
     (List.map D.line_count [ ""; "a"; "a\n"; "a\nb" ])
 
+(* A page's anchors are a function of its text, so a run that links into a
+   page many times reads it for them once. The count is of the texts asked,
+   beside the answers: a memo that keeps the wrong page's anchors passes a
+   count alone. *)
+let test_anchors_of_a_page_are_computed_once () =
+  let asked = ref 0 in
+  let page = Fpath.v "doc/guide.md" in
+  let other = Fpath.v "doc/other.md" in
+  let text body () =
+    incr asked;
+    Some body
+  in
+  let anchors = D.Anchors.v () in
+  let find p body = D.Anchors.find anchors p (text body) in
+  let guide = "# Setup\n\n## The queue\n" in
+  let first = find page guide in
+  let again = find page guide in
+  let third = find page guide in
+  Alcotest.(check (option (list string)))
+    "the page's anchors"
+    (Some (D.anchors guide))
+    first;
+  Alcotest.(check (option (list string))) "the same on the second" first again;
+  Alcotest.(check (option (list string))) "the same on the third" first third;
+  Alcotest.(check int) "one text asked for three lookups" 1 !asked;
+  Alcotest.(check (option (list string)))
+    "another page has its own"
+    (Some (D.anchors "# Other\n"))
+    (find other "# Other\n");
+  Alcotest.(check int) "one more text for the other page" 2 !asked;
+  Alcotest.(check (option (list string)))
+    "a page with no text has none" None
+    (D.Anchors.find anchors (Fpath.v "doc/gone.md") (fun () -> None))
+
 let suite =
   ( "doc_refs",
     [
+      Alcotest.test_case "anchors of a page are computed once" `Quick
+        test_anchors_of_a_page_are_computed_once;
       Alcotest.test_case "markdown references" `Quick test_markdown;
       Alcotest.test_case "fence titles" `Quick test_captions;
       Alcotest.test_case "odoc links" `Quick test_odoc;

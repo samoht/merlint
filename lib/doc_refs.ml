@@ -523,6 +523,13 @@ let anchors text =
   in
   List.rev (go [] None (prose text))
 
+module Anchors = struct
+  type t = unit
+
+  let v () = ()
+  let find () _ _ = failwith "TODO: implement Doc_refs.Anchors.find"
+end
+
 let line_count text =
   let n = String.length text in
   if n = 0 then 0
