@@ -49,6 +49,9 @@ let () =
       Test_exit_status.suite;
       Test_compiler.suite;
       Test_reader.suite;
+      Test_fact.suite;
+      Test_fact_codec.suite;
+      Test_fact_iter.suite;
     ]
   in
   Alcotest.run "merlint" suites
