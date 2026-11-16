@@ -10,6 +10,7 @@
   (alias ../lib/check))
  (libraries
   merlint_test_log
+  merlint_test_built
   merlint
   merlint_doc
   merlin
@@ -28,8 +29,7 @@
   unix
   logs.fmt
   fmt
-  re
-  self-exe))
+  re))
 
 ; Merlint lints its own sources: the linter must pass the rules it enforces.
 ; Run from the package root (chdir ..) so merlint resolves the real project root

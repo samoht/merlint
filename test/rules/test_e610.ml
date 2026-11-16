@@ -35,13 +35,8 @@ let test_scan_holds_one_tree () =
   let index = Project_index.build ~installed:Skip ~fs ~monorepo:root () in
   let views = ref [] in
   let reads = ref 0 and held = ref 0 in
-  let tree =
-    `Implementation
-      {
-        Ocaml_typing.Typedtree.str_items = [];
-        str_type = [];
-        str_final_env = Ocaml_typing.Env.empty;
-      }
+  let facts =
+    M.Fact.Facts { source = ""; imports = []; tree = Implementation [] }
   in
   (* The views other than the one loading, whose lock its load holds. *)
   let holding self =
@@ -54,10 +49,10 @@ let test_scan_holds_one_tree () =
       M.File_view.v
         ~filename:(Project_index.Path.to_string filename)
         ~content:(lazy "")
-        ~typedtree:(fun () ->
+        ~facts:(fun () ->
           incr reads;
           held := max !held (holding (Option.get !self));
-          Ok (Some (tree, Merlin.Recorded)))
+          facts)
         ()
     in
     self := Some view;
@@ -116,19 +111,14 @@ let test_composed_imports () =
     Project_index.Path.v
       Fpath.(to_string (root / "test" / "test_composition.ml"))
   in
-  let tree =
-    `Implementation
-      {
-        Ocaml_typing.Typedtree.str_items = [];
-        str_type = [];
-        str_final_env = Ocaml_typing.Env.empty;
-      }
+  let facts =
+    M.Fact.Facts { source = ""; imports = []; tree = Implementation [] }
   in
   let file_view filename =
     M.File_view.v
       ~filename:(Project_index.Path.to_string filename)
       ~content:(lazy "")
-      ~typedtree:(fun () -> Ok (Some (tree, Merlin.Recorded)))
+      ~facts:(fun () -> facts)
       ()
   in
   let findings imports =

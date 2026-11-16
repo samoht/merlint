@@ -3,13 +3,8 @@
     nothing" made E615 flag every test module whenever the runner's typedtree
     was stale -- for example mid-build under a concurrent dune. *)
 
-let empty_implementation =
-  `Implementation
-    {
-      Ocaml_typing.Typedtree.str_items = [];
-      str_type = [];
-      str_final_env = Ocaml_typing.Env.empty;
-    }
+let empty_implementation () =
+  Merlint.Fact.Facts { source = ""; imports = []; tree = Implementation [] }
 
 let with_eio f = Eio_main.run @@ fun _env -> f ()
 
@@ -18,11 +13,11 @@ let unresolved_answers_no_absence () =
   let view =
     Merlint.File_view.v ~filename:"test.ml"
       ~content:(lazy "")
-      ~typedtree:(fun () -> Ok None)
+      ~facts:(fun () -> Merlint.Fact.Unusable Absent)
       ()
   in
   Alcotest.(check (list string))
-    "no typedtree, no claims" []
+    "no facts, no claims" []
     (Merlint.Suite.missing_references view [ "Test_foo"; "Test_bar" ])
 
 let an_empty_runner_misses_everything () =
@@ -30,8 +25,7 @@ let an_empty_runner_misses_everything () =
   let view =
     Merlint.File_view.v ~filename:"test.ml"
       ~content:(lazy "")
-      ~typedtree:(fun () -> Ok (Some (empty_implementation, Merlin.Recorded)))
-      ()
+      ~facts:empty_implementation ()
   in
   Alcotest.(check (list string))
     "resolved and silent: all missing" [ "Test_foo"; "Test_bar" ]

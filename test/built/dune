@@ -1,0 +1,6 @@
+; Dune projects the unit tests build and read through the reader.
+
+(library
+ (name merlint_test_built)
+ (wrapped false)
+ (libraries merlint alcotest eio eio_main fpath unix))

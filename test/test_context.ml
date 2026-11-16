@@ -57,7 +57,7 @@ let test_cache_canonicalizes_keys () =
     Merlint.File_view.v
       ~filename:(Project_index.Path.to_string filename)
       ~content:(lazy "")
-      ~typedtree:(fun () -> Ok None)
+      ~facts:(fun () -> Merlint.Fact.Unusable Absent)
       ()
   in
   let ctx =
@@ -87,9 +87,9 @@ let test_file_view_race_reads_once () =
       Merlint.File_view.v
         ~filename:(Project_index.Path.to_string filename)
         ~content:(lazy "")
-        ~typedtree:(fun () ->
+        ~facts:(fun () ->
           incr reads;
-          Ok None)
+          Merlint.Fact.Unusable Absent)
         ()
     in
     Eio.Fiber.yield ();
@@ -110,26 +110,20 @@ let test_file_view_race_reads_once () =
 (* A view holds its typed tree only while its file's rules run: the file's end
    lets it go, and so does the next file's end for a tree a rule asked of a
    file already done. *)
-(* Two files, [a.ml] and [b.ml], whose views load an empty typedtree, and a
+(* Two files, [a.ml] and [b.ml], whose views read empty facts, and a
    reader forcing one view's tree. *)
 let two_files () =
   let project_root = Project_index.Path.v (Sys.getcwd ()) in
   let a = Project_index.Path.under ~root:project_root "a.ml" in
   let b = Project_index.Path.under ~root:project_root "b.ml" in
-  let tree =
-    `Implementation
-      {
-        Ocaml_typing.Typedtree.str_items = [];
-        str_type = [];
-        str_final_env = Ocaml_typing.Env.empty;
-      }
+  let facts () =
+    Merlint.Fact.Facts { source = ""; imports = []; tree = Implementation [] }
   in
   let file_view filename =
     Merlint.File_view.v
       ~filename:(Project_index.Path.to_string filename)
       ~content:(lazy "")
-      ~typedtree:(fun () -> Ok (Some (tree, Merlin.Recorded)))
-      ()
+      ~facts ()
   in
   let ctx =
     Merlint.Context.project ~config:Merlint.Config.default ~project_root
@@ -138,7 +132,7 @@ let two_files () =
       ~file_view ()
   in
   let read file =
-    ignore (Merlint.File_view.typedtree (Merlint.Context.file_view ctx file))
+    ignore (Merlint.File_view.facts (Merlint.Context.file_view ctx file))
   in
   (ctx, a, b, read)
 

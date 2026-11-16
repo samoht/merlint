@@ -1,7 +1,7 @@
 let unresolved_view ?(filename = "test_suite.mli") () =
   Merlint.File_view.v ~filename
     ~content:(lazy "")
-    ~typedtree:(fun () -> Ok None)
+    ~facts:(fun () -> Merlint.Fact.Unusable Absent)
     ()
 
 let with_eio f = Eio_main.run @@ fun _env -> f ()
@@ -12,25 +12,25 @@ let test_unknown_type_lazy () =
   let view =
     Merlint.File_view.v ~filename:"test_suite.mli"
       ~content:(lazy "")
-      ~typedtree:(fun () ->
+      ~facts:(fun () ->
         forced := true;
-        Ok None)
+        Merlint.Fact.Unusable Absent)
       ()
   in
   Alcotest.(check bool)
     "rejected" true
     (Merlint.Suite.is_compliant_view ~expected:"unknown" view
     = Merlint.Suite.Resolved false);
-  Alcotest.(check bool) "typedtree not forced" false !forced
+  Alcotest.(check bool) "facts not asked" false !forced
 
 let test_unresolved_skips () =
   with_eio @@ fun () ->
   let view = unresolved_view () in
-  (* Not "not compliant": without a typedtree the type cannot be read, and a
+  (* Not "not compliant": without facts the type cannot be read, and a
      caller that takes the absent answer for a mismatch reports every compliant
      interface in an unbuilt tree. *)
   Alcotest.(check bool)
-    "compliance unresolved without typedtree" true
+    "compliance unresolved without facts" true
     (Merlint.Suite.is_compliant_view
        ~expected:"string * unit Alcotest.test_case list" view
     = Merlint.Suite.Unresolved);
