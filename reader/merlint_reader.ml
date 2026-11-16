@@ -13,7 +13,11 @@ let position (p : Lexing.position) : F.position =
   { line = p.pos_lnum; col = p.pos_cnum - p.pos_bol; offset = p.pos_cnum }
 
 let loc (l : Location.t) : F.loc =
-  { start = position l.loc_start; stop = position l.loc_end; ghost = l.loc_ghost }
+  {
+    start = position l.loc_start;
+    stop = position l.loc_end;
+    ghost = l.loc_ghost;
+  }
 
 let located f (x : _ Location.loc) : _ F.located =
   { txt = f x.txt; loc = loc x.loc }
@@ -847,7 +851,9 @@ let serve () =
               with e -> F.Failed (Printexc.to_string e)
             in
             print_string (Fact_codec.encode answer)
-        | _ -> print_string (Fact_codec.encode (F.Failed ("unknown request: " ^ line))));
+        | _ ->
+            print_string
+              (Fact_codec.encode (F.Failed ("unknown request: " ^ line))));
         flush stdout;
         loop ()
   in

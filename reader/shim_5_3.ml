@@ -41,7 +41,8 @@ let expression_desc (c : C.t) (e : expression) : F.Expression.desc option =
   | Texp_apply (fn, args) ->
       Some (F.Expression.Apply (c.expression fn, List.map (apply_arg c) args))
   | Texp_tuple items ->
-      Some (F.Expression.Tuple (List.map (fun e -> (None, c.expression e)) items))
+      Some
+        (F.Expression.Tuple (List.map (fun e -> (None, c.expression e)) items))
   | Texp_array items -> Some (F.Expression.Array (List.map c.expression items))
   | Texp_open (od, body) ->
       Some
@@ -66,11 +67,7 @@ let expression_desc (c : C.t) (e : expression) : F.Expression.desc option =
       Some
         (local c ~loc:constructor.loc
            (F.Structure.Exception
-              {
-                constructor;
-                loc = constructor.loc;
-                attributes = [];
-              })
+              { constructor; loc = constructor.loc; attributes = [] })
            body)
   | _ -> None
 

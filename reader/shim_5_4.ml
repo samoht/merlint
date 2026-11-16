@@ -40,11 +40,15 @@ let expression_desc (c : C.t) (e : expression) : F.Expression.desc option =
   | Texp_apply (fn, args) ->
       Some (F.Expression.Apply (c.expression fn, List.map (apply_arg c) args))
   | Texp_tuple fields ->
-      Some (F.Expression.Tuple (List.map (fun (l, e) -> (l, c.expression e)) fields))
-  | Texp_array (_, items) -> Some (F.Expression.Array (List.map c.expression items))
+      Some
+        (F.Expression.Tuple
+           (List.map (fun (l, e) -> (l, c.expression e)) fields))
+  | Texp_array (_, items) ->
+      Some (F.Expression.Array (List.map c.expression items))
   | Texp_atomic_loc (e, lid, label) ->
       Some
-        (F.Expression.Atomic_loc (c.expression e, c.longident lid, label_name label))
+        (F.Expression.Atomic_loc
+           (c.expression e, c.longident lid, label_name label))
   | Texp_open (od, body) ->
       Some
         (local c ~loc:(c.loc od.open_loc)
@@ -68,11 +72,7 @@ let expression_desc (c : C.t) (e : expression) : F.Expression.desc option =
       Some
         (local c ~loc:constructor.loc
            (F.Structure.Exception
-              {
-                constructor;
-                loc = constructor.loc;
-                attributes = [];
-              })
+              { constructor; loc = constructor.loc; attributes = [] })
            body)
   | _ -> None
 
