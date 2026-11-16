@@ -294,6 +294,105 @@ let test_unstarted () =
     (unstarted ());
   Reader.stop reader
 
+(* {1 Finding a reader by format} *)
+
+(* A run reads the format of its typed trees from their first bytes, and finds
+   the reader the cache holds for that format without asking the build which
+   compiler it uses: the reader is the one this merlint compiles for a
+   compiler writing that format. *)
+let test_lookup () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  Alcotest.(check (option string))
+    "an empty cache" None
+    (Option.map Fpath.to_string (Reader.lookup ~fs ~cache "Caml1999T036"));
+  let source = Reader.Source.v ocaml_541 in
+  let key = Reader.Key.v ocaml_541 source in
+  let calls = ref 0 in
+  let compile = fake_compile ~calls (Reader.Key.to_string key) in
+  let path =
+    installed (Reader.install ~fs mgr ~cache ~compile ocaml_541 source)
+  in
+  Alcotest.(check (option string))
+    "the format's reader"
+    (Some (Fpath.to_string path))
+    (Option.map Fpath.to_string (Reader.lookup ~fs ~cache "Caml1999T036"));
+  Alcotest.(check (option string))
+    "another format" None
+    (Option.map Fpath.to_string (Reader.lookup ~fs ~cache "Caml1999T037"))
+
+(* {1 Readers in parallel} *)
+
+(* A reader that answers each request [Failed "ok"] once [gate] exists, after
+   recording, as a file named by its process id, that a request reached it. *)
+let gated_reader ~fs dir =
+  let answer = Merlint.Fact_codec.encode (Merlint.Fact.Failed "ok") in
+  Eio.Path.save ~create:(`Or_truncate 0o644)
+    Eio.Path.(fs / Fpath.(to_string (dir / "answer")))
+    answer;
+  let reader = Fpath.(dir / "reader") in
+  Eio.Path.save ~create:(`Or_truncate 0o755)
+    Eio.Path.(fs / Fpath.to_string reader)
+    (Fmt.str
+       "#!/bin/sh\n\
+        while read line; do\n\
+       \  touch '%a/got.'$$\n\
+       \  while [ ! -e '%a/gate' ]; do sleep 0.01; done\n\
+       \  cat '%a/answer'\n\
+        done\n"
+       Fpath.pp dir Fpath.pp dir Fpath.pp dir);
+  reader
+
+let got ~fs dir =
+  List.filter
+    (fun name -> Astring.String.is_prefix ~affix:"got." name)
+    (entries ~fs dir)
+
+(* A run as wide as [n] domains runs [n] readers, and [n] requests made at once
+   each reach a reader before any is answered: one reader asked by every
+   domain, as a lock around one process does, would hold all but the first
+   until the first is answered, and the gate below would never open. *)
+let test_widen () =
+  with_cache @@ fun ~fs ~mgr ~cache ->
+  Eio.Path.mkdirs ~perm:0o755 Eio.Path.(fs / Fpath.to_string cache);
+  let n = 3 in
+  let reader = gated_reader ~fs cache in
+  Eio.Switch.run @@ fun sw ->
+  let t = Reader.start ~sw mgr ~root:cache reader in
+  Alcotest.(check int) "one reader started" 1 (Reader.readers t);
+  Reader.widen t n;
+  Alcotest.(check int) "as many readers as domains" n (Reader.readers t);
+  let answers, () =
+    Eio.Fiber.pair
+      (fun () ->
+        Eio.Fiber.List.map
+          (fun i -> Reader.signature t Fpath.(cache / Fmt.str "u%d.cmti" i))
+          (List.init n Fun.id))
+      (fun () ->
+        let deadline = Unix.gettimeofday () +. 5. in
+        let rec wait () =
+          if List.length (got ~fs cache) >= n then ()
+          else if Unix.gettimeofday () > deadline then ()
+          else (
+            Eio_unix.sleep 0.01;
+            wait ())
+        in
+        wait ();
+        (* The gate opens whatever happened, so a request held behind
+           another is answered and the case fails rather than hangs. *)
+        Eio.Path.save ~create:(`Or_truncate 0o644)
+          Eio.Path.(fs / Fpath.(to_string (cache / "gate")))
+          "")
+  in
+  Alcotest.(check int)
+    "each request reached its own reader" n
+    (List.length (got ~fs cache));
+  List.iter
+    (function
+      | Merlint.Fact.Failed "ok" -> ()
+      | _ -> Alcotest.fail "a request was not answered by a reader")
+    answers;
+  Reader.stop t
+
 let suite =
   ( "reader",
     [
@@ -309,4 +408,6 @@ let suite =
       Alcotest.test_case "compile error" `Quick test_compile_error;
       Alcotest.test_case "concurrent" `Quick test_concurrent;
       Alcotest.test_case "unstarted" `Quick test_unstarted;
+      Alcotest.test_case "lookup" `Quick test_lookup;
+      Alcotest.test_case "widen" `Quick test_widen;
     ] )

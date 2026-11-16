@@ -1,0 +1,3 @@
+(library
+ (name reader_warm)
+ (flags :standard -warn-error -a))
