@@ -61,16 +61,18 @@ let with_reader env ~filter root k =
   if not (List.exists enabled Data.all_rules) then k None
   else
     Eio.Switch.run @@ fun sw ->
-    match
+    let reader =
       Reader.of_build ~sw ~fs:(Eio.Stdenv.fs env)
         (Eio.Stdenv.process_mgr env)
         ~root:(Fpath.v root)
         ~cache:(Reader.cache_dir Sys.getenv_opt)
-    with
-    | Error e -> Alcotest.failf "the reader: %a" Reader.pp_error e
-    | Ok reader ->
-        Fun.protect ~finally:(fun () -> Reader.stop reader) @@ fun () ->
-        k (Some reader)
+    in
+    Fun.protect ~finally:(fun () -> Reader.stop reader) @@ fun () ->
+    let result = k (Some reader) in
+    Option.iter
+      (Alcotest.failf "the reader: %a" Reader.pp_error)
+      (Reader.unstarted reader);
+    result
 
 let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
   match Filter.parse spec with

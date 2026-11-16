@@ -33,14 +33,16 @@ let with_project files f =
     ~cwd:Eio.Path.(Eio.Stdenv.fs env / root)
     [ "dune"; "build"; "--root"; root; "@check" ];
   Eio.Switch.run @@ fun sw ->
-  match
+  let reader =
     Reader.of_build ~sw ~fs:(Eio.Stdenv.fs env) mgr ~root:(Fpath.v root)
       ~cache:(Reader.cache_dir Sys.getenv_opt)
-  with
-  | Error e -> Alcotest.failf "the reader: %a" Reader.pp_error e
-  | Ok reader ->
-      Fun.protect ~finally:(fun () -> Reader.stop reader) @@ fun () ->
-      f { root; reader }
+  in
+  Fun.protect ~finally:(fun () -> Reader.stop reader) @@ fun () ->
+  let result = f { root; reader } in
+  Option.iter
+    (Alcotest.failf "the reader: %a" Reader.pp_error)
+    (Reader.unstarted reader);
+  result
 
 let root t = t.root
 let file t path = Filename.concat t.root path

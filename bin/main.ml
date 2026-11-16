@@ -875,6 +875,25 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
 
+(* A rule asked for facts that no reader could give: the run is refused,
+   naming the compiler and what it said, or why there is none, and none of
+   its findings is reported. *)
+let refuse_unstarted ~json_output ~project_root reader =
+  match Option.bind reader Merlint.Reader.unstarted with
+  | None -> ()
+  | Some e ->
+      let error = Fmt.str "%a" Merlint.Reader.pp_error e in
+      if json_output then
+        Json_report.refused ~project_root ~kind:"compiler" ~error
+        |> Json_report.print
+      else begin
+        Fmt.epr "merlint: %s@." error;
+        Fmt.epr
+          "merlint: nothing was analysed, because merlint has no reader of \
+           this tree's typed trees.@."
+      end;
+      Stdlib.exit Merlint_doc.Exit_status.refused
+
 let run_analysis ?domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~repair ~named ~tracked ~skipped ~scopes ~index_is_partial project_root
     analyze_set analyze_roots (build_index : unit -> Project_index.t)
@@ -891,11 +910,13 @@ let run_analysis ?domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
       whole_index project_root
   in
   let result = analyse () in
+  refuse_unstarted ~json_output ~project_root reader;
   (* The engine has built the index by now, so this reads it for free. *)
   refuse_unselected ~json_output ~project_root scopes (build_index ());
   let repaired, result =
     analyse_repaired ~repair ~project_root analyse result
   in
+  refuse_unstarted ~json_output ~project_root reader;
   report ~fs ~json_output ~fix ~skipped ~repaired ~profiling:profiling_state
     project_root result
 
@@ -1012,32 +1033,20 @@ let enables rule_filter p =
     Merlint.Data.all_rules
 
 (* The rules read a unit's facts from the reader the tree's own compiler
-   compiled; a run that enables a rule starts it, and a run whose compiler
-   cannot compile it is refused, naming that compiler and what it said. *)
-let with_facts ~json_output ~fs mgr ~project_root rule_filter k =
+   compiled; a run that enables a rule starts it. A reader that could not
+   start fails only the runs in which a rule asks it for facts:
+   {!refuse_unstarted}. *)
+let with_facts ~fs mgr ~project_root rule_filter k =
   if not (enables rule_filter (Fun.const true)) then k None
   else
     Eio.Switch.run @@ fun sw ->
-    match
+    let reader =
       Merlint.Reader.of_build ~sw ~fs mgr ~root:(Fpath.v project_root)
         ~cache:(Merlint.Reader.cache_dir Sys.getenv_opt)
-    with
-    | Ok reader ->
-        Fun.protect
-          ~finally:(fun () -> Merlint.Reader.stop reader)
-          (fun () -> k (Some reader))
-    | Error e ->
-        let error = Fmt.str "%a" Merlint.Reader.pp_error e in
-        if json_output then
-          Json_report.refused ~project_root ~kind:"compiler" ~error
-          |> Json_report.print
-        else begin
-          Fmt.epr "merlint: %s@." error;
-          Fmt.epr
-            "merlint: nothing was analysed, because merlint has no reader of \
-             this tree's typed trees.@."
-        end;
-        Stdlib.exit Merlint_doc.Exit_status.refused
+    in
+    Fun.protect
+      ~finally:(fun () -> Merlint.Reader.stop reader)
+      (fun () -> k (Some reader))
 
 (* A file [unread] has no facts: no typed tree of its unit describes it, or the
    typechecker refused it, which a build tree older than the source does as
@@ -1496,7 +1505,7 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
       (match analyze_set with
       | Some files -> files
       | None -> Project_index.source_files ?roots:analyze_roots (build_index ()));
-  with_facts ~json_output ~fs mgr ~project_root rule_filter @@ fun reader ->
+  with_facts ~fs mgr ~project_root rule_filter @@ fun reader ->
   run_analysis ~domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~named ~tracked
     ~repair:

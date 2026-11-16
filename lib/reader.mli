@@ -160,10 +160,21 @@ val of_build :
   _ Eio.Process.mgr ->
   root:Fpath.t ->
   cache:Fpath.t option ->
-  (t, error) result
+  t
 (** [of_build ~sw ~fs mgr ~root ~cache] is the reader of the compiler Dune
     builds [root] with ({!Build.compiler}), {!install}ed in [cache] with
-    {!compile} and {!start}ed. [cache] is {!cache_dir} of the environment. *)
+    {!compile} and {!start}ed. [cache] is {!cache_dir} of the environment.
+
+    When no reader can be started, because there is no cache, Dune cannot say
+    which compiler it uses or that compiler refuses the reader, the result
+    answers every request {!Fact.Failed} with why, and {!unstarted} says why
+    once a request has reached it: a run in which no rule asks for facts needs
+    no reader. *)
+
+val unstarted : t -> error option
+(** [unstarted t] is why [t] could not start, once a request has reached it, and
+    [None] while it runs or while no request has. *)
 
 val stop : t -> unit
-(** [stop t] closes the reader's input and waits for it to exit. *)
+(** [stop t] closes the reader's input and waits for it to exit. It does nothing
+    to a reader that did not start. *)

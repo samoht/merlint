@@ -212,13 +212,19 @@ let install ~fs mgr ~cache ~(compile : compile) compiler source =
       ~reader:Eio.Path.(fs / Fpath.to_string path)
       ~build source
 
-type t = {
+type process = {
   await : unit -> Eio.Process.exit_status;
   requests : Eio_unix.sink_ty Eio.Resource.t;
   answers : Eio.Buf_read.t;
-  root : Fpath.t;
-  lock : Eio.Mutex.t;
 }
+
+(* A reader that could not start answers every request [Failed], and records
+   that one reached it. *)
+type state =
+  | Running of process
+  | Unstarted of { error : error; asked : bool Atomic.t }
+
+type t = { state : state; root : Fpath.t; lock : Eio.Mutex.t }
 
 let start ~sw mgr ~root reader =
   let stdin, requests = Eio_unix.pipe sw in
@@ -229,12 +235,21 @@ let start ~sw mgr ~root reader =
   Eio.Flow.close stdin;
   Eio.Flow.close stdout;
   {
-    await = (fun () -> Eio.Process.await process);
-    requests :> Eio_unix.sink_ty Eio.Resource.t;
-    answers = Eio.Buf_read.of_flow ~max_size:max_int answers;
+    state =
+      Running
+        {
+          await = (fun () -> Eio.Process.await process);
+          requests :> Eio_unix.sink_ty Eio.Resource.t;
+          answers = Eio.Buf_read.of_flow ~max_size:max_int answers;
+        };
     root;
     lock = Eio.Mutex.create ();
   }
+
+let unstarted t =
+  match t.state with
+  | Running _ -> None
+  | Unstarted { error; asked } -> if Atomic.get asked then Some error else None
 
 (* A request is its fields on a line, followed by [contents] when it carries
    the bytes merlint reads for a source, the line then ending with their
@@ -245,20 +260,25 @@ let ask ?contents t fields =
     | None -> fields
     | Some c -> fields @ [ string_of_int (String.length c) ]
   in
-  Eio.Mutex.use_rw ~protect:true t.lock @@ fun () ->
-  Eio.Flow.copy_string (String.concat "\t" fields ^ "\n") t.requests;
-  Option.iter (fun c -> Eio.Flow.copy_string c t.requests) contents;
-  match
-    Fact_codec.body_length
-      (Eio.Buf_read.take Fact_codec.header_length t.answers)
-  with
-  | Ok n -> (
-      match Fact_codec.decode (Eio.Buf_read.take n t.answers) with
-      | Ok answer -> answer
-      | Error reason ->
-          Failed ("an answer of the reader is malformed: " ^ reason))
-  | Error reason -> Fact.Failed reason
-  | exception End_of_file -> Fact.Failed "the reader exited"
+  match t.state with
+  | Unstarted { error; asked } ->
+      Atomic.set asked true;
+      Fmt.kstr (fun s -> Fact.Failed s) "%a" pp_error error
+  | Running p -> (
+      Eio.Mutex.use_rw ~protect:true t.lock @@ fun () ->
+      Eio.Flow.copy_string (String.concat "\t" fields ^ "\n") p.requests;
+      Option.iter (fun c -> Eio.Flow.copy_string c p.requests) contents;
+      match
+        Fact_codec.body_length
+          (Eio.Buf_read.take Fact_codec.header_length p.answers)
+      with
+      | Ok n -> (
+          match Fact_codec.decode (Eio.Buf_read.take n p.answers) with
+          | Ok answer -> answer
+          | Error reason ->
+              Failed ("an answer of the reader is malformed: " ^ reason))
+      | Error reason -> Fact.Failed reason
+      | exception End_of_file -> Fact.Failed "the reader exited")
 
 let unit_under t ~root ~artefact ~source ~contents =
   ask ~contents t [ "unit"; root; artefact; source ]
@@ -322,18 +342,32 @@ let facts t ?(materialized = []) ~contents source =
   | [] -> first_answer (catalogue t ~root ~contents file)
   | candidates -> first_answer candidates
 
+let unstarted_reader ~root error =
+  {
+    state = Unstarted { error; asked = Atomic.make false };
+    root;
+    lock = Eio.Mutex.create ();
+  }
+
 let of_build ~sw ~fs mgr ~root ~cache =
-  match (cache, Build.compiler ~root mgr) with
-  | None, _ -> Error No_cache
-  | _, Error reason -> Error (Unasked reason)
-  | Some cache, Ok compiler ->
-      let source = Source.v compiler in
-      Result.map
-        (fun reader -> start ~sw mgr ~root reader)
-        (install ~fs mgr ~cache
-           ~compile:(compile mgr ~root ~compiler)
-           compiler source)
+  let installed =
+    match cache with
+    | None -> Error No_cache
+    | Some cache -> (
+        match Build.compiler ~root mgr with
+        | Error reason -> Error (Unasked reason)
+        | Ok compiler ->
+            install ~fs mgr ~cache
+              ~compile:(compile mgr ~root ~compiler)
+              compiler (Source.v compiler))
+  in
+  match installed with
+  | Ok reader -> start ~sw mgr ~root reader
+  | Error error -> unstarted_reader ~root error
 
 let stop t =
-  Eio.Flow.close t.requests;
-  ignore (t.await ())
+  match t.state with
+  | Unstarted _ -> ()
+  | Running p ->
+      Eio.Flow.close p.requests;
+      ignore (p.await ())
