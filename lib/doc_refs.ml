@@ -524,10 +524,17 @@ let anchors text =
   List.rev (go [] None (prose text))
 
 module Anchors = struct
-  type t = unit
+  type t = (Fpath.t, string list option) Hashtbl.t
 
-  let v () = ()
-  let find () _ _ = failwith "TODO: implement Doc_refs.Anchors.find"
+  let v () = Hashtbl.create 16
+
+  let find t page text =
+    match Hashtbl.find_opt t page with
+    | Some found -> found
+    | None ->
+        let found = Option.map anchors (text ()) in
+        Hashtbl.replace t page found;
+        found
 end
 
 let line_count text =

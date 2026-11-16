@@ -38,27 +38,27 @@ let check_lines ctx ~shown target (a, b) =
       let n = Doc_refs.line_count text in
       if max a b > n then Some (Past_end (shown, max a b, n)) else None
 
-let check_fragment ctx ~self ~self_text ~shown target frag =
+let check_fragment ctx ~anchors ~self ~self_text ~shown target frag =
   if frag = "" then None
   else if Fpath.has_ext ".md" target then
-    let text =
+    let text () =
       if Fpath.equal target self then Some self_text else content ctx target
     in
-    match text with
+    match Doc_refs.Anchors.find anchors target text with
     | None -> None
-    | Some text ->
-        if List.mem (Doc_refs.fragment frag) (Doc_refs.anchors text) then None
+    | Some defined ->
+        if List.mem (Doc_refs.fragment frag) defined then None
         else Some (No_anchor (shown, frag))
   else
     match line_fragment frag with
     | Some range -> check_lines ctx ~shown target range
     | None -> None
 
-let check_link ctx ~root ~doc ~text dest =
+let check_link ctx ~anchors ~root ~doc ~text dest =
   match Doc_refs.split_dest dest with
   | None -> None
   | Some ("", frag) ->
-      check_fragment ctx ~self:doc ~self_text:text ~shown:"" doc frag
+      check_fragment ctx ~anchors ~self:doc ~self_text:text ~shown:"" doc frag
   | Some (path, frag) -> (
       match Fpath.of_string path with
       | Error _ -> Some (No_file path)
@@ -68,8 +68,8 @@ let check_link ctx ~root ~doc ~text dest =
           if not (inside ~root target) then None
           else if not (exists target) then Some (No_file path)
           else
-            check_fragment ctx ~self:doc ~self_text:text ~shown:path target frag
-      )
+            check_fragment ctx ~anchors ~self:doc ~self_text:text ~shown:path
+              target frag)
 
 (* The bases a written path is read against: the page's directory and each
    one above it up to the root. A path that starts with [./] or [../] is
@@ -197,7 +197,7 @@ let issue ~doc ~display line problem =
   in
   Issue.v ~loc { file = display; line; problem }
 
-let check_doc ctx ~root path =
+let check_doc ctx ~anchors ~root path =
   let doc = Project_index.Path.fpath path in
   match Doc_refs.kind_of_file (Fpath.to_string doc) with
   | None -> []
@@ -214,7 +214,7 @@ let check_doc ctx ~root path =
               match r with
               | Doc_refs.Link { line; dest } ->
                   Option.map (issue ~doc ~display line)
-                    (check_link ctx ~root ~doc ~text dest)
+                    (check_link ctx ~anchors ~root ~doc ~text dest)
               | Doc_refs.Path { line; path; cite } ->
                   Option.map (issue ~doc ~display line)
                     (check_path ctx ~root ~doc path cite))
@@ -239,7 +239,8 @@ let pages ctx =
 
 let check ctx =
   let root = Project_index.Path.fpath (Context.project_root ctx) in
-  List.concat_map (check_doc ctx ~root) (pages ctx)
+  let anchors = Doc_refs.Anchors.v () in
+  List.concat_map (check_doc ctx ~anchors ~root) (pages ctx)
 
 let pp_problem ppf = function
   | No_file p -> Fmt.pf ppf "links to %s, which is not there" p
