@@ -263,6 +263,37 @@ let test_concurrent () =
     [ Reader.Source.digest source ]
     (entries ~fs (Fpath.parent a))
 
+(* {1 A reader that could not start} *)
+
+(* A run starts its reader before any rule runs, and a rule that reads no facts
+   must not be refused for a reader nobody asks. A reader that could not start
+   records why; it says so once a request has reached it, and answers that
+   request [Failed]. A source with no typed tree sends no request, so it leaves
+   the reader unasked. *)
+let test_unstarted () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let fs = Eio.Stdenv.fs env in
+  let mgr = Eio.Stdenv.process_mgr env in
+  let root = Fpath.v (Filename.get_temp_dir_name ()) in
+  let reader = Reader.of_build ~sw ~fs mgr ~root ~cache:None in
+  let unstarted () =
+    Option.map (Fmt.str "%a" Reader.pp_error) (Reader.unstarted reader)
+  in
+  Alcotest.(check (option string)) "unasked" None (unstarted ());
+  (match Reader.facts reader ~contents:"" Fpath.(root / "no-such-unit.ml") with
+  | Merlint.Fact.Unusable Absent -> ()
+  | _ -> Alcotest.fail "a source with no typed tree was asked of the reader");
+  Alcotest.(check (option string)) "no request reached it" None (unstarted ());
+  (match Reader.signature reader Fpath.(root / "lib.cmti") with
+  | Merlint.Fact.Failed _ -> ()
+  | _ -> Alcotest.fail "a reader that did not start answered");
+  Alcotest.(check (option string))
+    "asked"
+    (Fmt.kstr Option.some "%a" Reader.pp_error Reader.No_cache)
+    (unstarted ());
+  Reader.stop reader
+
 let suite =
   ( "reader",
     [
@@ -277,4 +308,5 @@ let suite =
       Alcotest.test_case "stale" `Quick test_stale;
       Alcotest.test_case "compile error" `Quick test_compile_error;
       Alcotest.test_case "concurrent" `Quick test_concurrent;
+      Alcotest.test_case "unstarted" `Quick test_unstarted;
     ] )
