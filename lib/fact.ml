@@ -102,7 +102,13 @@ module Type = struct
     | Package of Path.t * (string list * t) list
     | Other of t list
 
-  and row = { tags : (string * tag) list; more : t; closed : bool }
+  and row = {
+    tags : (string * tag) list;
+    more : t;
+    closed : bool;
+    name : (Path.t * t list) option;
+  }
+
   and tag = Present of t option | Either of bool * t list | Absent
 
   let v id desc = { id; desc }
@@ -192,6 +198,7 @@ module Pattern = struct
     loc : loc;
     type_ : Type.t;
     attributes : Attribute.t list;
+    constraints : Core_type.t list;
   }
 
   and desc =
@@ -323,6 +330,7 @@ module rec Expression : sig
     loc : loc;
     type_ : Type.t;
     attributes : Attribute.t list;
+    constraints : Core_type.t list;
   }
 
   and desc =
@@ -438,9 +446,17 @@ and Module_type_expr : sig
     | Ident of Path.t * Longident.t located
     | Signature of Signature.t
     | Functor of Functor_parameter.t * t
-    | With of t
+    | With of t * constraint_ list
     | Typeof of Module_expr.t
     | Alias of Path.t * Longident.t located
+
+  and constraint_ =
+    | Type of Type_declaration.t
+    | Type_subst of Type_declaration.t
+    | Module of Path.t * Longident.t located
+    | Module_subst of Path.t * Longident.t located
+    | Module_type of t
+    | Module_type_subst of t
 end =
   Module_type_expr
 

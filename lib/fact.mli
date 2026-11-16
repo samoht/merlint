@@ -156,6 +156,9 @@ module Type : sig
     tags : (string * tag) list;  (** The tags, in order. *)
     more : t;  (** The row variable. *)
     closed : bool;  (** [true] when no tag can be added. *)
+    name : (Path.t * t list) option;
+        (** The type the compiler names the row by, applied, as for [#t] or a
+            row a declaration abbreviates. *)
   }
   (** The type for polymorphic variant rows. *)
 
@@ -316,6 +319,8 @@ module Pattern : sig
     loc : loc;
     type_ : Type.t;
     attributes : Attribute.t list;
+    constraints : Core_type.t list;
+        (** The types the source writes on the pattern: [(p : t)]. *)
   }
   (** The type for patterns. *)
 
@@ -476,6 +481,9 @@ module rec Expression : sig
     loc : loc;
     type_ : Type.t;
     attributes : Attribute.t list;
+    constraints : Core_type.t list;
+        (** The types the source writes on the expression, in the order the
+            compiler records them: [(e : t)], [(e : t :> u)], [(e :> u)]. *)
   }
   (** The type for expressions. *)
 
@@ -624,9 +632,20 @@ and Module_type_expr : sig
     | Ident of Path.t * Longident.t located
     | Signature of Signature.t
     | Functor of Functor_parameter.t * t
-    | With of t
+    | With of t * constraint_ list
+        (** A module type and the constraints [with] puts on it. *)
     | Typeof of Module_expr.t
     | Alias of Path.t * Longident.t located
+
+  (** The type for one constraint of a [with]. *)
+  and constraint_ =
+    | Type of Type_declaration.t  (** [with type t = u]. *)
+    | Type_subst of Type_declaration.t  (** [with type t := u]. *)
+    | Module of Path.t * Longident.t located
+        (** [with module M = N]: the module [N], resolved and as written. *)
+    | Module_subst of Path.t * Longident.t located  (** [with module M := N]. *)
+    | Module_type of t  (** [with module type S = T]. *)
+    | Module_type_subst of t  (** [with module type S := T]. *)
 end
 
 (** [module M = ...]. *)

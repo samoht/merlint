@@ -18,6 +18,12 @@ type iterator = {
   module_type : iterator -> Module_type_expr.t -> unit;
   typ : iterator -> Core_type.t -> unit;
   attribute : iterator -> Attribute.t -> unit;
+  type_declaration : iterator -> Type_declaration.t -> unit;
+  type_extension : iterator -> Type_extension.t -> unit;
+  type_exception : iterator -> Type_exception.t -> unit;
+  value_declaration : iterator -> Value_declaration.t -> unit;
+  module_binding : iterator -> Module_binding.t -> unit;
+  module_declaration : iterator -> Module_declaration.t -> unit;
 }
 (** The type for iterators: what each kind of node does. *)
 

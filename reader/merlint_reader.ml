@@ -110,6 +110,10 @@ and type_desc t : F.Type.desc =
             List.map (fun (tag, f) -> (tag, row_tag f)) (Types.row_fields row);
           more = type_expr (Types.row_more row);
           closed = Types.row_closed row;
+          name =
+            Option.map
+              (fun (p, args) -> (path p, List.map type_expr args))
+              (Types.row_name row);
         }
   | Tpoly (t, vars) -> Poly (type_expr t, List.map type_expr vars)
   | desc -> (
@@ -281,6 +285,13 @@ and pattern : type k. k general_pattern -> F.Pattern.t =
     loc = loc p.pat_loc;
     type_ = type_expr p.pat_type;
     attributes = attributes p.pat_attributes;
+    constraints =
+      List.filter_map
+        (fun (extra, _, _) ->
+          match extra with
+          | Tpat_constraint t -> Some (core_type t)
+          | _ -> None)
+        p.pat_extra;
   }
 
 and pattern_desc : type k. k pattern_desc -> F.Pattern.desc =
@@ -332,6 +343,16 @@ and expression (e : expression) : F.Expression.t =
     loc = loc e.exp_loc;
     type_ = type_expr e.exp_type;
     attributes = attributes e.exp_attributes;
+    constraints =
+      List.concat_map
+        (fun (extra, _, _) ->
+          match extra with
+          | Texp_constraint t -> [ core_type t ]
+          | Texp_coerce (t, u) ->
+              Option.to_list (Option.map core_type t) @ [ core_type u ]
+          | Texp_poly t -> Option.to_list (Option.map core_type t)
+          | Texp_newtype _ -> [])
+        e.exp_extra;
   }
 
 and expression_desc (e : expression) : F.Expression.desc =
@@ -519,9 +540,21 @@ and module_type_expr_desc : module_type_desc -> F.Module_type_expr.desc =
   | Tmty_signature sg -> Signature (signature_tree sg)
   | Tmty_functor (param, res) ->
       Functor (functor_parameter param, module_type_expr res)
-  | Tmty_with (mty, _) -> With (module_type_expr mty)
+  | Tmty_with (mty, constraints) ->
+      With
+        ( module_type_expr mty,
+          List.map (fun (_, _, c) -> with_constraint c) constraints )
   | Tmty_typeof me -> Typeof (module_expr me)
   | Tmty_alias (p, lid) -> Alias (path p, longident lid)
+
+and with_constraint : with_constraint -> F.Module_type_expr.constraint_ =
+  function
+  | Twith_type d -> Type (type_declaration_tree d)
+  | Twith_typesubst d -> Type_subst (type_declaration_tree d)
+  | Twith_module (p, l) -> Module (path p, longident l)
+  | Twith_modsubst (p, l) -> Module_subst (path p, longident l)
+  | Twith_modtype m -> Module_type (module_type_expr m)
+  | Twith_modtypesubst m -> Module_type_subst (module_type_expr m)
 
 and structure (str : structure) = List.map structure_item str.str_items
 

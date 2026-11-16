@@ -11,6 +11,12 @@ type iterator = {
   module_type : iterator -> Module_type_expr.t -> unit;
   typ : iterator -> Core_type.t -> unit;
   attribute : iterator -> Attribute.t -> unit;
+  type_declaration : iterator -> Type_declaration.t -> unit;
+  type_extension : iterator -> Type_extension.t -> unit;
+  type_exception : iterator -> Type_exception.t -> unit;
+  value_declaration : iterator -> Value_declaration.t -> unit;
+  module_binding : iterator -> Module_binding.t -> unit;
+  module_declaration : iterator -> Module_declaration.t -> unit;
 }
 
 let attributes w = List.iter (w.attribute w)
@@ -96,12 +102,12 @@ let structure_item w (item : Structure.item) =
       attributes w attrs;
       w.expr w e
   | Value (_, vbs) -> List.iter (w.value_binding w) vbs
-  | Primitive vd -> value_declaration w vd
-  | Type (_, decls) -> List.iter (type_declaration w) decls
-  | Typext ext -> type_extension w ext
-  | Exception exn -> type_exception w exn
-  | Module mb -> module_binding w mb
-  | Recmodule mbs -> List.iter (module_binding w) mbs
+  | Primitive vd -> w.value_declaration w vd
+  | Type (_, decls) -> List.iter (w.type_declaration w) decls
+  | Typext ext -> w.type_extension w ext
+  | Exception exn -> w.type_exception w exn
+  | Module mb -> w.module_binding w mb
+  | Recmodule mbs -> List.iter (w.module_binding w) mbs
   | Modtype mtd -> module_type_declaration w mtd
   | Open od -> open_declaration w od
   | Class classes | Class_type classes ->
@@ -113,13 +119,13 @@ let structure_item w (item : Structure.item) =
 
 let signature_item w (item : Signature.item) =
   match item.desc with
-  | Value vd -> value_declaration w vd
-  | Type (_, decls) | Typesubst decls -> List.iter (type_declaration w) decls
-  | Typext ext -> type_extension w ext
-  | Exception exn -> type_exception w exn
-  | Module md -> module_declaration w md
+  | Value vd -> w.value_declaration w vd
+  | Type (_, decls) | Typesubst decls -> List.iter (w.type_declaration w) decls
+  | Typext ext -> w.type_extension w ext
+  | Exception exn -> w.type_exception w exn
+  | Module md -> w.module_declaration w md
   | Modsubst _ -> ()
-  | Recmodule mds -> List.iter (module_declaration w) mds
+  | Recmodule mds -> List.iter (w.module_declaration w) mds
   | Modtype mtd | Modtypesubst mtd -> module_type_declaration w mtd
   | Open od -> attributes w od.attributes
   | Include incl ->
@@ -136,6 +142,7 @@ let value_binding w (vb : Value_binding.t) =
 
 let pat w (p : Pattern.t) =
   attributes w p.attributes;
+  List.iter (w.typ w) p.constraints;
   match p.desc with
   | Any | Var _ | Constant _ -> ()
   | Alias (p, _, _) | Lazy p | Value p | Exception p | Variant (_, Some p) ->
@@ -174,6 +181,7 @@ let record_field w : Expression.record_field -> unit = function
 
 let expr w (e : Expression.t) =
   attributes w e.attributes;
+  List.iter (w.typ w) e.constraints;
   match e.desc with
   | Ident _ | Constant _ | New _ | Instvar _ | Unreachable
   | Extension_constructor _ ->
@@ -251,7 +259,14 @@ let module_type w (mty : Module_type_expr.t) =
   | Functor (param, res) ->
       functor_parameter w param;
       w.module_type w res
-  | With mty -> w.module_type w mty
+  | With (mty, constraints) ->
+      w.module_type w mty;
+      List.iter
+        (function
+          | Module_type_expr.Type d | Type_subst d -> w.type_declaration w d
+          | Module _ | Module_subst _ -> ()
+          | Module_type m | Module_type_subst m -> w.module_type w m)
+        constraints
   | Typeof me -> w.module_expr w me
 
 let typ w (ct : Core_type.t) =
@@ -274,6 +289,12 @@ let default =
     module_type;
     typ;
     attribute = (fun _ _ -> ());
+    type_declaration;
+    type_extension;
+    type_exception;
+    value_declaration;
+    module_binding;
+    module_declaration;
   }
 
 let tree w = function

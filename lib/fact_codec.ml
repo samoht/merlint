@@ -148,7 +148,8 @@ module Out = struct
         nat o 8;
         list (pair string tag) o row.tags;
         type_ o row.more;
-        bool o row.closed
+        bool o row.closed;
+        option (pair path (list type_)) o row.name
     | Poly (t, vars) ->
         nat o 9;
         type_ o t;
@@ -297,7 +298,8 @@ module Out = struct
     pattern_desc o p.desc;
     loc o p.loc;
     type_ o p.type_;
-    attributes o p.attributes
+    attributes o p.attributes;
+    list core_type o p.constraints
 
   and pattern_desc o : Pattern.desc -> unit = function
     | Any -> nat o 0
@@ -457,7 +459,8 @@ module Out = struct
     expression_desc o e.desc;
     loc o e.loc;
     type_ o e.type_;
-    attributes o e.attributes
+    attributes o e.attributes;
+    list core_type o e.constraints
 
   and expression_desc o : Expression.desc -> unit = function
     | Ident (p, l, v) ->
@@ -690,9 +693,10 @@ module Out = struct
         nat o 2;
         functor_parameter o param;
         module_type_expr o result
-    | With mty ->
+    | With (mty, constraints) ->
         nat o 3;
-        module_type_expr o mty
+        module_type_expr o mty;
+        list constraint_ o constraints
     | Typeof m ->
         nat o 4;
         module_expr o m
@@ -703,6 +707,28 @@ module Out = struct
     module_type o m.type_;
     loc o m.loc;
     attributes o m.attributes
+
+  and constraint_ o : Module_type_expr.constraint_ -> unit = function
+    | Type d ->
+        nat o 0;
+        type_declaration o d
+    | Type_subst d ->
+        nat o 1;
+        type_declaration o d
+    | Module (p, l) ->
+        nat o 2;
+        path o p;
+        written o l
+    | Module_subst (p, l) ->
+        nat o 3;
+        path o p;
+        written o l
+    | Module_type m ->
+        nat o 4;
+        module_type_expr o m
+    | Module_type_subst m ->
+        nat o 5;
+        module_type_expr o m
 
   and module_binding o (m : Module_binding.t) =
     option ident o m.id;
@@ -1069,7 +1095,8 @@ module In = struct
     | 8 ->
         let tags = list (pair string tag) i in
         let more = type_ i in
-        Variant { tags; more; closed = bool i }
+        let closed = bool i in
+        Variant { tags; more; closed; name = option (pair path (list type_)) i }
     | 9 ->
         let t = type_ i in
         Poly (t, list type_ i)
@@ -1203,7 +1230,8 @@ module In = struct
     let desc = pattern_desc i in
     let loc = loc i in
     let type_ = type_ i in
-    { desc; loc; type_; attributes = attributes i }
+    let attributes = attributes i in
+    { desc; loc; type_; attributes; constraints = list core_type i }
 
   and pattern_desc i : Pattern.desc =
     match nat i with
@@ -1356,7 +1384,8 @@ module In = struct
     let desc = expression_desc i in
     let loc = loc i in
     let type_ = type_ i in
-    { desc; loc; type_; attributes = attributes i }
+    let attributes = attributes i in
+    { desc; loc; type_; attributes; constraints = list core_type i }
 
   and expression_desc i : Expression.desc =
     match nat i with
@@ -1541,7 +1570,9 @@ module In = struct
       | 2 ->
           let param = functor_parameter i in
           Functor (param, module_type_expr i)
-      | 3 -> With (module_type_expr i)
+      | 3 ->
+          let mty = module_type_expr i in
+          With (mty, list constraint_ i)
       | 4 -> Typeof (module_expr i)
       | 5 ->
           let p = path i in
@@ -1551,6 +1582,20 @@ module In = struct
     let type_ = module_type i in
     let loc = loc i in
     { desc; type_; loc; attributes = attributes i }
+
+  and constraint_ i : Module_type_expr.constraint_ =
+    match nat i with
+    | 0 -> Type (type_declaration i)
+    | 1 -> Type_subst (type_declaration i)
+    | 2 ->
+        let p = path i in
+        Module (p, written i)
+    | 3 ->
+        let p = path i in
+        Module_subst (p, written i)
+    | 4 -> Module_type (module_type_expr i)
+    | 5 -> Module_type_subst (module_type_expr i)
+    | n -> bad i n
 
   and module_binding i : Module_binding.t =
     let id = option ident i in
@@ -1704,7 +1749,7 @@ module In = struct
     | exception Malformed msg -> Error msg
 end
 
-let magic = "merlint-facts-2"
+let magic = "merlint-facts-3"
 let length_digits = 16
 let header_length = String.length magic + length_digits
 
