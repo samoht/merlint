@@ -16,7 +16,9 @@
   merlin-lib.ocaml_typing
   unix
   logs
-  fmt))
+  fmt)
+ (action
+  (run %{bin:case-bound} %{exe:test.exe})))
 
 (rule
  (alias dependency_collector)
