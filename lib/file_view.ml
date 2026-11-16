@@ -440,10 +440,27 @@ let message_type_path (expr : Typedtree.expression) =
       if List.mem "Message" components then Some (name_of_path path) else None
   | _ -> None
 
+(* A structure-level [let] of a single name, and the span of the whole
+   binding, its body included. *)
+type binding_site = { name : string; span : span }
+
+let push_bindings bindings (si : Typedtree.structure_item) =
+  match si.str_desc with
+  | Tstr_value (_, vbs) ->
+      List.iter
+        (fun (vb : Typedtree.value_binding) ->
+          match vb.vb_pat.pat_desc with
+          | Tpat_var (_, name, _) ->
+              push bindings { name = name.txt; span = span_of_loc vb.vb_loc }
+          | _ -> ())
+        vbs
+  | _ -> ()
+
 type walk_result = {
   refs : collected_refs;
   applications : application_site array;
   asserts : span array;  (** [assert ...] expression locations. *)
+  bindings : binding_site array;  (** Structure-level single-name [let]s. *)
   message_matches : message_match array;
       (** [match] over the message type with a silent-accept catch-all arm. *)
 }
@@ -475,10 +492,15 @@ let collect_walk ~filename (tree : Merlin.typedtree) =
   let acc = refs_acc () in
   let calls = ref [] in
   let asserts = ref [] in
+  let bindings = ref [] in
   let message_matches = ref [] in
   let iterator =
     {
       Tast_iterator.default_iterator with
+      structure_item =
+        (fun this si ->
+          push_bindings bindings si;
+          Tast_iterator.default_iterator.structure_item this si);
       expr =
         (fun this (expr : Typedtree.expression) ->
           (match expr.exp_desc with
@@ -520,6 +542,7 @@ let collect_walk ~filename (tree : Merlin.typedtree) =
     refs = collected_refs_of_acc acc;
     applications = rev_array !calls;
     asserts = rev_array !asserts;
+    bindings = rev_array !bindings;
     message_matches = rev_array !message_matches;
   }
 
@@ -662,6 +685,7 @@ type t = {
   module_names : string list Lazy.t;
   applications : application_site array Lazy.t;
   asserts : span array Lazy.t;
+  bindings : binding_site array Lazy.t;
       (** Cache of every typed application site whose head is a path identifier.
           One typedtree walk per file regardless of how many rules call
           {!iter_applications}. *)
@@ -747,6 +771,12 @@ let lazy_asserts walk =
   lazy
     (match Lazy.force walk with
     | Some (walk : walk_result) -> walk.asserts
+    | None -> [||])
+
+let lazy_bindings walk =
+  lazy
+    (match Lazy.force walk with
+    | Some (walk : walk_result) -> walk.bindings
     | None -> [||])
 
 let lazy_message_matches walk =
@@ -1202,6 +1232,7 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
   let module_names = lazy_module_names reference_outline in
   let applications = lazy_applications walk in
   let asserts = lazy_asserts walk in
+  let bindings = lazy_bindings walk in
   let message_matches = lazy_message_matches walk in
   {
     filename;
@@ -1215,6 +1246,7 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
     module_names;
     applications;
     asserts;
+    bindings;
     message_matches;
   }
 
@@ -1615,6 +1647,13 @@ end
 
 (* {2 Message_match} *)
 
+module Binding = struct
+  type t = { name : string; loc : Merlin.Location.t }
+
+  let name t = t.name
+  let loc t = t.loc
+end
+
 module Message_match = struct
   type t = { type_path : Merlin.Refs.name; loc : Merlin.Location.t }
 
@@ -1719,6 +1758,11 @@ let iter_applications t f =
 let iter_asserts t f =
   force t t.asserts
   |> Array.iter (fun span -> f (loc_of_span ~filename:t.filename span))
+
+let iter_bindings t f =
+  force t t.bindings
+  |> Array.iter (fun ({ name; span } : binding_site) ->
+      f { Binding.name; loc = loc_of_span ~filename:t.filename span })
 
 let iter_message_matches t f =
   force t t.message_matches

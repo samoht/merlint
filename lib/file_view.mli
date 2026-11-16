@@ -265,6 +265,20 @@ module Call : sig
   end
 end
 
+(** {2 Bindings -- structure-level [let]s}
+
+    A {!Binding.t} is a structure-level [let] of a single name, at the top of
+    the module or of a module it defines. *)
+module Binding : sig
+  type t
+
+  val name : t -> string
+  (** [name b] is the bound name. *)
+
+  val loc : t -> Merlin.Location.t
+  (** [loc b] is the location of the whole binding, its body included. *)
+end
+
 (** {2 Message matches -- [match] over the protocol message type}
 
     A {!Message_match.t} records a [match] whose scrutinee is the protocol
@@ -346,6 +360,10 @@ val iter_applications : t -> (Call.t -> unit) -> unit
 val iter_asserts : t -> (Merlin.Location.t -> unit) -> unit
 (** [iter_asserts t f] applies [f] to the location of every [assert _]
     expression. *)
+
+val iter_bindings : t -> (Binding.t -> unit) -> unit
+(** [iter_bindings t f] applies [f] to each {!Binding.t} of the typed tree, in
+    source order. *)
 
 val iter_message_matches : t -> (Message_match.t -> unit) -> unit
 (** [iter_message_matches t f] applies [f] to every [match] over the protocol
