@@ -31,6 +31,7 @@ type 'a pass =
 
 type 'a scope =
   | File of (Context.file -> 'a Issue.t list)
+  | Facts of (Context.file -> Fact.unit_facts -> 'a Issue.t list)
   | Pass of 'a pass
   | Project of (Context.project -> 'a Issue.t list)
   | Project_units : {
@@ -99,23 +100,28 @@ let category_name = function
 
 let is_file_scoped (T desc) =
   match desc.check with
-  | File _ | Pass _ -> true
+  | File _ | Facts _ | Pass _ -> true
   | Project _ | Project_units _ | Project_files _ -> false
 
 let is_direct_file_scoped (T desc) =
   match desc.check with
-  | File _ -> true
+  | File _ | Facts _ -> true
   | Pass _ | Project _ | Project_units _ | Project_files _ -> false
 
 let uses_pass (T desc) =
   match desc.check with
   | Pass _ -> true
-  | File _ | Project _ | Project_units _ | Project_files _ -> false
+  | File _ | Facts _ | Project _ | Project_units _ | Project_files _ -> false
+
+let reads_typed_tree (T desc) =
+  match desc.check with
+  | Facts _ -> false
+  | File _ | Pass _ | Project _ | Project_units _ | Project_files _ -> true
 
 let is_project_scoped (T desc) =
   match desc.check with
   | Project _ | Project_units _ | Project_files _ -> true
-  | File _ | Pass _ -> false
+  | File _ | Facts _ | Pass _ -> false
 
 let equal (T desc1) (T desc2) = desc1.code = desc2.code
 let pp ppf (T desc) = Fmt.pf ppf "[%s] %s" desc.code desc.title
@@ -153,6 +159,13 @@ module Run = struct
         List.map
           (fun issue -> Result (desc.code, desc.title, desc.pp, issue))
           issues
+    | Facts check_fn -> (
+        match File_view.facts (Context.view ctx) with
+        | None -> []
+        | Some unit ->
+            List.map
+              (fun issue -> Result (desc.code, desc.title, desc.pp, issue))
+              (check_fn ctx unit))
     | Pass _ | Project _ | Project_units _ | Project_files _ -> []
 
   let pass (T desc) ctx =
@@ -174,7 +187,9 @@ module Run = struct
                  Option.map (fun f -> f state) pass.signature_item;
                finish = (fun () -> pass.finish ctx state);
              })
-    | File _ | Pass _ | Project _ | Project_units _ | Project_files _ -> None
+    | File _ | Facts _ | Pass _ | Project _ | Project_units _ | Project_files _
+      ->
+        None
 
   let project_jobs (T desc) ctx =
     match desc.check with
@@ -211,7 +226,7 @@ module Run = struct
                 pp = desc.pp;
                 run = (fun () -> check ctx unit);
               })
-    | File _ | Pass _ -> []
+    | File _ | Facts _ | Pass _ -> []
 
   let project_job (Job { code; title; pp; run }) =
     List.map (fun issue -> Result (code, title, pp, issue)) (run ())

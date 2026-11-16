@@ -631,22 +631,22 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
       sample
   end
 
-let run_engine ?domain_mgr ~fs ~load_file ?profiling ~json_output ~bail ?build
-    ?watch ~named ~tracked ~exclude ~include_vendored ~index_is_partial
+let run_engine ?domain_mgr ~fs ~load_file ?profiling ?facts ~json_output ~bail
+    ?build ?watch ~named ~tracked ~exclude ~include_vendored ~index_is_partial
     rule_filter analyze_set analyze_roots build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
       Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
         ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
-        ~include_vendored project_root
+        ~include_vendored ?facts project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
           Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
             ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
-            ~include_vendored project_root
+            ~include_vendored ?facts project_root
       | Error msg ->
           (* An empty result would report a run that examined nothing as a clean
              one; a parse failure here is a defect in merlint, not a pass. *)
@@ -885,9 +885,9 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
   exit_with_status ~unchecked ~skipped:(List.length skipped)
     ~failed:(List.length failed) all_issues
 
-let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
-    ~named ~tracked ~skipped ~scopes ~index_is_partial project_root analyze_set
-    analyze_roots (build_index : unit -> Project_index.t)
+let run_analysis ?domain_mgr ?facts ~fs ~load_file ~json_output ?build ?watch
+    ~repair ~named ~tracked ~skipped ~scopes ~index_is_partial project_root
+    analyze_set analyze_roots (build_index : unit -> Project_index.t)
     (whole_index : unit -> Project_index.t) rule_filter show_profile ~bail
     ~exclude ~include_vendored ~fix =
   let profiling_state =
@@ -895,8 +895,8 @@ let run_analysis ?domain_mgr ~fs ~load_file ~json_output ?build ?watch ~repair
   in
   log_analysing analyze_set;
   let analyse () =
-    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?watch
-      ~named ~tracked ~json_output rule_filter ~bail ?build ~exclude
+    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?facts
+      ?watch ~named ~tracked ~json_output rule_filter ~bail ?build ~exclude
       ~include_vendored ~index_is_partial analyze_set analyze_roots build_index
       whole_index project_root
   in
@@ -991,7 +991,8 @@ let refuse_foreign ~json_output ~fs mgr ~project_root files =
       | None -> ()
       | Some magic ->
           let tree =
-            Merlint.Build.compiler_version ~root:(Fpath.v project_root) mgr
+            Merlint.Build.compiler ~root:(Fpath.v project_root) mgr
+            |> Result.map Merlint.Compiler.version
           in
           let error =
             Merlint.Compiler.mismatch Merlint.Compiler.merlint ~artefact ~magic
@@ -1007,6 +1008,48 @@ let refuse_foreign ~json_output ~fs mgr ~project_root files =
                the typed trees its rules need.@."
           end;
           Stdlib.exit Merlint_doc.Exit_status.refused)
+
+(* Whether a rule [rule_filter] enables answers [p]. *)
+let enables rule_filter p =
+  List.exists
+    (fun rule ->
+      p rule
+      &&
+      match rule_filter with
+      | None -> true
+      | Some filter ->
+          Merlint.Filter.is_enabled_by_code filter (Merlint.Rule.code rule))
+    Merlint.Data.all_rules
+
+(* The rules over a unit's facts read them from the reader the tree's own
+   compiler compiled; a run that enables one starts it, and a run whose
+   compiler cannot compile it is refused, naming that compiler and what it
+   said. *)
+let with_facts ~json_output ~fs mgr ~project_root rule_filter k =
+  if not (enables rule_filter (Fun.negate Merlint.Rule.reads_typed_tree)) then
+    k None
+  else
+    Eio.Switch.run @@ fun sw ->
+    match
+      Merlint.Reader.of_build ~sw ~fs mgr ~root:(Fpath.v project_root)
+        ~cache:(Merlint.Reader.cache_dir Sys.getenv_opt)
+    with
+    | Ok reader ->
+        Fun.protect
+          ~finally:(fun () -> Merlint.Reader.stop reader)
+          (fun () -> k (Some (Merlint.Reader.facts reader)))
+    | Error e ->
+        let error = Fmt.str "%a" Merlint.Reader.pp_error e in
+        if json_output then
+          Json_report.refused ~project_root ~kind:"compiler" ~error
+          |> Json_report.print
+        else begin
+          Fmt.epr "merlint: %s@." error;
+          Fmt.epr
+            "merlint: nothing was analysed, because merlint has no reader of \
+             this tree's typed trees.@."
+        end;
+        Stdlib.exit Merlint_doc.Exit_status.refused
 
 (* A file [unread] has no typedtree: nothing said what to type it against, or
    the typechecker refused it, which a build tree older than the source does as
@@ -1464,12 +1507,14 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
         (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
     else None
   in
-  refuse_foreign ~json_output ~fs mgr ~project_root
-    (match analyze_set with
-    | Some files -> files
-    | None -> Project_index.source_files ?roots:analyze_roots (build_index ()));
-  run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build ?watch ~named
-    ~tracked
+  if enables rule_filter Merlint.Rule.reads_typed_tree then
+    refuse_foreign ~json_output ~fs mgr ~project_root
+      (match analyze_set with
+      | Some files -> files
+      | None -> Project_index.source_files ?roots:analyze_roots (build_index ()));
+  with_facts ~json_output ~fs mgr ~project_root rule_filter @@ fun facts ->
+  run_analysis ~domain_mgr ?facts ~fs ~load_file ~json_output ?build ?watch
+    ~named ~tracked
     ~repair:
       (repair_unread ~built:(Option.is_some build) ~json_output ~clock ~fs
          ~load_file ~index:build_index ~build_index:repair_index mgr)

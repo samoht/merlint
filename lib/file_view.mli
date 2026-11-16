@@ -19,17 +19,29 @@ val v :
   filename:string ->
   content:string Lazy.t ->
   typedtree:(unit -> ((Merlin.typedtree * Merlin.docs) option, string) result) ->
+  ?facts:(unit -> Fact.answer) ->
   unit ->
   t
-(** [v ~filename ~content ~typedtree ()] builds a fresh view over [filename].
-    The [typedtree] thunk is called on first access and never twice; [content]
-    is forced only if something asks for a declaration or a doc comment, both of
+(** [v ~filename ~content ~typedtree ?facts ()] builds a fresh view over
+    [filename]. [facts] is the reader's answer for the file's unit, asked on
+    first access to {!facts} and never twice; it defaults to no facts. The
+    [typedtree] thunk is called on first access and never twice; [content] is
+    forced only if something asks for a declaration or a doc comment, both of
     which are read from a parse of the source rather than from the typedtree.
     The parse is timed in [profiling] when one is given, and runs on [service]'s
     domain when one is given (see {!Ast.v}). *)
 
 val filename : t -> string
 (** [filename t] is the source file this view describes. *)
+
+val facts : t -> Fact.unit_facts option
+(** [facts t] is the facts the reader gave for [t]'s unit, or [None] when the
+    unit's typed tree cannot answer for the source: absent, stale or partial.
+    Raises {!Analysis_error} when the reader failed. *)
+
+val unusable_facts : t -> Fact.unusable option
+(** [unusable_facts t] is why {!facts} answered [None], once something asked it,
+    and [None] otherwise. *)
 
 val is_resolved : t -> bool
 (** [is_resolved t] is [true] iff a fresh typedtree was loaded from [.cmt] or

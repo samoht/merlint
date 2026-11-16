@@ -259,6 +259,27 @@ let log_backend_stats ~index ~analyzed ~unclaimed ~project_ctx backend =
             (List.length recovered)
             (if List.length recovered = 1 then "" else "s")
             (if List.length recovered = 1 then "it" else "them")));
+  (* A unit whose facts a rule asked for and the reader could not give is a
+     file those rules skipped, as one the typer could not read is. *)
+  let unread reasons =
+    List.filter_map
+      (fun view ->
+        match File_view.unusable_facts view with
+        | Some reason when List.mem reason reasons ->
+            Some (File_view.filename view)
+        | Some _ | None -> None)
+      (project_ctx.Context.file_views ())
+  in
+  let s =
+    {
+      s with
+      unresolved_files =
+        List.sort_uniq String.compare
+          (unread [ Absent; Stale ] @ s.unresolved_files);
+      uncompilable_files =
+        List.sort_uniq String.compare (unread [ Partial ] @ s.uncompilable_files);
+    }
+  in
   ( warn_unresolved ~index ~analyzed ~unclaimed s,
     warn_uncompilable ~analyzed ~unclaimed s,
     recovered ~analyzed ~unclaimed s )
@@ -361,7 +382,8 @@ let unbuilt ~project_root index =
               (Fpath.to_string target))
           targets
 
-let file_view ?profiling ?service ~load_file ~index ~backend ~unbuilt filename =
+let file_view ?profiling ?service ?facts ~load_file ~index ~backend ~unbuilt
+    filename =
   let source_filename = Project_index.Path.to_string filename in
   let content, source = source ~load_file ~index source_filename in
   let typedtree () =
@@ -376,8 +398,11 @@ let file_view ?profiling ?service ~load_file ~index ~backend ~unbuilt filename =
       merlin_op ?profiling source_filename (fun () ->
           Merlin.typedtree backend ~source)
   in
+  let facts =
+    Option.map (fun facts () -> facts (Project_index.Path.fpath filename)) facts
+  in
   File_view.v ?profiling ?service ~filename:source_filename ~content ~typedtree
-    ()
+    ?facts ()
 
 (* The rules that take the view or contents of one of [watched], and the
    [on_read] that tells them, safe to call from any domain. *)
@@ -968,7 +993,7 @@ let object_imports backend ~sources dir =
    holding the backend's lifetime and nothing else. [requested_set] is the
    caller's [?analyze_set] as given, which the derived file set below shadows
    and the unclaimed accounting still needs. *)
-let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
+let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?facts
     ~load_file ~filter ~requested_set ~analyze_roots ~index ~whole_index
     ~index_is_partial ~exclude ~include_vendored ~backend project_root =
   let idx = lazy (index ()) in
@@ -992,8 +1017,8 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
       ?tracked ~index:idx ~whole_project_index:whole_idx ~index_is_partial
       ~file_content:(file_content ~load_file)
       ~file_view:
-        (file_view ?profiling ?service ~load_file ~index:idx_value ~backend
-           ~unbuilt)
+        (file_view ?profiling ?service ?facts ~load_file ~index:idx_value
+           ~backend ~unbuilt)
       ~imports:(imports backend) ~object_imports:(object_imports backend)
       project_root
   in
@@ -1049,7 +1074,8 @@ let cmt_cache = 0
 
 let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build ?watch
-    ?named ?tracked ?(exclude = []) ?(include_vendored = false) project_root =
+    ?named ?tracked ?(exclude = []) ?(include_vendored = false) ?facts
+    project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
   let backend = Merlin.v ?fs ~cmt_cache ~root_dir:project_root () in
   Fun.protect
@@ -1057,7 +1083,7 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
       log_fs_stats ();
       Merlin.close backend)
     (fun () ->
-      analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked
+      analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?facts
         ~load_file ~filter ~requested_set:analyze_set ~analyze_roots ~index
         ~whole_index ~index_is_partial ~exclude ~include_vendored ~backend
         project_root)

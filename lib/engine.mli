@@ -92,11 +92,13 @@ val run :
   ?tracked:Fpath.t list ->
   ?exclude:string list ->
   ?include_vendored:bool ->
+  ?facts:(Fpath.t -> Fact.answer) ->
   string ->
   result
 (** [run ~load_file ~filter ?analyze_set ?analyze_roots ~index project_root]
     runs every rule that matches [filter] and returns the issues found. [bail]
-    keeps only the first issue in report order.
+    keeps only the first issue in report order. [facts source] is the reader's
+    answer for [source]'s unit ({!Reader.facts}); without it no unit has facts.
 
     [exclude] drops any analyzed file matching one of its globs, relative to
     [project_root] or raw. [analyze_set] narrows file-scoped iteration to

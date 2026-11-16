@@ -4,6 +4,10 @@ let of_typed ~filename (loc : Ocaml_parsing.Location.t) =
     ~end_line:loc.loc_end.pos_lnum
     ~end_col:(loc.loc_end.pos_cnum - loc.loc_end.pos_bol)
 
+let of_fact ~filename (loc : Fact.loc) =
+  Merlin.Location.v ~file:filename ~start_line:loc.start.line
+    ~start_col:loc.start.col ~end_line:loc.stop.line ~end_col:loc.stop.col
+
 let relative_to ~root path =
   let root = Fpath.normalize root in
   let path = Fpath.normalize path in

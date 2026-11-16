@@ -1,0 +1,862 @@
+(* merlint's reader: reads the typed trees one compiler wrote and answers with
+   their facts. Compiled by that compiler against its compiler-libs, it reads
+   that compiler's [.cmt] and [.cmti] files, and writes {!Fact}
+   answers, which every merlint reads. What the compilers spell differently is
+   in [Shim]. *)
+
+module F = Fact
+open Typedtree
+
+(* {1 Locations and names} *)
+
+let position (p : Lexing.position) : F.position =
+  { line = p.pos_lnum; col = p.pos_cnum - p.pos_bol; offset = p.pos_cnum }
+
+let loc (l : Location.t) : F.loc =
+  { start = position l.loc_start; stop = position l.loc_end; ghost = l.loc_ghost }
+
+let located f (x : _ Location.loc) : _ F.located =
+  { txt = f x.txt; loc = loc x.loc }
+
+let string_loc x = located Fun.id x
+let longident x = located Shim.longident x
+
+(* Stamps are the reader's own, one per binding the unit names: the compiler's
+   are not exported, and two bindings of one name are told apart by
+   [Ident.same], which the table's keys use. *)
+module Stamps = Ident.Tbl
+
+type state = { stamps : int Stamps.t; types : (int, F.Type.t) Hashtbl.t }
+
+let state () = { stamps = Stamps.create 256; types = Hashtbl.create 1024 }
+let current = ref (state ())
+
+let ident id : F.Ident.t =
+  let scope : F.Ident.scope =
+    if Ident.persistent id then Persistent
+    else if Ident.is_predef id then Predef
+    else Local
+  in
+  let stamp =
+    match scope with
+    | Persistent | Predef -> 0
+    | Local -> (
+        let stamps = !current.stamps in
+        match Stamps.find_opt stamps id with
+        | Some n -> n
+        | None ->
+            let n = Stamps.length stamps + 1 in
+            Stamps.add stamps id n;
+            n)
+  in
+  { name = Ident.name id; stamp; scope }
+
+let rec path : Path.t -> F.Path.t = function
+  | Pident id -> Ident (ident id)
+  | Pdot (p, s) -> Dot (path p, s)
+  | Papply (a, b) -> Apply (path a, path b)
+  | Pextra_ty (p, Pcstr_ty s) -> Derived (path p, Some s)
+  | Pextra_ty (p, Pext_ty) -> Derived (path p, None)
+
+let arg_label : Asttypes.arg_label -> F.arg_label = function
+  | Nolabel -> Nolabel
+  | Labelled s -> Labelled s
+  | Optional s -> Optional s
+
+(* {1 Types} *)
+
+let rec type_expr (t : Types.type_expr) =
+  let id = Types.get_id t in
+  let types = !current.types in
+  match Hashtbl.find_opt types id with
+  | Some node -> node
+  | None ->
+      let node = F.Type.v id (Other []) in
+      Hashtbl.add types id node;
+      F.Type.set node (type_desc t);
+      node
+
+and type_desc t : F.Type.desc =
+  match Types.get_desc t with
+  | Tvar name -> Var name
+  | Tunivar name -> Univar name
+  | Tarrow (l, a, b, _) -> Arrow (arg_label l, type_expr a, type_expr b)
+  | Tconstr (p, args, _) -> Constr (path p, List.map type_expr args)
+  | Tobject (fields, _) -> Object (type_expr fields)
+  | Tfield (name, _, t, rest) -> Field (name, type_expr t, type_expr rest)
+  | Tnil -> Nil
+  | Tlink t | Tsubst (t, _) -> type_desc t
+  | Tvariant row ->
+      Variant
+        {
+          tags =
+            List.map (fun (tag, f) -> (tag, row_tag f)) (Types.row_fields row);
+          more = type_expr (Types.row_more row);
+          closed = Types.row_closed row;
+        }
+  | Tpoly (t, vars) -> Poly (type_expr t, List.map type_expr vars)
+  | desc -> (
+      match Shim.type_desc conv desc with Some d -> d | None -> Other [])
+
+and row_tag f : F.Type.tag =
+  match Types.row_field_repr f with
+  | Rpresent t -> Present (Option.map type_expr t)
+  | Reither (constant, ts, _) -> Either (constant, List.map type_expr ts)
+  | Rabsent -> Absent
+
+and value_description (vd : Types.value_description) : F.Value.t =
+  {
+    type_ = type_expr vd.val_type;
+    kind =
+      (match vd.val_kind with
+      | Val_reg -> Plain
+      | Val_prim prim ->
+          Primitive { name = prim.prim_name; arity = prim.prim_arity }
+      | _ -> Other);
+  }
+
+and field_declaration (ld : Types.label_declaration) : F.Field.t =
+  {
+    name = Ident.name ld.ld_id;
+    mutable_ = ld.ld_mutable = Mutable;
+    type_ = type_expr ld.ld_type;
+  }
+
+and constructor_declaration (cd : Types.constructor_declaration) :
+    F.Constructor.t =
+  {
+    name = Ident.name cd.cd_id;
+    args =
+      (match cd.cd_args with
+      | Cstr_tuple ts -> Tuple (List.map type_expr ts)
+      | Cstr_record lds -> Record (List.map field_declaration lds));
+    result = Option.map type_expr cd.cd_res;
+  }
+
+and type_declaration (td : Types.type_declaration) : F.Type_decl.t =
+  {
+    params = List.map type_expr td.type_params;
+    kind =
+      (match[@warning "-11"] td.type_kind with
+      | Type_abstract _ -> Abstract
+      | Type_record (lds, _) -> Record (List.map field_declaration lds)
+      | Type_variant (cds, _) -> Variant (List.map constructor_declaration cds)
+      | Type_open -> Open
+      | _ -> Abstract);
+    manifest = Option.map type_expr td.type_manifest;
+    private_ = td.type_private = Private;
+  }
+
+and module_type : Types.module_type -> F.Module_type.t = function
+  | Mty_ident p -> Ident (path p)
+  | Mty_signature sg -> Signature (signature sg)
+  | Mty_functor (Unit, res) -> Functor (None, module_type res)
+  | Mty_functor (Named (_, arg), res) ->
+      Functor (Some (module_type arg), module_type res)
+  | Mty_alias p -> Alias (path p)
+
+and signature sg = List.map signature_item sg
+
+and signature_item : Types.signature_item -> F.Module_type.item = function
+  | Sig_value (id, vd, _) -> Value (ident id, value_description vd)
+  | Sig_type (id, td, _, _) -> Type (ident id, type_declaration td)
+  | Sig_module (id, _, md, _, _) -> Module (ident id, module_type md.md_type)
+  | Sig_modtype (id, mtd, _) ->
+      Module_type (ident id, Option.map module_type mtd.mtd_type)
+  | Sig_typext _ | Sig_class _ | Sig_class_type _ -> Other
+
+(* {1 Attributes} *)
+
+and attribute (a : Parsetree.attribute) : F.Attribute.t =
+  {
+    name = string_loc a.attr_name;
+    payload = payload a.attr_payload;
+    loc = loc a.attr_loc;
+  }
+
+and attributes l = List.map attribute l
+
+and payload : Parsetree.payload -> F.Attribute.payload = function
+  | PStr [ { pstr_desc = Pstr_eval (e, _); _ } ] -> payload_expression e
+  | _ -> Other
+
+and payload_expression (e : Parsetree.expression) : F.Attribute.payload =
+  match e.pexp_desc with
+  | Pexp_constant { pconst_desc = Pconst_string (s, l, _); _ } ->
+      String (s, loc l)
+  | Pexp_ident { txt; _ } -> Idents [ Longident.flatten txt ]
+  | desc -> (
+      match Shim.payload_tuple desc with
+      | Some items ->
+          let names =
+            List.filter_map
+              (fun (e : Parsetree.expression) ->
+                match e.pexp_desc with
+                | Pexp_ident { txt; _ } -> Some (Longident.flatten txt)
+                | _ -> None)
+              items
+          in
+          if List.length names = List.length items then Idents names else Other
+      | None -> Other)
+
+(* {1 Typed trees} *)
+
+and constant : Asttypes.constant -> F.Constant.t = function
+  | Const_int n -> Int (string_of_int n)
+  | Const_char c -> Char c
+  | Const_string (s, l, delim) -> String (s, loc l, delim)
+  | Const_float f -> Float f
+  | Const_int32 n -> Int (Int32.to_string n ^ "l")
+  | Const_int64 n -> Int (Int64.to_string n ^ "L")
+  | Const_nativeint n -> Int (Nativeint.to_string n ^ "n")
+
+and rec_flag : Asttypes.rec_flag -> F.rec_flag = function
+  | Nonrecursive -> Nonrecursive
+  | Recursive -> Recursive
+
+and partial : Typedtree.partial -> F.partial = function
+  | Partial -> Partial
+  | Total -> Total
+
+and core_type (ct : core_type) : F.Core_type.t =
+  {
+    desc = core_type_desc ct.ctyp_desc;
+    type_ = type_expr ct.ctyp_type;
+    loc = loc ct.ctyp_loc;
+    attributes = attributes ct.ctyp_attributes;
+  }
+
+and core_type_desc : core_type_desc -> F.Core_type.desc = function
+  | Ttyp_constr (p, lid, args) ->
+      Constr (path p, longident lid, List.map core_type args)
+  | Ttyp_arrow (l, a, b) -> Arrow (arg_label l, core_type a, core_type b)
+  | Ttyp_any | Ttyp_var _ -> Other []
+  | Ttyp_object (fields, _) ->
+      Other
+        (List.map
+           (fun (f : object_field) ->
+             match f.of_desc with OTtag (_, t) | OTinherit t -> core_type t)
+           fields)
+  | Ttyp_class (_, _, args) -> Other (List.map core_type args)
+  | Ttyp_alias (t, _) -> Other [ core_type t ]
+  | Ttyp_variant (fields, _, _) ->
+      Other
+        (List.concat_map
+           (fun (f : row_field) ->
+             match f.rf_desc with
+             | Ttag (_, _, ts) -> List.map core_type ts
+             | Tinherit t -> [ core_type t ])
+           fields)
+  | Ttyp_poly (_, t) -> Other [ core_type t ]
+  | Ttyp_package pack ->
+      Other
+        (List.map (fun (_, t) -> core_type t) (Shim.package_constraints pack))
+  | Ttyp_open (_, _, t) -> Other [ core_type t ]
+  | desc -> (
+      match Shim.core_type_children conv desc with
+      | Some ts -> Other ts
+      | None -> Other [])
+
+and pattern : type k. k general_pattern -> F.Pattern.t =
+ fun p ->
+  {
+    desc = pattern_desc p.pat_desc;
+    loc = loc p.pat_loc;
+    type_ = type_expr p.pat_type;
+    attributes = attributes p.pat_attributes;
+  }
+
+and pattern_desc : type k. k pattern_desc -> F.Pattern.desc =
+ fun desc ->
+  match desc with
+  | Tpat_any -> Any
+  | Tpat_var (id, name, _) -> Var (ident id, string_loc name)
+  | Tpat_constant c -> Constant (constant c)
+  | Tpat_construct (lid, cstr, args, _) ->
+      Construct
+        (longident lid, Shim.constructor_name cstr, List.map pattern args)
+  | Tpat_variant (tag, arg, _) -> Variant (tag, Option.map pattern arg)
+  | Tpat_record (fields, closed) ->
+      Record
+        ( List.map
+            (fun (lid, label, p) ->
+              (longident lid, Shim.label_name label, pattern p))
+            fields,
+          closed = Closed )
+  | Tpat_lazy p -> Lazy (pattern p)
+  | Tpat_or (a, b, _) -> Or (pattern a, pattern b)
+  | Tpat_value v -> Value (pattern (v :> pattern))
+  | Tpat_exception p -> Exception (pattern p)
+  | desc -> (
+      match Shim.pattern_desc conv desc with Some d -> d | None -> Other [])
+
+and value_case (c : value case) = case c
+and computation_case (c : computation case) = case c
+
+and case : type k. k case -> F.Expression.case =
+ fun c ->
+  {
+    lhs = pattern c.c_lhs;
+    guard = Option.map expression c.c_guard;
+    rhs = expression c.c_rhs;
+  }
+
+and value_binding (vb : value_binding) : F.Value_binding.t =
+  {
+    pattern = pattern vb.vb_pat;
+    expression = expression vb.vb_expr;
+    attributes = attributes vb.vb_attributes;
+    loc = loc vb.vb_loc;
+  }
+
+and expression (e : expression) : F.Expression.t =
+  {
+    desc = expression_desc e;
+    loc = loc e.exp_loc;
+    type_ = type_expr e.exp_type;
+    attributes = attributes e.exp_attributes;
+  }
+
+and expression_desc (e : expression) : F.Expression.desc =
+  match e.exp_desc with
+  | Texp_ident (p, lid, vd) ->
+      Ident (path p, longident lid, value_description vd)
+  | Texp_constant c -> Constant (constant c)
+  | Texp_let (r, vbs, body) ->
+      Let (rec_flag r, List.map value_binding vbs, expression body)
+  | Texp_function (params, body) ->
+      Function (List.map function_param params, function_body body)
+  | Texp_match (e, cases, effects, p) ->
+      Match
+        ( expression e,
+          List.map computation_case cases,
+          List.map value_case effects,
+          partial p )
+  | Texp_try (e, cases, effects) ->
+      Try (expression e, List.map value_case cases, List.map value_case effects)
+  | Texp_construct (lid, cstr, args) ->
+      Construct
+        (longident lid, Shim.constructor_name cstr, List.map expression args)
+  | Texp_variant (tag, arg) -> Variant (tag, Option.map expression arg)
+  | Texp_record { fields; extended_expression; _ } ->
+      Record
+        {
+          fields =
+            Array.to_list
+              (Array.map
+                 (fun (label, def) -> (Shim.label_name label, record_field def))
+                 fields);
+          extended = Option.map expression extended_expression;
+        }
+  | Texp_field (e, lid, label) ->
+      Field (expression e, longident lid, Shim.label_name label)
+  | Texp_setfield (e, lid, label, v) ->
+      Setfield (expression e, longident lid, Shim.label_name label, expression v)
+  | Texp_ifthenelse (c, a, b) ->
+      If (expression c, expression a, Option.map expression b)
+  | Texp_sequence (a, b) -> Sequence (expression a, expression b)
+  | Texp_while (c, body) -> While (expression c, expression body)
+  | Texp_for (id, _, low, high, _, body) ->
+      For
+        {
+          index = ident id;
+          low = expression low;
+          high = expression high;
+          body = expression body;
+        }
+  | Texp_send (e, meth) ->
+      Send
+        ( expression e,
+          match meth with
+          | Tmeth_name s -> s
+          | Tmeth_val id | Tmeth_ancestor (id, _) -> Ident.name id )
+  | Texp_new (p, _, _) -> New (path p)
+  | Texp_instvar (_, p, _) -> Instvar (path p)
+  | Texp_setinstvar (_, p, _, e) -> Setinstvar (path p, expression e)
+  | Texp_override (_, fields) ->
+      Override
+        (List.map (fun (_, name, e) -> (string_loc name, expression e)) fields)
+  | Texp_assert (e, _) -> Assert (expression e)
+  | Texp_lazy e -> Lazy (expression e)
+  | Texp_object (cs, _) -> Object (class_structure_expressions cs)
+  | Texp_pack me -> Pack (module_expr me)
+  | Texp_letop { let_; ands; body; _ } ->
+      Letop
+        {
+          let_ = binding_op let_;
+          ands = List.map binding_op ands;
+          body = value_case body;
+        }
+  | Texp_unreachable -> Unreachable
+  | Texp_extension_constructor (lid, p) ->
+      Extension_constructor (longident lid, path p)
+  | _ -> (
+      match Shim.expression_desc conv e with
+      | Some d -> d
+      | None -> failwith "merlint reader: an expression form it does not know")
+
+and record_field : _ -> F.Expression.record_field = function
+  | Kept _ -> Kept
+  | Overridden (lid, e) -> Overridden (longident lid, expression e)
+
+and binding_op (b : binding_op) : F.Binding_op.t =
+  {
+    op = path b.bop_op_path;
+    name = string_loc b.bop_op_name;
+    expression = expression b.bop_exp;
+    loc = loc b.bop_loc;
+  }
+
+and function_param (fp : function_param) : F.Function_param.t =
+  {
+    label = arg_label fp.fp_arg_label;
+    param = ident fp.fp_param;
+    kind =
+      (match fp.fp_kind with
+      | Tparam_pat p -> Pattern (pattern p)
+      | Tparam_optional_default (p, e) -> Default (pattern p, expression e));
+    loc = loc fp.fp_loc;
+  }
+
+and function_body : function_body -> F.Expression.body = function
+  | Tfunction_body e -> Body (expression e)
+  | Tfunction_cases { cases; partial = p; loc = l; attributes = a; _ } ->
+      Cases
+        {
+          cases = List.map value_case cases;
+          partial = partial p;
+          loc = loc l;
+          attributes = attributes a;
+        }
+
+(* A class body's expressions, in the order the compiler's iterator meets
+   them. *)
+and class_structure_expressions (cs : class_structure) =
+  List.concat_map
+    (fun (cf : class_field) ->
+      match cf.cf_desc with
+      | Tcf_inherit (_, ce, _, _, _) -> class_expr_expressions ce
+      | Tcf_val (_, _, _, Tcfk_concrete (_, e), _)
+      | Tcf_method (_, _, Tcfk_concrete (_, e))
+      | Tcf_initializer e ->
+          [ expression e ]
+      | Tcf_val (_, _, _, Tcfk_virtual _, _)
+      | Tcf_method (_, _, Tcfk_virtual _)
+      | Tcf_constraint _ | Tcf_attribute _ ->
+          [])
+    cs.cstr_fields
+
+and class_expr_expressions (ce : class_expr) =
+  match ce.cl_desc with
+  | Tcl_ident _ -> []
+  | Tcl_structure cs -> class_structure_expressions cs
+  | Tcl_fun (_, _, defaults, body, _) ->
+      List.map (fun (_, e) -> expression e) defaults
+      @ class_expr_expressions body
+  | Tcl_apply (f, args) ->
+      class_expr_expressions f @ Shim.class_apply_args conv args
+  | Tcl_let (_, vbs, defaults, body) ->
+      List.map (fun (vb : value_binding) -> expression vb.vb_expr) vbs
+      @ List.map (fun (_, e) -> expression e) defaults
+      @ class_expr_expressions body
+  | Tcl_constraint (ce, _, _, _, _) -> class_expr_expressions ce
+  | Tcl_open (_, ce) -> class_expr_expressions ce
+
+and module_expr (me : module_expr) : F.Module_expr.t =
+  {
+    desc = module_expr_desc me.mod_desc;
+    loc = loc me.mod_loc;
+    type_ = module_type me.mod_type;
+    attributes = attributes me.mod_attributes;
+  }
+
+and module_expr_desc : module_expr_desc -> F.Module_expr.desc = function
+  | Tmod_ident (p, lid) -> Ident (path p, longident lid)
+  | Tmod_structure str -> Structure (structure str)
+  | Tmod_functor (param, body) ->
+      Functor (functor_parameter param, module_expr body)
+  | Tmod_apply (f, arg, _) -> Apply (module_expr f, module_expr arg)
+  | Tmod_apply_unit f -> Apply_unit (module_expr f)
+  | Tmod_constraint (me, _, Tmodtype_implicit, _) ->
+      Constraint (module_expr me, None)
+  | Tmod_constraint (me, _, Tmodtype_explicit mty, _) ->
+      Constraint (module_expr me, Some (module_type_expr mty))
+  | Tmod_unpack (e, _) -> Unpack (expression e)
+
+and functor_parameter : functor_parameter -> F.Functor_parameter.t = function
+  | Unit -> Unit
+  | Named (id, name, mty) ->
+      Named (Option.map ident id, string_loc name, module_type_expr mty)
+
+and module_type_expr (mty : module_type) : F.Module_type_expr.t =
+  {
+    desc = module_type_expr_desc mty.mty_desc;
+    type_ = module_type mty.mty_type;
+    loc = loc mty.mty_loc;
+    attributes = attributes mty.mty_attributes;
+  }
+
+and module_type_expr_desc : module_type_desc -> F.Module_type_expr.desc =
+  function
+  | Tmty_ident (p, lid) -> Ident (path p, longident lid)
+  | Tmty_signature sg -> Signature (signature_tree sg)
+  | Tmty_functor (param, res) ->
+      Functor (functor_parameter param, module_type_expr res)
+  | Tmty_with (mty, _) -> With (module_type_expr mty)
+  | Tmty_typeof me -> Typeof (module_expr me)
+  | Tmty_alias (p, lid) -> Alias (path p, longident lid)
+
+and structure (str : structure) = List.map structure_item str.str_items
+
+and structure_item (item : structure_item) : F.Structure.item =
+  { desc = structure_item_desc item.str_desc; loc = loc item.str_loc }
+
+and structure_item_desc : structure_item_desc -> F.Structure.desc = function
+  | Tstr_eval (e, attrs) -> Eval (expression e, attributes attrs)
+  | Tstr_value (r, vbs) -> Value (rec_flag r, List.map value_binding vbs)
+  | Tstr_primitive vd -> Primitive (value_declaration vd)
+  | Tstr_type (r, decls) ->
+      Type (rec_flag r, List.map type_declaration_tree decls)
+  | Tstr_typext ext -> Typext (type_extension ext)
+  | Tstr_exception exn -> Exception (type_exception exn)
+  | Tstr_module mb -> Module (module_binding mb)
+  | Tstr_recmodule mbs -> Recmodule (List.map module_binding mbs)
+  | Tstr_modtype mtd -> Modtype (module_type_declaration mtd)
+  | Tstr_open od -> Open (open_declaration od)
+  | Tstr_class classes ->
+      Class
+        (List.map
+           (fun ((ci : class_declaration), _) ->
+             class_infos ci ~fields:[]
+               ~expressions:(class_expr_expressions ci.ci_expr))
+           classes)
+  | Tstr_class_type classes ->
+      Class_type
+        (List.map (fun (_, _, ci) -> class_type_declaration ci) classes)
+  | Tstr_include incl ->
+      Include
+        {
+          expr = module_expr incl.incl_mod;
+          signature = signature incl.incl_type;
+          loc = loc incl.incl_loc;
+          attributes = attributes incl.incl_attributes;
+        }
+  | Tstr_attribute a -> Attribute (attribute a)
+
+and class_infos : type a.
+    a class_infos ->
+    fields:F.Class_field.t list ->
+    expressions:F.Expression.t list ->
+    F.Class_declaration.t =
+ fun ci ~fields ~expressions ->
+  {
+    name = string_loc ci.ci_id_name;
+    fields;
+    expressions;
+    loc = loc ci.ci_loc;
+    attributes = attributes ci.ci_attributes;
+  }
+
+and class_type_declaration (ci : class_type class_infos) =
+  class_infos ci ~fields:(class_type_fields ci.ci_expr) ~expressions:[]
+
+and class_type_fields (ct : class_type) =
+  match ct.cltyp_desc with
+  | Tcty_constr _ -> []
+  | Tcty_signature cs -> List.map class_type_field cs.csig_fields
+  | Tcty_arrow (_, _, ct) | Tcty_open (_, ct) -> class_type_fields ct
+
+and class_type_field (f : class_type_field) : F.Class_field.t =
+  {
+    desc =
+      (match f.ctf_desc with
+      | Tctf_val (name, _, _, t) -> Variable (name, core_type t)
+      | Tctf_method (name, _, _, t) -> Method (name, core_type t)
+      | Tctf_inherit _ | Tctf_constraint _ | Tctf_attribute _ -> Other);
+    loc = loc f.ctf_loc;
+    attributes = attributes f.ctf_attributes;
+  }
+
+and value_declaration (vd : value_description) : F.Value_declaration.t =
+  {
+    id = ident vd.val_id;
+    name = string_loc vd.val_name;
+    type_ = core_type vd.val_desc;
+    prim = vd.val_prim;
+    loc = loc vd.val_loc;
+    attributes = attributes vd.val_attributes;
+  }
+
+and type_declaration_tree (td : type_declaration) : F.Type_declaration.t =
+  {
+    id = ident td.typ_id;
+    name = string_loc td.typ_name;
+    params = List.map (fun (t, _) -> core_type t) td.typ_params;
+    decl = type_declaration td.typ_type;
+    kind =
+      (match[@warning "-11"] td.typ_kind with
+      | Ttype_abstract -> Abstract
+      | Ttype_variant cds -> Variant (List.map constructor_declaration_tree cds)
+      | Ttype_record lds -> Record (List.map label_declaration_tree lds)
+      | Ttype_open -> Open
+      | kind -> (
+          match Shim.type_kind kind with Some k -> k | None -> Abstract));
+    private_ = td.typ_private = Private;
+    manifest = Option.map core_type td.typ_manifest;
+    loc = loc td.typ_loc;
+    attributes = attributes td.typ_attributes;
+  }
+
+and label_declaration_tree (ld : label_declaration) : F.Label_declaration.t =
+  {
+    id = ident ld.ld_id;
+    name = string_loc ld.ld_name;
+    mutable_ = ld.ld_mutable = Mutable;
+    type_ = core_type ld.ld_type;
+    loc = loc ld.ld_loc;
+    attributes = attributes ld.ld_attributes;
+  }
+
+and constructor_arguments_tree :
+    constructor_arguments -> F.Constructor_declaration.args = function
+  | Cstr_tuple ts -> Tuple (List.map core_type ts)
+  | Cstr_record lds -> Record (List.map label_declaration_tree lds)
+
+and constructor_declaration_tree (cd : constructor_declaration) :
+    F.Constructor_declaration.t =
+  {
+    id = ident cd.cd_id;
+    name = string_loc cd.cd_name;
+    args = constructor_arguments_tree cd.cd_args;
+    result = Option.map core_type cd.cd_res;
+    loc = loc cd.cd_loc;
+    attributes = attributes cd.cd_attributes;
+  }
+
+and type_extension (ext : type_extension) : F.Type_extension.t =
+  {
+    path = path ext.tyext_path;
+    written = longident ext.tyext_txt;
+    constructors = List.map extension_constructor ext.tyext_constructors;
+    loc = loc ext.tyext_loc;
+    attributes = attributes ext.tyext_attributes;
+  }
+
+and extension_constructor (ext : extension_constructor) :
+    F.Extension_constructor.t =
+  {
+    id = ident ext.ext_id;
+    name = string_loc ext.ext_name;
+    kind =
+      (match ext.ext_kind with
+      | Text_decl (_, args, res) ->
+          Decl (constructor_arguments_tree args, Option.map core_type res)
+      | Text_rebind (p, lid) -> Rebind (path p, longident lid));
+    loc = loc ext.ext_loc;
+    attributes = attributes ext.ext_attributes;
+  }
+
+and type_exception (exn : type_exception) : F.Type_exception.t =
+  {
+    constructor = extension_constructor exn.tyexn_constructor;
+    loc = loc exn.tyexn_loc;
+    attributes = attributes exn.tyexn_attributes;
+  }
+
+and module_binding (mb : module_binding) : F.Module_binding.t =
+  {
+    id = Option.map ident mb.mb_id;
+    name = string_loc mb.mb_name;
+    expr = module_expr mb.mb_expr;
+    attributes = attributes mb.mb_attributes;
+    loc = loc mb.mb_loc;
+  }
+
+and module_declaration (md : module_declaration) : F.Module_declaration.t =
+  {
+    id = Option.map ident md.md_id;
+    name = string_loc md.md_name;
+    type_ = module_type_expr md.md_type;
+    attributes = attributes md.md_attributes;
+    loc = loc md.md_loc;
+  }
+
+and module_type_declaration (mtd : module_type_declaration) :
+    F.Module_type_declaration.t =
+  {
+    id = ident mtd.mtd_id;
+    name = string_loc mtd.mtd_name;
+    type_ = Option.map module_type_expr mtd.mtd_type;
+    attributes = attributes mtd.mtd_attributes;
+    loc = loc mtd.mtd_loc;
+  }
+
+and open_declaration (od : open_declaration) : F.Open_declaration.t =
+  {
+    expr = module_expr od.open_expr;
+    override = od.open_override = Override;
+    loc = loc od.open_loc;
+    attributes = attributes od.open_attributes;
+  }
+
+and open_description (od : open_description) : F.Open_description.t =
+  let p, lid = od.open_expr in
+  {
+    path = path p;
+    written = longident lid;
+    override = od.open_override = Override;
+    loc = loc od.open_loc;
+    attributes = attributes od.open_attributes;
+  }
+
+and signature_tree (sg : signature) = List.map signature_tree_item sg.sig_items
+
+and signature_tree_item (item : signature_item) : F.Signature.item =
+  { desc = signature_item_desc item.sig_desc; loc = loc item.sig_loc }
+
+and signature_item_desc : signature_item_desc -> F.Signature.desc = function
+  | Tsig_value vd -> Value (value_declaration vd)
+  | Tsig_type (r, decls) ->
+      Type (rec_flag r, List.map type_declaration_tree decls)
+  | Tsig_typesubst decls -> Typesubst (List.map type_declaration_tree decls)
+  | Tsig_typext ext -> Typext (type_extension ext)
+  | Tsig_exception exn -> Exception (type_exception exn)
+  | Tsig_module md -> Module (module_declaration md)
+  | Tsig_modsubst ms -> Modsubst (path ms.ms_manifest, string_loc ms.ms_name)
+  | Tsig_recmodule mds -> Recmodule (List.map module_declaration mds)
+  | Tsig_modtype mtd -> Modtype (module_type_declaration mtd)
+  | Tsig_modtypesubst mtd -> Modtypesubst (module_type_declaration mtd)
+  | Tsig_open od -> Open (open_description od)
+  | Tsig_include incl ->
+      Include
+        {
+          type_ = module_type_expr incl.incl_mod;
+          signature = signature incl.incl_type;
+          loc = loc incl.incl_loc;
+          attributes = attributes incl.incl_attributes;
+        }
+  | Tsig_class classes -> Class (List.map class_type_declaration classes)
+  | Tsig_class_type classes ->
+      Class_type (List.map class_type_declaration classes)
+  | Tsig_attribute a -> Attribute (attribute a)
+
+and conv =
+  {
+    Merlint_reader_conv.loc;
+    string_loc;
+    longident;
+    path;
+    ident;
+    arg_label;
+    type_expr;
+    attributes;
+    expression;
+    pattern = (fun p -> pattern p);
+    core_type;
+    module_expr;
+    structure_item;
+    open_declaration;
+    extension_constructor;
+    value_case;
+    computation_case;
+    module_type;
+  }
+
+(* {1 Units} *)
+
+(* A path as it is, made absolute against [root] and with its [.] and [..]
+   segments resolved, for comparing the source a unit records with the one
+   asked about. *)
+let normalize ~root p =
+  let p = if Filename.is_relative p then Filename.concat root p else p in
+  let segs = String.split_on_char '/' p in
+  let rec go acc = function
+    | [] -> List.rev acc
+    | ("" | ".") :: rest -> go acc rest
+    | ".." :: rest -> go (match acc with [] -> [] | _ :: acc -> acc) rest
+    | seg :: rest -> go (seg :: acc) rest
+  in
+  "/" ^ String.concat "/" (go [] segs)
+
+(* The compiler records its source relative to Dune's workspace, which may be an
+   ancestor of the project root: each ancestor is tried as the anchor. *)
+let names_source ~root ~source (cmt : Cmt_format.cmt_infos) =
+  match cmt.cmt_sourcefile with
+  | None -> true
+  | Some recorded when not (Filename.is_relative recorded) ->
+      normalize ~root recorded = normalize ~root source
+  | Some recorded ->
+      let source = normalize ~root source in
+      let rec from anchor =
+        normalize ~root:anchor recorded = source
+        ||
+        let parent = Filename.dirname anchor in
+        parent <> anchor && from parent
+      in
+      from (normalize ~root:(Sys.getcwd ()) root)
+
+(* The digest the compiler stamps on a unit is the evidence that it describes
+   the source as it is now; a unit of other content is stale whatever its
+   timestamp says. Which hash the compiler stamps is its own: the shim's. *)
+let matches_digest ~source (cmt : Cmt_format.cmt_infos) =
+  match cmt.cmt_source_digest with
+  | None -> false
+  | Some digest -> (
+      try String.equal digest (Shim.source_digest source)
+      with Sys_error _ -> false)
+
+let facts ~root ~artefact ~source : F.answer =
+  match Cmt_format.read_cmt artefact with
+  | exception _ -> Unusable Absent
+  | cmt ->
+      if not (names_source ~root ~source cmt && matches_digest ~source cmt) then
+        Unusable Stale
+      else begin
+        current := state ();
+        let unit tree : F.answer =
+          Facts
+            {
+              source = Option.value cmt.cmt_sourcefile ~default:source;
+              imports = List.map fst cmt.cmt_imports;
+              tree;
+            }
+        in
+        match cmt.cmt_annots with
+        | Implementation str -> unit (Implementation (structure str))
+        | Interface sg -> unit (Interface (signature_tree sg))
+        | Partial_implementation _ | Partial_interface _ -> Unusable Partial
+        | Packed _ -> Unusable Absent
+      end
+
+(* {1 The protocol} *)
+
+(* A request is a line: [identify], or [unit ROOT ARTEFACT SOURCE] with tabs
+   between the fields. An answer to [unit] is one {!Fact_codec.encode}d
+   answer; to [identify], the reader's key on a line. *)
+let serve () =
+  set_binary_mode_out stdout true;
+  let rec loop () =
+    match In_channel.input_line stdin with
+    | None -> ()
+    | Some line ->
+        (match String.split_on_char '\t' line with
+        | [ "identify" ] -> print_endline Merlint_reader_identity.key
+        | [ "unit"; root; artefact; source ] ->
+            let answer =
+              try facts ~root ~artefact ~source
+              with e -> F.Failed (Printexc.to_string e)
+            in
+            print_string (Fact_codec.encode answer)
+        | _ -> print_string (Fact_codec.encode (F.Failed ("unknown request: " ^ line))));
+        flush stdout;
+        loop ()
+  in
+  loop ()
+
+let () =
+  match Sys.argv with
+  | [| _; "identify" |] -> print_endline Merlint_reader_identity.key
+  | [| _ |] -> serve ()
+  | _ ->
+      prerr_endline "usage: merlint-reader [identify]";
+      exit 2

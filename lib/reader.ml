@@ -1,7 +1,92 @@
+let src = Logs.Src.create "merlint.reader" ~doc:"The typed-tree reader"
+
+module Log = (val Logs.src_log src : Logs.LOG)
+
+let file name =
+  match List.assoc_opt name Reader_files.files with
+  | Some contents -> contents
+  | None -> invalid_arg ("merlint carries no reader file " ^ name)
+
+(* A release as the shims and the versions name it: its major and minor
+   numbers. *)
+let release version =
+  let leading_digits s =
+    let n = String.length s in
+    let rec stop i =
+      if i < n && s.[i] >= '0' && s.[i] <= '9' then stop (i + 1) else i
+    in
+    String.sub s 0 (stop 0)
+  in
+  match String.split_on_char '.' version with
+  | major :: minor :: _ -> (
+      match
+        (int_of_string_opt major, int_of_string_opt (leading_digits minor))
+      with
+      | Some major, Some minor -> Some (major, minor)
+      | _ -> None)
+  | _ -> None
+
+(* [shim_5_4.ml] reads the trees of OCaml 5.4. *)
+let shims =
+  List.filter_map
+    (fun (name, _) ->
+      match Astring.String.cut ~sep:"shim_" name with
+      | Some ("", rest) ->
+          Option.map
+            (fun r -> (r, name))
+            (release
+               (String.map
+                  (fun c -> if c = '_' then '.' else c)
+                  (Filename.remove_extension rest)))
+      | _ -> None)
+    Reader_files.files
+  |> List.sort compare
+
+let shim_for version =
+  match shims with
+  | [] -> invalid_arg "merlint carries no reader shim"
+  | earliest :: _ -> (
+      match release version with
+      | None -> earliest
+      | Some r ->
+          List.fold_left
+            (fun chosen ((s, _) as shim) -> if s <= r then shim else chosen)
+            earliest shims)
+
 module Source = struct
   type t = { shim : string; files : (string * string) list; digest : string }
 
-  let v _ = failwith "TODO: implement Reader.Source.v"
+  let before_shim =
+    [
+      "fact.mli";
+      "fact.ml";
+      "fact_codec.mli";
+      "fact_codec.ml";
+      "merlint_reader_conv.ml";
+    ]
+
+  let v compiler =
+    let (major, minor), shim_file = shim_for (Compiler.version compiler) in
+    let head =
+      List.map (fun name -> (name, file name)) before_shim
+      @ [ ("shim.ml", file shim_file) ]
+    in
+    let main = ("merlint_reader.ml", file "merlint_reader.ml") in
+    let digest =
+      head @ [ main ]
+      |> List.concat_map (fun (name, contents) -> [ name; contents ])
+      |> String.concat "\000" |> Digest.string |> Digest.to_hex
+    in
+    let key = Compiler.cmt_magic compiler ^ "/" ^ digest in
+    let identity =
+      ("merlint_reader_identity.ml", Fmt.str "let key = %S\n" key)
+    in
+    {
+      shim = Fmt.str "%d.%d" major minor;
+      files = head @ [ identity; main ];
+      digest;
+    }
+
   let shim t = t.shim
   let files t = t.files
   let digest t = t.digest
@@ -10,20 +95,48 @@ end
 module Key = struct
   type t = { magic : string; digest : string }
 
-  let v _ _ = failwith "TODO: implement Reader.Key.v"
-  let path _ = failwith "TODO: implement Reader.Key.path"
-  let to_string _ = failwith "TODO: implement Reader.Key.to_string"
+  let v compiler source =
+    { magic = Compiler.cmt_magic compiler; digest = Source.digest source }
+
+  let path t = Fpath.(v t.magic / t.digest)
+  let to_string t = t.magic ^ "/" ^ t.digest
   let equal a b = String.equal a.magic b.magic && String.equal a.digest b.digest
-  let pp ppf t = Fmt.pf ppf "%s/%s" t.magic t.digest
+  let pp ppf t = Fmt.string ppf (to_string t)
 end
 
-let cache_dir _ = failwith "TODO: implement Reader.cache_dir"
+let cache_dir getenv =
+  let absolute var =
+    match getenv var with
+    | Some dir when dir <> "" && not (Filename.is_relative dir) ->
+        Result.to_option (Fpath.of_string dir)
+    | _ -> None
+  in
+  match absolute "XDG_CACHE_HOME" with
+  | Some dir -> Some Fpath.(dir / "merlint" / "readers")
+  | None ->
+      Option.map
+        (fun home -> Fpath.(home / ".cache" / "merlint" / "readers"))
+        (absolute "HOME")
 
 type error =
+  | Unasked of string
+  | No_cache
   | Compile of { compiler : Compiler.t; output : string }
   | Broken of { reader : Fpath.t; reason : string }
 
-let pp_error _ _ = failwith "TODO: implement Reader.pp_error"
+let pp_error ppf = function
+  | Unasked reason ->
+      Fmt.pf ppf "the build could not say which compiler it uses: %s" reason
+  | No_cache ->
+      Fmt.string ppf
+        "no directory to keep merlint's readers in: neither XDG_CACHE_HOME nor \
+         HOME names an absolute directory"
+  | Compile { compiler; output } ->
+      Fmt.pf ppf "%a does not compile merlint's reader of its typed trees:@\n%s"
+        Compiler.pp compiler (String.trim output)
+  | Broken { reader; reason } ->
+      Fmt.pf ppf "the reader merlint compiled at %a does not run: %s" Fpath.pp
+        reader reason
 
 type compile =
   cwd:Eio.Fs.dir_ty Eio.Path.t ->
@@ -31,13 +144,143 @@ type compile =
   output:string ->
   (unit, string) result
 
-let compile _ ~root:_ ~compiler:_ = failwith "TODO: implement Reader.compile"
+let write_files ~cwd source =
+  List.iter
+    (fun (name, contents) ->
+      Eio.Path.save ~create:(`Or_truncate 0o644) Eio.Path.(cwd / name) contents)
+    (Source.files source)
 
-let install ~fs:_ _ ~cache:_ ~compile:_ _ _ =
-  failwith "TODO: implement Reader.install"
+let compile mgr ~root ~compiler : compile =
+ fun ~cwd source ~output ->
+  write_files ~cwd source;
+  Result.bind
+    (Build.exec ~root mgr [ "ocamlc"; "-config-var"; "native_compiler" ])
+  @@ fun native ->
+  let program, library =
+    if String.trim native = "true" then ("ocamlopt", "ocamlcommon.cmxa")
+    else ("ocamlc", "ocamlcommon.cma")
+  in
+  Log.info (fun m ->
+      m "compiling the reader with the %s of %a" program Compiler.pp compiler);
+  Build.exec ~cwd ~root mgr
+    ([ program; "-w"; "-a"; "-I"; "+compiler-libs"; library ]
+    @ List.map fst (Source.files source)
+    @ [ "-o"; output ])
+  |> Result.map ignore
 
-type t = unit
+(* A reader answers [identify] with its key: anything else at its path, a
+   reader cut short or of another key, is not it. *)
+let identifies mgr reader key =
+  match
+    Eio.Process.parse_out mgr Eio.Buf_read.take_all
+      [ Fpath.to_string reader; "identify" ]
+  with
+  | out -> String.equal (String.trim out) (Key.to_string key)
+  | exception Eio.Io _ -> false
 
-let start ~sw:_ _ _ = failwith "TODO: implement Reader.start"
-let unit _ ~artefact:_ ~source:_ = failwith "TODO: implement Reader.unit"
-let stop _ = failwith "TODO: implement Reader.stop"
+let build_name source =
+  Fmt.str ".%s.build-%d-%x" (Source.digest source) (Unix.getpid ())
+    (Random.bits ())
+
+let compiled mgr ~compiler ~compile ~key ~reader ~build source =
+  match compile ~cwd:build source ~output:"reader" with
+  | Error output -> Error (Compile { compiler; output })
+  | Ok () ->
+      Eio.Path.rename Eio.Path.(build / "reader") reader;
+      let path = Fpath.v (snd reader) in
+      if identifies mgr path key then Ok path
+      else
+        Error
+          (Broken
+             {
+               reader = path;
+               reason = Fmt.str "it does not identify as %a" Key.pp key;
+             })
+
+let install ~fs mgr ~cache ~(compile : compile) compiler source =
+  let key = Key.v compiler source in
+  let path = Fpath.(cache // Key.path key) in
+  if identifies mgr path key then Ok path
+  else
+    let dir = Eio.Path.(fs / Fpath.(to_string (parent path))) in
+    Eio.Path.mkdirs ~exists_ok:true ~perm:0o755 dir;
+    let build = Eio.Path.(dir / build_name source) in
+    Eio.Path.mkdir ~perm:0o755 build;
+    Fun.protect ~finally:(fun () -> Eio.Path.rmtree ~missing_ok:true build)
+    @@ fun () ->
+    compiled mgr ~compiler ~compile ~key
+      ~reader:Eio.Path.(fs / Fpath.to_string path)
+      ~build source
+
+type t = {
+  await : unit -> Eio.Process.exit_status;
+  requests : Eio_unix.sink_ty Eio.Resource.t;
+  answers : Eio.Buf_read.t;
+  root : Fpath.t;
+  lock : Eio.Mutex.t;
+}
+
+let start ~sw mgr ~root reader =
+  let stdin, requests = Eio_unix.pipe sw in
+  let answers, stdout = Eio_unix.pipe sw in
+  let process =
+    Eio.Process.spawn ~sw mgr ~stdin ~stdout [ Fpath.to_string reader ]
+  in
+  Eio.Flow.close stdin;
+  Eio.Flow.close stdout;
+  {
+    await = (fun () -> Eio.Process.await process);
+    requests :> Eio_unix.sink_ty Eio.Resource.t;
+    answers = Eio.Buf_read.of_flow ~max_size:max_int answers;
+    root;
+    lock = Eio.Mutex.create ();
+  }
+
+let request t ~artefact ~source =
+  String.concat "\t"
+    [
+      "unit";
+      Fpath.to_string t.root;
+      Fpath.to_string artefact;
+      Fpath.to_string source;
+    ]
+  ^ "\n"
+
+let unit t ~artefact ~source =
+  Eio.Mutex.use_rw ~protect:true t.lock @@ fun () ->
+  Eio.Flow.copy_string (request t ~artefact ~source) t.requests;
+  match
+    Fact_codec.body_length
+      (Eio.Buf_read.take Fact_codec.header_length t.answers)
+  with
+  | Ok n -> (
+      match Fact_codec.decode (Eio.Buf_read.take n t.answers) with
+      | Ok answer -> answer
+      | Error reason ->
+          Failed ("an answer of the reader is malformed: " ^ reason))
+  | Error reason -> Fact.Failed reason
+  | exception End_of_file -> Fact.Failed "the reader exited"
+
+let facts t source =
+  match
+    Merlin.Project.cmt ~root_dir:(Fpath.to_string t.root)
+      (Fpath.to_string source)
+  with
+  | None -> Fact.Unusable Absent
+  | Some artefact -> unit t ~artefact:(Fpath.v artefact) ~source
+
+let of_build ~sw ~fs mgr ~root ~cache =
+  match (cache, Build.compiler ~root mgr) with
+  | None, _ -> Error No_cache
+  | _, Error reason -> Error (Unasked reason)
+  | Some cache, Ok compiler ->
+      let source = Source.v compiler in
+      Result.map
+        (fun reader -> start ~sw mgr ~root reader)
+        (install ~fs mgr ~cache
+           ~compile:(compile mgr ~root ~compiler)
+           compiler source)
+
+let stop t =
+  Eio.Flow.close t.requests;
+  ignore (t.await ())

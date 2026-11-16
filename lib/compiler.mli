@@ -14,9 +14,9 @@ val v : version:string -> cmt_magic:string -> t
     with [cmt_magic], such as ["Caml1999T036"]. *)
 
 val of_config : string -> (t, string) result
-(** [of_config config] is the compiler whose [ocamlc -config] printed [config]:
-    its [version] and [cmt_magic_number] lines. [Error] names a line [config]
-    lacks. *)
+(** [of_config config] is the compiler whose [ocamlc -config] printed [config],
+    read from its lines [version: V] and [cmt_magic_number: M]. [Error] names
+    the line [config] lacks. *)
 
 val version : t -> string
 (** [version t] is [t]'s version, such as ["5.4.1"]. *)

@@ -7,6 +7,7 @@
   merlin
   compiler-libs.common
   eio
+  eio.unix
   eio-fs.unix
   re
   logs
@@ -54,3 +55,23 @@
 (alias
  (name gen)
  (deps examples.ml examples.mli))
+
+(rule
+ (target reader_files.ml)
+ (deps
+  fact.mli
+  fact.ml
+  fact_codec.mli
+  fact_codec.ml
+  (glob_files ../reader/*.ml))
+ (action
+  (with-stdout-to
+   %{target}
+   (run ../scripts/embed_reader.exe %{deps}))))
+
+(rule
+ (target reader_files.mli)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ../scripts/embed_reader.exe mli))))

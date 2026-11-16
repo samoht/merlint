@@ -74,6 +74,9 @@ val cache_dir : (string -> string option) -> Fpath.t option
 
 (** The type for why no reader is available. *)
 type error =
+  | Unasked of string
+      (** The build could not say which compiler it uses: why. *)
+  | No_cache  (** No directory to keep readers in: see {!cache_dir}. *)
   | Compile of { compiler : Compiler.t; output : string }
       (** The compiler refused the reader's source: what it said. *)
   | Broken of { reader : Fpath.t; reason : string }
@@ -120,15 +123,32 @@ val install :
 type t
 (** The type for a running reader: one process, asked one unit at a time. *)
 
-val start : sw:Eio.Switch.t -> _ Eio.Process.mgr -> Fpath.t -> t
-(** [start ~sw mgr reader] starts the reader at [reader]. It stops when [sw]
-    finishes or {!stop} is called. *)
+val start : sw:Eio.Switch.t -> _ Eio.Process.mgr -> root:Fpath.t -> Fpath.t -> t
+(** [start ~sw mgr ~root reader] starts the reader at [reader] for the project
+    at [root], against which it resolves the source a unit records. It stops
+    when [sw] finishes or {!stop} is called. *)
 
 val unit : t -> artefact:Fpath.t -> source:Fpath.t -> Fact.answer
 (** [unit t ~artefact ~source] is the reader's answer for the [.cmt] or [.cmti]
     file [artefact] of the source [source]: its facts when it records [source]
     as it is now and compiled to the end. Callers in several fibers or domains
     are served one at a time. *)
+
+val facts : t -> Fpath.t -> Fact.answer
+(** [facts t source] is {!unit} of the [.cmt] or [.cmti] file the build wrote
+    for [source], a path under [t]'s root: [.cmti] for an interface, [.cmt]
+    otherwise. {!Fact.Absent} when the build wrote none. *)
+
+val of_build :
+  sw:Eio.Switch.t ->
+  fs:Eio.Fs.dir_ty Eio.Path.t ->
+  _ Eio.Process.mgr ->
+  root:Fpath.t ->
+  cache:Fpath.t option ->
+  (t, error) result
+(** [of_build ~sw ~fs mgr ~root ~cache] is the reader of the compiler Dune
+    builds [root] with ({!Build.compiler}), {!install}ed in [cache] with
+    {!compile} and {!start}ed. [cache] is {!cache_dir} of the environment. *)
 
 val stop : t -> unit
 (** [stop t] closes the reader's input and waits for it to exit. *)

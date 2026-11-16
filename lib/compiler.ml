@@ -3,7 +3,23 @@ module Magic = Misc.Magic_number
 type t = { version : string; cmt_magic : string }
 
 let v ~version ~cmt_magic = { version; cmt_magic }
-let of_config _ = failwith "TODO: implement Compiler.of_config"
+
+let of_config config =
+  let value name =
+    let prefix = name ^ ": " in
+    String.split_on_char '\n' config
+    |> List.find_map (fun line ->
+        if String.starts_with ~prefix line then
+          let n = String.length prefix in
+          Some (String.trim (String.sub line n (String.length line - n)))
+        else None)
+    |> Option.to_result ~none:(Fmt.str "ocamlc -config printed no %s" name)
+  in
+  Result.bind (value "version") @@ fun version ->
+  Result.map
+    (fun cmt_magic -> { version; cmt_magic })
+    (value "cmt_magic_number")
+
 let version t = t.version
 let cmt_magic t = t.cmt_magic
 let pp ppf t = Fmt.pf ppf "OCaml %s (%s)" t.version t.cmt_magic

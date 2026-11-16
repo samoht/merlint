@@ -51,14 +51,26 @@ val ensure_project_built :
     between {!constructor-Contended} and {!constructor-Broken} is written: both
     exit 1. *)
 
-val compiler_version :
+val exec :
+  ?env:string array ->
+  ?cwd:Eio.Fs.dir_ty Eio.Path.t ->
+  root:Fpath.t ->
+  _ Eio.Process.mgr ->
+  string list ->
+  (string, string) result
+(** [exec ?env ?cwd ~root mgr argv] is the output of [argv] run by [dune exec]
+    in [root]'s build context, which resolves its program as the build does:
+    from the switch, the workspace or a lock directory. It runs in [cwd], this
+    process's own by default, in the environment [env] less INSIDE_DUNE; [Error]
+    carries what the command said when it fails. *)
+
+val compiler :
   ?env:string array ->
   root:Fpath.t ->
   _ Eio.Process.mgr ->
-  (string, string) result
-(** [compiler_version ?env ~root mgr] is the version of the [ocamlc] Dune builds
-    [root] with, as [dune exec] resolves it, in the environment [env] less
-    INSIDE_DUNE; [Error] says why it could not be asked. *)
+  (Compiler.t, string) result
+(** [compiler ?env ~root mgr] is the compiler Dune builds [root] with: the
+    [ocamlc -config] {!exec} runs. [Error] says why it could not be asked. *)
 
 val await_unlocked :
   fs:_ Eio.Path.t ->

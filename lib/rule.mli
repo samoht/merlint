@@ -40,6 +40,9 @@ type 'a pass =
     schedules those units directly. *)
 type 'a scope =
   | File of (Context.file -> 'a Issue.t list)
+  | Facts of (Context.file -> Fact.unit_facts -> 'a Issue.t list)
+      (** A file rule over the facts the reader gives for the file's unit. It
+          runs on a file whose unit has facts and on no other. *)
   | Pass of 'a pass
   | Project of (Context.project -> 'a Issue.t list)
   | Project_units : {
@@ -122,6 +125,10 @@ val is_file_scoped : t -> bool
 val is_direct_file_scoped : t -> bool
 (** [is_direct_file_scoped rule] checks whether [rule] runs as a standalone file
     function. *)
+
+val reads_typed_tree : t -> bool
+(** [reads_typed_tree rule] is [true] when [rule] may read a typed tree with
+    merlint's own typer: every rule but a {!constructor-Facts} rule. *)
 
 val uses_pass : t -> bool
 (** [uses_pass rule] checks whether [rule] participates in the shared pass. *)

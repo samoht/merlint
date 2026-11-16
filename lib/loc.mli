@@ -5,6 +5,10 @@ val of_typed : filename:string -> Ocaml_parsing.Location.t -> Merlin.Location.t
 (** [of_typed ~filename loc] converts a compiler location to a Merlin location.
 *)
 
+val of_fact : filename:string -> Fact.loc -> Merlin.Location.t
+(** [of_fact ~filename loc] is [loc], a range of [filename], as a Merlin
+    location. *)
+
 val relative_to : root:Fpath.t -> Fpath.t -> Fpath.t
 (** [relative_to ~root path] returns [path] relative to [root] when possible. *)
 

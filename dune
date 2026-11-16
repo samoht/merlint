@@ -1,3 +1,8 @@
 (env
  (dev
   (flags :standard %{dune-warnings})))
+
+; The reader's source is data merlint carries and compiles with the compiler
+; of each tree it lints; no build of this tree compiles it.
+
+(data_only_dirs reader)

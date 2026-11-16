@@ -678,6 +678,7 @@ type t = {
           artefact nor a typechecker, and the rules that read one answer for the
           file on disk. The tree itself is dropped once these are out of it. *)
   tree : tree;
+  facts : Fact.answer Lazy.t;
   values : Function_metrics.value list Lazy.t;
   reference_outline : collected_refs Lazy.t;
   typed_items : file_item list Lazy.t;
@@ -1203,7 +1204,9 @@ let lazy_module_names reference_outline =
      let names = Array.fold_left module_names_of_ref names refs.values in
      List.sort_uniq String.compare names)
 
-let v ?profiling ?service ~filename ~content ~typedtree () =
+let no_facts () = Fact.Unusable Absent
+
+let v ?profiling ?service ~filename ~content ~typedtree ?(facts = no_facts) () =
   let parse () =
     let ast =
       match Lazy.force content with
@@ -1239,6 +1242,7 @@ let v ?profiling ?service ~filename ~content ~typedtree () =
     lock = Eio.Mutex.create ();
     parsed;
     tree;
+    facts = lazy (facts ());
     values;
     reference_outline;
     typed_items;
@@ -1254,6 +1258,20 @@ let filename t = t.filename
 let pp ppf t = Fmt.string ppf t.filename
 let typedtree t = with_lock t (fun () -> tree_of t.tree)
 let values t = force t t.values
+
+let facts t =
+  match force t t.facts with
+  | Fact.Facts unit -> Some unit
+  | Unusable _ -> None
+  | Failed reason -> fail "reading the facts of %s: %s" t.filename reason
+
+let unusable_facts t =
+  with_lock t (fun () ->
+      if Lazy.is_val t.facts then
+        match Lazy.force t.facts with
+        | Fact.Unusable reason -> Some reason
+        | Facts _ | Failed _ -> None
+      else None)
 
 let is_resolved t =
   with_lock t (fun () ->
