@@ -9,7 +9,7 @@ module Codec = Merlint.Fact_codec
    byte, then the empty table of type nodes. Its header is the magic, then the
    body's length, 4, in sixteen hexadecimal digits. *)
 let failed_x = "\x02\x01x\x00"
-let failed_x_header = "merlint-facts-20000000000000004"
+let failed_x_header = "merlint-facts-30000000000000004"
 
 let test_encode_failed () =
   Alcotest.(check string)
@@ -23,10 +23,10 @@ let loc_bytes = "\x02\x00\x00\x02\x00\x00\x00"
 
 (* [Facts] (0) of source "a", no import, an implementation (0) of one item:
    [Eval] (0) of the expression [Unreachable] (29) at [loc], of type node 7,
-   with no attribute, the item's attributes and its range. Then the table: one
-   node, 7, described as [Nil] (7). *)
+   with no attribute and no written type, the item's attributes and its range.
+   Then the table: one node, 7, described as [Nil] (7). *)
 let unreachable_body table =
-  "\x00\x01a\x00\x00\x01\x00\x1d" ^ loc_bytes ^ "\x07\x00\x00" ^ loc_bytes
+  "\x00\x01a\x00\x00\x01\x00\x1d" ^ loc_bytes ^ "\x07\x00\x00\x00" ^ loc_bytes
   ^ table
 
 let pos = { F.line = 1; col = 0; offset = 0 }
@@ -42,13 +42,19 @@ let facts_of_eval (e : F.Expression.t) =
 
 let test_encode_facts () =
   let e : F.Expression.t =
-    { desc = Unreachable; loc; type_ = F.Type.v 7 Nil; attributes = [] }
+    {
+      desc = Unreachable;
+      loc;
+      type_ = F.Type.v 7 Nil;
+      attributes = [];
+      constraints = [];
+    }
   in
-  (* A body of 28 bytes: 1c. *)
+  (* A body of 29 bytes: 1d. *)
   let body = unreachable_body "\x01\x07\x07" in
   Alcotest.(check string)
     "bytes"
-    ("merlint-facts-2000000000000001c" ^ body)
+    ("merlint-facts-3000000000000001d" ^ body)
     (Codec.encode (facts_of_eval e))
 
 let test_decode () =
@@ -71,11 +77,11 @@ let test_refused_header () =
   in
   Alcotest.(check bool)
     "another magic" true
-    (refused ("merlint-facts-1" ^ String.make 16 '0'));
-  Alcotest.(check bool) "short" true (refused "merlint-facts-2");
+    (refused ("merlint-facts-2" ^ String.make 16 '0'));
+  Alcotest.(check bool) "short" true (refused "merlint-facts-3");
   Alcotest.(check bool)
     "not hexadecimal" true
-    (refused ("merlint-facts-2" ^ String.make 16 'z'))
+    (refused ("merlint-facts-3" ^ String.make 16 'z'))
 
 (* [Signature] (3) of one item: [Value] (0) of the identifier [x], its name as
    its length 1 and its byte, stamp 0 and scope [Local] (0), then its value: of
@@ -86,7 +92,7 @@ let test_encode_signature () =
   let value = { F.Value.type_ = F.Type.v 7 Nil; kind = Plain } in
   Alcotest.(check string)
     "bytes"
-    ("merlint-facts-2000000000000000c" ^ "\x03\x01\x00\x01x\x00\x00\x07\x00"
+    ("merlint-facts-3000000000000000c" ^ "\x03\x01\x00\x01x\x00\x00\x07\x00"
    ^ "\x01\x07\x07")
     (Codec.encode (F.Signature [ Value (x, value) ]))
 
@@ -115,7 +121,7 @@ let test_cycle () =
   let t = F.Type.v 1 (Other []) in
   F.Type.set t (Arrow (Nolabel, t, t));
   let e : F.Expression.t =
-    { desc = Unreachable; loc; type_ = t; attributes = [] }
+    { desc = Unreachable; loc; type_ = t; attributes = []; constraints = [] }
   in
   let encoded = Codec.encode (facts_of_eval e) in
   let body =
@@ -133,6 +139,172 @@ let test_cycle () =
   | Ok _ -> Alcotest.fail "decoded another answer"
   | Error e -> Alcotest.fail e
 
+(* A polymorphic variant the compiler knows by a name, as [[< t]] or the
+   expansion of [type t = [ `A ]] is: [Signature] (3) of one item, [Value] (0)
+   of [x] of type node 8, [Plain] (0). Then the table of two nodes: 8 is
+   [Variant] (8) of no tag, its row variable node 9, closed, and its name: the
+   path [Ident] (0) of [t], stamp 0, [Local], with no argument; 9 is [Nil] (7).
+   A body of 24 bytes: 18. *)
+let test_encode_row_name () =
+  let x = { F.Ident.name = "x"; stamp = 0; scope = Local } in
+  let t = { F.Ident.name = "t"; stamp = 0; scope = Local } in
+  let more = F.Type.v 9 Nil in
+  let row =
+    F.Type.v 8
+      (Variant { tags = []; more; closed = true; name = Some (Ident t, []) })
+  in
+  let value = { F.Value.type_ = row; kind = Plain } in
+  Alcotest.(check string)
+    "bytes"
+    ("merlint-facts-30000000000000018" ^ "\x03\x01\x00\x01x\x00\x00\x08\x00"
+   ^ "\x02\x08\x08\x00\x09\x01\x01\x00\x01t\x00\x00\x00\x09\x07")
+    (Codec.encode (F.Signature [ Value (x, value) ]))
+
+let decoded answer =
+  let encoded = Codec.encode answer in
+  match
+    Codec.decode
+      (String.sub encoded Codec.header_length
+         (String.length encoded - Codec.header_length))
+  with
+  | Ok a -> a
+  | Error e -> Alcotest.fail e
+
+let ident name = { F.Ident.name; stamp = 0; scope = Local }
+let nil = F.Type.v 1 Nil
+
+let core_type name : F.Core_type.t =
+  {
+    desc = Constr (Ident (ident name), { txt = Name name; loc }, []);
+    type_ = nil;
+    loc;
+    attributes = [];
+  }
+
+(* What the source writes on an expression and a pattern, [(e : a :> b)] and
+   [(p : c)], and on a module type, [S with type t = d], comes back from the
+   wire: the written types a walk of the tree reads its references from. *)
+let test_written_types () =
+  let pattern : F.Pattern.t =
+    {
+      desc = Any;
+      loc;
+      type_ = nil;
+      attributes = [];
+      constraints = [ core_type "c" ];
+    }
+  in
+  let e : F.Expression.t =
+    {
+      desc =
+        Let
+          ( Nonrecursive,
+            [
+              {
+                pattern;
+                expression =
+                  {
+                    desc = Unreachable;
+                    loc;
+                    type_ = nil;
+                    attributes = [];
+                    constraints = [];
+                  };
+                attributes = [];
+                loc;
+              };
+            ],
+            {
+              desc = Unreachable;
+              loc;
+              type_ = nil;
+              attributes = [];
+              constraints = [ core_type "a"; core_type "b" ];
+            } );
+      loc;
+      type_ = nil;
+      attributes = [];
+      constraints = [];
+    }
+  in
+  let names =
+    List.map (fun (t : F.Core_type.t) ->
+        match t.desc with Constr (p, _, _) -> F.Path.name p | _ -> "?")
+  in
+  (match decoded (facts_of_eval e) with
+  | Facts
+      {
+        tree =
+          Implementation
+            [ { desc = Eval ({ desc = Let (_, [ vb ], body); _ }, _); _ } ];
+        _;
+      } ->
+      Alcotest.(check (list string))
+        "pattern" [ "c" ]
+        (names vb.pattern.constraints);
+      Alcotest.(check (list string))
+        "expression" [ "a"; "b" ] (names body.constraints)
+  | _ -> Alcotest.fail "decoded another answer");
+  let decl : F.Type_declaration.t =
+    {
+      id = ident "t";
+      name = { txt = "t"; loc };
+      params = [];
+      decl =
+        { params = []; kind = Abstract; manifest = Some nil; private_ = false };
+      kind = Abstract;
+      private_ = false;
+      manifest = Some (core_type "d");
+      loc;
+      attributes = [];
+    }
+  in
+  let s : F.Module_type_expr.t =
+    {
+      desc = Ident (Ident (ident "S"), { txt = Name "S"; loc });
+      type_ = Signature [];
+      loc;
+      attributes = [];
+    }
+  in
+  let declaration : F.Module_declaration.t =
+    {
+      id = None;
+      name = { txt = Some "M"; loc };
+      type_ = { s with desc = With (s, [ Type decl ]) };
+      attributes = [];
+      loc;
+    }
+  in
+  match
+    decoded
+      (F.Facts
+         {
+           source = "a";
+           imports = [];
+           tree = Interface [ { desc = Module declaration; loc } ];
+         })
+  with
+  | Facts
+      {
+        tree =
+          Interface
+            [
+              {
+                desc = Module { type_ = { desc = With (_, [ Type d ]); _ }; _ };
+                _;
+              };
+            ];
+        _;
+      } ->
+      Alcotest.(check (option string))
+        "with type" (Some "d")
+        (Option.map
+           (fun (t : F.Core_type.t) ->
+             match t.desc with Constr (p, _, _) -> F.Path.name p | _ -> "?")
+           d.manifest)
+  | _ -> Alcotest.fail "decoded another answer"
+
 let suite =
   ( "fact_codec",
     [
@@ -143,4 +315,6 @@ let suite =
       Alcotest.test_case "refused headers" `Quick test_refused_header;
       Alcotest.test_case "refused bodies" `Quick test_refused_body;
       Alcotest.test_case "cyclic types" `Quick test_cycle;
+      Alcotest.test_case "a variant's name" `Quick test_encode_row_name;
+      Alcotest.test_case "written types" `Quick test_written_types;
     ] )
