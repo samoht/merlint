@@ -288,9 +288,7 @@ and pattern : type k. k general_pattern -> F.Pattern.t =
     constraints =
       List.filter_map
         (fun (extra, _, _) ->
-          match extra with
-          | Tpat_constraint t -> Some (core_type t)
-          | _ -> None)
+          match extra with Tpat_constraint t -> Some (core_type t) | _ -> None)
         p.pat_extra;
   }
 
