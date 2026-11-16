@@ -79,6 +79,7 @@
   ../.ocamlformat
   ../dune
   ../dune-project
+  ../merlint.opam
   ../merlint.toml
   ../README.md
   ../LICENSE.md)
