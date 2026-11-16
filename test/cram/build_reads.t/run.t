@@ -59,6 +59,8 @@ typed tree at all.
   Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/test/check'
   $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep -o 'cmt_reads=[0-9]* typechecks=[0-9]*'
   cmt_reads=0 typechecks=0
+  $ merlint -v --build -r E610 app/test/test_gauge.ml 2>&1 | grep -o 'Reader stats: .*'
+  Reader stats: facts=0 unusable=0 signatures=0
 
 `test_nowhere.ml` names `nowhere.ml`, which no package provides, so the
 reference scan answers for it: the run asks dune for the directory of every
@@ -72,6 +74,8 @@ every one of those reads finds its artefact,
 
   $ merlint -v --build -r E610 app/test/test_nowhere.ml 2>&1 | grep -o 'cmt_misses=[0-9]*'
   cmt_misses=0
+  $ merlint -v --build -r E610 app/test/test_nowhere.ml 2>&1 | grep -o 'unusable=[0-9]*'
+  unusable=0
 
 AND THE RULE STILL FIRES, with a reading that is complete: `nowhere.ml` is
 absent from every library the test links, not unread in one.
@@ -96,3 +100,5 @@ source's own, and reads the runner rather than skipping it:
   Running: dune build --root '$TESTCASE_ROOT/monorepo/' --build-dir '_build' '@_build/default/app/lib/check' '@_build/default/app/fuzz/check'
   $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep -o 'cmt_hits=[0-9]* cmt_misses=[0-9]*'
   cmt_hits=1 cmt_misses=0
+  $ merlint -v --build -r E715 app/lib/screen.ml 2>&1 | grep -o 'facts=[0-9]* unusable=[0-9]*'
+  facts=1 unusable=0

@@ -211,6 +211,34 @@ the source in its place, so a Dune process that restores the same CMT from its
 cache costs the run nothing. [--build] is only asked for the .cmi files a file
 is typed against.
 
+A unit whose artefact no longer describes its source is unread: merlint
+builds it, reads the artefact the build writes, and the reference to
+Mylib.Gadget.Control is read off that artefact, so the rule has evidence the
+module exists and stays silent:
+
+  $ chmod +w stale/lib/gadget.ml
+  $ printf '\n(* Another comment the .cmt predates. *)\n' >> stale/lib/gadget.ml
+  $ merlint -r E610 stale/
+  Dune root: $TESTCASE_ROOT/stale/
+  ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
+  ! $TESTCASE_ROOT/stale/lib/gadget.ml
+  Building the file above, then analysing it again.
+  Running merlint analysis...
+  
+  Analyzing 2 files
+  
+  ✓ Code Quality (0 total issues)
+  ✓ Code Style (0 total issues)
+  ✓ Naming Conventions (0 total issues)
+  ✓ Documentation (0 total issues)
+  ✓ Project Structure (0 total issues)
+  ✓ Test Quality (0 total issues)
+  ✓ Interop Testing (0 total issues)
+  ✓ Code Generation (0 total issues)
+  
+  Summary: ✓ 0 total issues (applied 1 rule)
+  ✓ All checks passed!
+
 A composed scenario imports its production library through a local alias;
 its name describes the law, not a nonexistent library module. The compiler's
 recorded imports establish its production ownership. The neighboring orphan

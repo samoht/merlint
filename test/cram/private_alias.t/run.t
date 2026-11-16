@@ -68,3 +68,14 @@ checked: no file is refused and none is left unchecked.
   [1]
   $ merlint -r E205 t/core/foo.ml t/app/foo.ml | grep 'Summary'
   Summary: ✓ 0 total issues (applied 1 rule)
+
+A source whose artefact no longer describes it is unread, and nothing types it
+in place: merlint builds both, and each Foo is read from the artefact its own
+library's build wrote, the alias resolved as the compiler resolved it. No file
+is refused and none is left unchecked:
+
+  $ echo '(* edited again *)' >> t/core/foo.ml
+  $ echo '(* edited again *)' >> t/app/foo.ml
+  $ merlint -r E205 t/core/foo.ml t/app/foo.ml 2>&1 | grep -e 'Building' -e 'refused' -e 'could not be checked' -e 'Summary'
+  Building the 2 files above, then analysing them again.
+  Summary: ✓ 0 total issues (applied 1 rule)

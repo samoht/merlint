@@ -315,3 +315,86 @@ unread once, not once per pass:
   ! [merlint.engine] 1 file has no typedtree: a stanza compiles it, but this build tree holds no artefact for it, so the rules that read a typedtree were skipped. A build of the stanza produces one.
   Building the file above, then analysing it again.
   Summary: ✗ 0 total issues (applied 1 rule, 1 file unchecked)
+
+A build tree older than the source has artefacts that describe other sources.
+Built once, then edited so that a library gains a value and one consumer uses
+it, the consumer's artefact no longer describes it, so the consumer is unread
+and nothing is typed in its place: merlint builds it, reads the artefact the
+build wrote, and the finding in the consumer is reported:
+
+  $ rm -rf w && mkdir -p w/dep w/user w/mid w/app
+  $ cat > w/dune-project <<'EOF'
+  > (lang dune 3.0)
+  > EOF
+  $ cat > w/dep/dune <<'EOF'
+  > (library
+  >  (name dep))
+  > EOF
+  $ cat > w/dep/dep.ml <<'EOF'
+  > type t = int
+  > 
+  > let x : t = 1
+  > EOF
+  $ cat > w/user/dune <<'EOF'
+  > (library
+  >  (name user)
+  >  (libraries dep))
+  > EOF
+  $ cat > w/user/user.ml <<'EOF'
+  > let y = Dep.x
+  > EOF
+  $ cat > w/mid/dune <<'EOF'
+  > (library
+  >  (name mid)
+  >  (libraries dep))
+  > EOF
+  $ cat > w/mid/mid.ml <<'EOF'
+  > let y : Dep.t = Dep.x
+  > EOF
+  $ cat > w/app/dune <<'EOF'
+  > (library
+  >  (name app)
+  >  (libraries dep mid))
+  > EOF
+  $ cat > w/app/app.ml <<'EOF'
+  > let w : Dep.t = Mid.y
+  > EOF
+  $ dune build --root w @check 2>/dev/null
+  $ cat > w/dep/dep.ml <<'EOF'
+  > type t = int
+  > 
+  > let x : t = 1
+  > let z : t = 2
+  > EOF
+  $ cat > w/user/user.ml <<'EOF'
+  > let p () = Printf.printf "%d\n" Dep.z
+  > EOF
+  $ merlint -r E205 w/user/user.ml 2>&1 | grep -E 'refused|Building|user.ml:|Summary'
+  Building the file above, then analysing it again.
+    - w/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
+  Summary: ✗ 1 total issue (applied 1 rule)
+
+Every file whose artefact no longer describes it is in that one build, so the
+second pass reads each from an artefact the same build wrote, and none against
+an interface the build replaced:
+
+  $ dune build --root w @check 2>/dev/null
+  $ cat > w/dep/dep.ml <<'EOF'
+  > type t = int
+  > 
+  > let x : t = 1
+  > let z : t = 2
+  > let k : t = 3
+  > EOF
+  $ cat > w/user/user.ml <<'EOF'
+  > let p () = Printf.printf "%d\n" Dep.k
+  > EOF
+  $ cat > w/app/app.ml <<'EOF'
+  > let w : Dep.t = Mid.y
+  > let p () = Printf.printf "%d\n" w
+  > EOF
+  $ merlint -r E205 w/user/user.ml w/app/app.ml 2>&1 | grep -E 'refused|Building|\.ml:|Summary'
+  Building the 2 files above, then analysing them again.
+    - w/app/app.ml:2:11: Consider using Fmt module instead of Printf for better formatting
+    - w/user/user.ml:1:11: Consider using Fmt module instead of Printf for better formatting
+  Summary: ✗ 2 total issues (applied 1 rule)
