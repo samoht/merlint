@@ -51,6 +51,15 @@ val ensure_project_built :
     between {!constructor-Contended} and {!constructor-Broken} is written: both
     exit 1. *)
 
+val compiler_version :
+  ?env:string array ->
+  root:Fpath.t ->
+  _ Eio.Process.mgr ->
+  (string, string) result
+(** [compiler_version ?env ~root mgr] is the version of the [ocamlc] Dune builds
+    [root] with, as [dune exec] resolves it, in the environment [env] less
+    INSIDE_DUNE; [Error] says why it could not be asked. *)
+
 val await_unlocked :
   fs:_ Eio.Path.t ->
   root:Fpath.t ->

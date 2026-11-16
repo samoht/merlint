@@ -964,6 +964,50 @@ let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
   in
   attempt ~was_free:false
 
+(* The first bytes of [file]'s typed tree, when the build tree holds one. *)
+let artefact_header ~fs ~project_root file =
+  match Merlint.Build.cmt_artefact ~root:project_root file with
+  | None -> None
+  | Some (cmt, _) -> (
+      let n = Merlint.Compiler.header_length in
+      match
+        Eio.Path.with_open_in
+          Eio.Path.(fs / cmt)
+          (fun flow -> Eio.Buf_read.(take n (of_flow ~max_size:n flow)))
+      with
+      | header -> Some (Fpath.v cmt, header)
+      | exception (Eio.Io _ | End_of_file) -> None)
+
+(* merlint reads the typed trees of the compiler it was built with and no
+   other's. A tree another compiler built is no tree with errors in it: the
+   run is refused, naming both compilers, before any of it is read as source
+   the typechecker refused. The first of [files] with a typed tree answers
+   for the build tree, which one compiler writes. *)
+let refuse_foreign ~json_output ~fs mgr ~project_root files =
+  match List.find_map (artefact_header ~fs ~project_root) files with
+  | None -> ()
+  | Some (artefact, header) -> (
+      match Merlint.Compiler.foreign Merlint.Compiler.merlint header with
+      | None -> ()
+      | Some magic ->
+          let tree =
+            Merlint.Build.compiler_version ~root:(Fpath.v project_root) mgr
+          in
+          let error =
+            Merlint.Compiler.mismatch Merlint.Compiler.merlint ~artefact ~magic
+              ~tree
+          in
+          if json_output then
+            Json_report.refused ~project_root ~kind:"compiler" ~error
+            |> Json_report.print
+          else begin
+            Fmt.epr "merlint: %s@." error;
+            Fmt.epr
+              "merlint: nothing was analysed, because this merlint cannot read \
+               the typed trees its rules need.@."
+          end;
+          Stdlib.exit Merlint_doc.Exit_status.refused)
+
 (* A file [unread] has no typedtree: nothing said what to type it against, or
    the typechecker refused it, which a build tree older than the source does as
    readily as a source error, since the typecheck reads the dependencies'
@@ -1006,6 +1050,8 @@ let repair_unread ~built ~json_output ~clock ~fs ~load_file ~index ~build_index
       let scopes = List.sort_uniq Fpath.compare scopes in
       ensure_project_built ~json_output ~clock ~fs ~root:(Fpath.v project_root)
         ~scopes ~targets mgr;
+      refuse_foreign ~json_output ~fs mgr ~project_root
+        (List.map Fpath.v unread);
       if
         Merlint.Engine.reads_any ~fs ~load_file ~index:(index ()) ~unread
           ~recovered project_root
@@ -1418,6 +1464,10 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
         (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
     else None
   in
+  refuse_foreign ~json_output ~fs mgr ~project_root
+    (match analyze_set with
+    | Some files -> files
+    | None -> Project_index.source_files ?roots:analyze_roots (build_index ()));
   run_analysis ~domain_mgr ~fs ~load_file ~json_output ?build ?watch ~named
     ~tracked
     ~repair:

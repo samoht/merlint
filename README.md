@@ -81,6 +81,12 @@ $ opam install merlint
   `--build` to have it build them. A file whose typed tree is missing or
   stale has its typed-tree rules skipped, and merlint names each such
   file.
+- The compiler that builds the tree. Merlint reads typed trees with the
+  typer of the compiler it was built with, which reads that compiler's
+  format and no other, as merlin and ocaml-lsp do: OCaml 5.4.0 and 5.4.1
+  share one format, OCaml 5.5 writes another. Build merlint in the switch
+  the tree builds with, or as part of the tree itself; a run over typed
+  trees another compiler wrote is refused and names both compilers.
 
 ## Usage
 
@@ -160,8 +166,10 @@ lies outside the dune root, so there is no `@check` alias to build for
 it; `unselected` means a directory argument, or the dune root when no
 argument is given, holds no OCaml source the root reads, so the run
 would have read nothing there; and `internal` means the fault is
-merlint's own. A refused run has every count at zero and `passed` false,
-because no verdict was computed. All five kinds exit with status `4`,
+merlint's own; `compiler` means another compiler than merlint's wrote the
+typed trees, and `error` names both. A refused run has every count at zero
+and `passed` false, because no verdict was computed. All six kinds exit
+with status `4`,
 and `kind` is the field a caller branches on.
 
 ## Exit status

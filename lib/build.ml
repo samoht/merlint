@@ -159,6 +159,14 @@ let ensure_project_built ?(env = Unix.environment ()) ~root ~scopes ~targets mgr
       | Ok _ -> Ok ()
       | Error msg -> Error (classify msg))
 
+(* [dune exec] runs the compiler of [root]'s context, from the switch, the
+   workspace or a lock directory alike. *)
+let compiler_version ?(env = Unix.environment ()) ~root mgr =
+  Fmt.str "dune exec --root %s -- ocamlc -config-var version"
+    (Filename.quote (Fpath.to_string root))
+  |> Command.run ~env:(own_build env) mgr
+  |> Result.map String.trim
+
 (* Dune's build lock: an [flock] on [_build/.lock], in which dune writes its
    process id once it holds it. *)
 let await_unlocked ~fs ~root ~on_wait =

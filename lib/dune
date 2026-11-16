@@ -15,6 +15,7 @@
   fpath
   merlin-lib.ocaml_parsing
   merlin-lib.ocaml_typing
+  merlin-lib.ocaml_utils
   merlin-lib.utils
   console
   nox-opam
