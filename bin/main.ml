@@ -879,7 +879,11 @@ let report ~fs ~json_output ~fix ~skipped ~repaired ~profiling project_root
    naming the compiler and what it said, or why there is none, and none of
    its findings is reported. *)
 let refuse_unstarted ~json_output ~project_root reader =
-  match Option.bind reader Merlint.Reader.unstarted with
+  let started = function
+    | reader when Lazy.is_val reader -> Some (Lazy.force reader)
+    | _ -> None
+  in
+  match Option.bind (Option.bind reader started) Merlint.Reader.unstarted with
   | None -> ()
   | Some e ->
       let error = Fmt.str "%a" Merlint.Reader.pp_error e in
@@ -1041,11 +1045,13 @@ let with_facts ~fs mgr ~project_root rule_filter k =
   else
     Eio.Switch.run @@ fun sw ->
     let reader =
-      Merlint.Reader.of_build ~sw ~fs mgr ~root:(Fpath.v project_root)
-        ~cache:(Merlint.Reader.cache_dir Sys.getenv_opt)
+      lazy
+        (Merlint.Reader.of_build ~sw ~fs mgr ~root:(Fpath.v project_root)
+           ~cache:(Merlint.Reader.cache_dir Sys.getenv_opt))
     in
     Fun.protect
-      ~finally:(fun () -> Merlint.Reader.stop reader)
+      ~finally:(fun () ->
+        if Lazy.is_val reader then Merlint.Reader.stop (Lazy.force reader))
       (fun () -> k (Some reader))
 
 (* A file [unread] has no facts: no typed tree of its unit describes it, or the
@@ -1089,7 +1095,9 @@ let repair_unread ?reader ~built ~reads_typed_tree ~json_output ~clock ~fs
       if reads_typed_tree then
         refuse_foreign ~json_output ~fs mgr ~project_root
           (List.map Fpath.v unread);
-      if Merlint.Engine.reads_any reader ~load_file ~index:(index ()) ~unread
+      if
+        Merlint.Engine.reads_any (Lazy.force reader) ~load_file
+          ~index:(index ()) ~unread
       then `Built_read
       else `Built_unread
 

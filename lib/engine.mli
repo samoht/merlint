@@ -89,14 +89,17 @@ val run :
   ?tracked:Fpath.t list ->
   ?exclude:string list ->
   ?include_vendored:bool ->
-  ?reader:Reader.t ->
+  ?reader:Reader.t Lazy.t ->
   string ->
   result
 (** [run ~load_file ~filter ?analyze_set ?analyze_roots ~index project_root]
     runs every rule that matches [filter] and returns the issues found. [bail]
     keeps only the first issue in report order. [reader] gives the facts of each
     file's unit ({!Reader.facts}) and the signatures of the units they name
-    ({!Reader.signature}); without it no unit has facts.
+    ({!Reader.signature}); without it no unit has facts. It is forced on the
+    calling domain once [build] has run and the files to analyse are fixed,
+    before any rule runs, so whatever starting it asks of the build sees no file
+    the analysis does not.
 
     [exclude] drops any analyzed file matching one of its globs, relative to
     [project_root] or raw. [analyze_set] narrows file-scoped iteration to

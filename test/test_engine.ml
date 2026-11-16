@@ -85,7 +85,9 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
           ~monorepo:(Fpath.v root) ()
       in
       with_reader env ~filter root @@ fun reader ->
-      Engine.run ~fs ~load_file ~filter ?analyze_set ?watch ?reader ~index root
+      Engine.run ~fs ~load_file ~filter ?analyze_set ?watch
+        ?reader:(Option.map Lazy.from_val reader)
+        ~index root
 
 (* A two-package source root whose [fuzz/] holds a private executable: the shape
    every fuzz and bench directory in a multi-package repository has. Dune

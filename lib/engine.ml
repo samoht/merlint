@@ -366,10 +366,12 @@ let file_view ?profiling ?service ?reader ~load_file ~index ~unbuilt filename =
       Option.map
         (fun reader () ->
           timed_by profiling (Profiling.load ~file:source_filename) (fun () ->
-              facts reader ~index ~contents:content file))
+              facts (Lazy.force reader) ~index ~contents:content file))
         reader
   in
-  let signature = Option.map Reader.signature reader in
+  let signature =
+    Option.map (fun reader -> Reader.signature (Lazy.force reader)) reader
+  in
   File_view.v ?profiling ?service ~filename:source_filename ~content ?facts
     ?signature ()
 
@@ -909,10 +911,13 @@ let outside_data_directories ~load_file ~project_root index requested_set =
 (* The rules over [analyze_set], once [build] has made what they read: the
    set is fixed and nothing has read a typed tree yet, so what the caller
    builds here is what the rules will read, the set's own files and what each
-   enabled project rule says it reads beyond them. *)
-let run_rules ?pool ?profiling ?build ~include_vendored ~project_ctx
+   enabled project rule says it reads beyond them. The reader starts after
+   the build, on this domain, which holds the switch it runs under: the rules
+   on the pool's domains then find it started. *)
+let run_rules ?pool ?profiling ?build ?reader ~include_vendored ~project_ctx
     ~project_root ~enabled_rules analyze_set =
   build_project_reads build enabled_rules project_ctx;
+  Option.iter (fun reader -> ignore (Lazy.force reader : Reader.t)) reader;
   Fs.reset_stats ();
   Probe_events.analysis ~project_root ~files:(List.length analyze_set)
     ~rules:(List.length enabled_rules)
@@ -985,7 +990,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
   in
   let files_analyzed = List.length analyze_set in
   let project_results, file_results =
-    run_rules ?pool ?profiling ?build ~include_vendored ~project_ctx
+    run_rules ?pool ?profiling ?build ?reader ~include_vendored ~project_ctx
       ~project_root ~enabled_rules analyze_set
   in
   log_index_stats idx_value;
