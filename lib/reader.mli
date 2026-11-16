@@ -175,6 +175,19 @@ val unstarted : t -> error option
 (** [unstarted t] is why [t] could not start, once a request has reached it, and
     [None] while it runs or while no request has. *)
 
+type stats = {
+  facts : int;  (** {!facts} answers that were {!Fact.Facts}. *)
+  unusable : int;  (** {!facts} answers that were {!Fact.Unusable}. *)
+  signatures : int;  (** {!signature} answers that were {!Fact.Signature}. *)
+}
+(** The type for how many answers a reader gave its callers, by kind. *)
+
+val stats : t -> stats
+(** [stats t] is how many answers [t] has given since it was made. *)
+
+val pp_stats : stats Fmt.t
+(** [pp_stats] prints stats as [facts=F unusable=U signatures=S]. *)
+
 val stop : t -> unit
 (** [stop t] closes the reader's input and waits for it to exit. It does nothing
     to a reader that did not start. *)

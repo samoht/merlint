@@ -224,7 +224,20 @@ type state =
   | Running of process
   | Unstarted of { error : error; asked : bool Atomic.t }
 
-type t = { state : state; root : Fpath.t; lock : Eio.Mutex.t }
+type counts = {
+  facts_answered : int Atomic.t;
+  unusable_answered : int Atomic.t;
+  signatures_answered : int Atomic.t;
+}
+
+type t = { state : state; root : Fpath.t; lock : Eio.Mutex.t; counts : counts }
+
+let counts () =
+  {
+    facts_answered = Atomic.make 0;
+    unusable_answered = Atomic.make 0;
+    signatures_answered = Atomic.make 0;
+  }
 
 let start ~sw mgr ~root reader =
   let stdin, requests = Eio_unix.pipe sw in
@@ -244,7 +257,30 @@ let start ~sw mgr ~root reader =
         };
     root;
     lock = Eio.Mutex.create ();
+    counts = counts ();
   }
+
+type stats = { facts : int; unusable : int; signatures : int }
+
+let stats t =
+  {
+    facts = Atomic.get t.counts.facts_answered;
+    unusable = Atomic.get t.counts.unusable_answered;
+    signatures = Atomic.get t.counts.signatures_answered;
+  }
+
+let pp_stats ppf s =
+  Fmt.pf ppf "facts=%d unusable=%d signatures=%d" s.facts s.unusable
+    s.signatures
+
+(* Each answer a caller receives, counted by its kind. *)
+let counted t answer =
+  (match answer with
+  | Fact.Facts _ -> Atomic.incr t.counts.facts_answered
+  | Unusable _ -> Atomic.incr t.counts.unusable_answered
+  | Signature _ -> Atomic.incr t.counts.signatures_answered
+  | Failed _ -> ());
+  answer
 
 let unstarted t =
   match t.state with
@@ -283,7 +319,8 @@ let ask ?contents t fields =
 let unit_under t ~root ~artefact ~source ~contents =
   ask ~contents t [ "unit"; root; artefact; source ]
 
-let signature t artefact = ask t [ "signature"; Fpath.to_string artefact ]
+let signature t artefact =
+  counted t (ask t [ "signature"; Fpath.to_string artefact ])
 
 (* The worse of two reasons a candidate could not answer: a partial tree says
    the source does not compile, a stale one that a build would refresh it. *)
@@ -338,15 +375,17 @@ let facts t ?(materialized = []) ~contents source =
         unit_under t ~root:m.root_dir ~artefact:m.cmt ~source:m.source_file
           ~contents)
   in
-  match own @ copies with
-  | [] -> first_answer (catalogue t ~root ~contents file)
-  | candidates -> first_answer candidates
+  counted t
+    (match own @ copies with
+    | [] -> first_answer (catalogue t ~root ~contents file)
+    | candidates -> first_answer candidates)
 
 let unstarted_reader ~root error =
   {
     state = Unstarted { error; asked = Atomic.make false };
     root;
     lock = Eio.Mutex.create ();
+    counts = counts ();
   }
 
 let of_build ~sw ~fs mgr ~root ~cache =

@@ -244,6 +244,11 @@ let unread_files ~index ~analyzed ~unclaimed ~project_ctx =
 (* The whole-repo index builders are meant to run a handful of times per
    analysis (roughly once per project rule). A count orders of magnitude higher
    means one is being recomputed inside a per-file or per-stanza loop. *)
+let log_reader_stats reader =
+  if Lazy.is_val reader then
+    Log.info (fun m ->
+        m "Reader stats: %a" Reader.pp_stats (Reader.stats (Lazy.force reader)))
+
 let log_index_stats index =
   match Project_index.scan_stats index with
   | [] -> ()
@@ -1036,6 +1041,7 @@ let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
   Fun.protect
     ~finally:(fun () ->
       log_fs_stats ();
+      Option.iter log_reader_stats reader;
       Merlin.close backend)
     (fun () ->
       analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
