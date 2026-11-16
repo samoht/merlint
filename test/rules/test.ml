@@ -140,6 +140,7 @@ let () =
       Test_e962.suite;
       Test_e963.suite;
       Test_e964.suite;
+      Test_e965.suite;
       Test_script.suite;
       Test_dep_deps.suite;
       Test_interop.suite;

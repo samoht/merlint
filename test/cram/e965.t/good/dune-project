@@ -1,0 +1,9 @@
+(lang dune 3.21)
+
+(name root)
+
+; The workspace's own package: it builds nothing and installs nothing, and its
+; depends are what the workspace needs from outside it.
+(package
+ (name root)
+ (allow_empty))

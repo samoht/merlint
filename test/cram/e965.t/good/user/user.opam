@@ -1,0 +1,3 @@
+opam-version: "2.0"
+synopsis: "Published on its own"
+depends: [ "ocaml" "dune" "tool" {with-test} ]
