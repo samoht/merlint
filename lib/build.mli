@@ -84,6 +84,10 @@ val await_unlocked :
     called once with the process id dune wrote in the lock, when it did. A
     cancelled wait answers at the cancel and holds nothing. *)
 
+val typed_tree : root:string -> Fpath.t -> Fpath.t option
+(** [typed_tree ~root file] is the [.cmt] or [.cmti] file [root]'s build wrote
+    for [file], and [None] when there is none. It reads nothing of it. *)
+
 val cmt_artefact :
   root:string ->
   Fpath.t ->

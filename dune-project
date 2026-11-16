@@ -19,6 +19,7 @@
   ocaml
   bytesrw
   cmdliner
+  cstruct
   eio
   eio-fs
   merlin
@@ -27,6 +28,7 @@
   fpath
   logs
   fmt
+  optint
   base-unix
   astring
   nox-sexp

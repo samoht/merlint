@@ -942,15 +942,16 @@ module In = struct
     i.pos <- i.pos + 1;
     Char.code c
 
-  (* A natural fits in an OCaml int: nine bytes of seven bits. *)
-  let nat i =
-    let rec go acc shift =
-      if shift > 56 then malformed "an integer too long" i.pos;
-      let b = byte i in
-      let acc = acc lor ((b land 0x7f) lsl shift) in
-      if b land 0x80 = 0 then acc else go acc (shift + 7)
-    in
-    go 0 0
+  (* A natural fits in an OCaml int: nine bytes of seven bits. The loop takes
+     [i] as an argument rather than closing over it, so reading a natural
+     allocates nothing. *)
+  let rec nat_from i acc shift =
+    if shift > 56 then malformed "an integer too long" i.pos;
+    let b = byte i in
+    let acc = acc lor ((b land 0x7f) lsl shift) in
+    if b land 0x80 = 0 then acc else nat_from i acc (shift + 7)
+
+  let nat i = nat_from i 0 0
 
   let int i =
     let z = nat i in

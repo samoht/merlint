@@ -917,12 +917,13 @@ let outside_data_directories ~load_file ~project_root index requested_set =
    set is fixed and nothing has read a typed tree yet, so what the caller
    builds here is what the rules will read, the set's own files and what each
    enabled project rule says it reads beyond them. The reader starts after
-   the build, on this domain, which holds the switch it runs under: the rules
-   on the pool's domains then find it started. *)
-let run_rules ?pool ?profiling ?build ?reader ~include_vendored ~project_ctx
-    ~project_root ~enabled_rules analyze_set =
+   the build, on this domain, which holds the switch it runs under, as many
+   processes of it as the run has domains: the rules on the pool's domains
+   then find it started, and none waits for another's answer. *)
+let run_rules ?pool ?profiling ?build ?reader ~width ~include_vendored
+    ~project_ctx ~project_root ~enabled_rules analyze_set =
   build_project_reads build enabled_rules project_ctx;
-  Option.iter (fun reader -> ignore (Lazy.force reader : Reader.t)) reader;
+  Option.iter (fun reader -> Reader.widen (Lazy.force reader) width) reader;
   Fs.reset_stats ();
   Probe_events.analysis ~project_root ~files:(List.length analyze_set)
     ~rules:(List.length enabled_rules)
@@ -930,12 +931,12 @@ let run_rules ?pool ?profiling ?build ?reader ~include_vendored ~project_ctx
   run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
     ~project_root ~enabled_rules analyze_set
 
-(* [k pool service], with the pool a run over [files] files spreads its rules
-   on and the domain its source parses run on. Each domain of a pool takes part
-   in every stop-the-world minor collection while it lives, so the pool is as
-   wide as the files, at most {!Fs.default_domain_count}, and absent when there
-   is one file or no [domain_mgr]: then the rules and the parses run on the
-   calling domain. *)
+(* [k ~width pool service], with the pool a run over [files] files spreads its
+   rules on, [width] its domains, and the domain its source parses run on. Each
+   domain of a pool takes part in every stop-the-world minor collection while
+   it lives, so the pool is as wide as the files, at most
+   {!Fs.default_domain_count}, and absent when there is one file or no
+   [domain_mgr]: then the rules and the parses run on the calling domain. *)
 let with_pool ?domain_mgr ~files k =
   match domain_mgr with
   | Some dm when files > 1 ->
@@ -945,8 +946,9 @@ let with_pool ?domain_mgr ~files k =
           (* The pool's domains run the rules; the source parses they force
              run on one more domain, so a parse waiting for the compiler-libs
              lock suspends its fiber rather than stopping a rule domain. *)
-          k (Some pool) (Some (Merlin.Cl_lock.Service.v ~sw dm)))
-  | Some _ | None -> k None None
+          k ~width:domain_count (Some pool)
+            (Some (Merlin.Cl_lock.Service.v ~sw dm)))
+  | Some _ | None -> k ~width:1 None None
 
 (* The imports the rules ask of [backend], of a unit and of an object
    directory, by the paths the index names. *)
@@ -981,7 +983,8 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
     |> drop_excluded_files ~project_root ~exclude
   in
   let unbuilt = unbuilt ~project_root idx_value in
-  with_pool ?domain_mgr ~files:(List.length analyze_set) @@ fun pool service ->
+  with_pool ?domain_mgr ~files:(List.length analyze_set)
+  @@ fun ~width pool service ->
   let _config, project_ctx, enabled_rules, reading =
     setup_analysis ~filter ~analyze_set ?watch
       ?named:(Option.map (drop_excluded_files ~project_root ~exclude) named)
@@ -995,8 +998,8 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
   in
   let files_analyzed = List.length analyze_set in
   let project_results, file_results =
-    run_rules ?pool ?profiling ?build ?reader ~include_vendored ~project_ctx
-      ~project_root ~enabled_rules analyze_set
+    run_rules ?pool ?profiling ?build ?reader ~width ~include_vendored
+      ~project_ctx ~project_root ~enabled_rules analyze_set
   in
   log_index_stats idx_value;
   (* Unclaimed first: a file no stanza compiles is that set's to report, and

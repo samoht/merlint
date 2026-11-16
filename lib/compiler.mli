@@ -38,6 +38,13 @@ val header_length : int
 (** [header_length] is the number of leading bytes of an artefact that
     {!foreign} reads. *)
 
+val typed_tree_magic : (int -> int -> string option) -> string option
+(** [typed_tree_magic read] is the magic number of the typed tree an artefact
+    holds, such as ["Caml1999T036"], where [read off len] is the artefact's
+    [len] bytes at offset [off] and [None] past its end. A [.cmt] or [.cmti]
+    that starts with its unit's interface has the typed tree after it. It is
+    [None] when the artefact holds no typed tree. *)
+
 val foreign : t -> string -> string option
 (** [foreign t header] is the magic number of the typed tree whose first bytes
     are [header] when another compiler than [t] wrote it, and [None] when [t]

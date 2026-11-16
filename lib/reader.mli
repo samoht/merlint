@@ -118,20 +118,39 @@ val install :
     one finds a whole reader or none, and two runs that both compile leave one
     of their two equal readers. *)
 
+val lookup :
+  fs:Eio.Fs.dir_ty Eio.Path.t -> cache:Fpath.t -> string -> Fpath.t option
+(** [lookup ~fs ~cache magic] is the reader [cache] holds for typed trees that
+    start with [magic]: the path of the key {!Key.v}[ c (Source.v c)] of a
+    compiler [c] writing [magic], when a file is there. It runs nothing and asks
+    no build which compiler it uses: whether the file is a whole reader of that
+    key is for the reader to answer. *)
+
 (** {1:run Running a reader} *)
 
 type t
-(** The type for a running reader: one process, asked one unit at a time. *)
+(** The type for the readers of a run: processes of one reader, each asked one
+    unit at a time. *)
 
 val start : sw:Eio.Switch.t -> _ Eio.Process.mgr -> root:Fpath.t -> Fpath.t -> t
-(** [start ~sw mgr ~root reader] starts the reader at [reader] for the project
-    at [root], against which it resolves the source a unit records. It stops
-    when [sw] finishes or {!stop} is called. *)
+(** [start ~sw mgr ~root reader] starts one process of the reader at [reader]
+    for the project at [root], against which it resolves the source a unit
+    records. Its processes stop when [sw] finishes or {!stop} is called. *)
+
+val widen : t -> int -> unit
+(** [widen t n] starts processes of [t]'s reader until [n] run. A request takes
+    a process nothing else is asking, so [n] requests made at once are answered
+    at once. It runs on the domain that started [t], whose switch the processes
+    run under, and does nothing to a reader that did not start. *)
+
+val readers : t -> int
+(** [readers t] is the number of processes [t] runs: [0] when it did not start.
+*)
 
 val signature : t -> Fpath.t -> Fact.answer
 (** [signature t artefact] is the reader's answer for the [.cmti] or [.cmt] file
     [artefact]: the {!Fact.Signature} its unit exports, whatever source it
-    records. Callers in several fibers or domains are served one at a time. *)
+    records. *)
 
 val facts :
   t -> ?materialized:Fpath.t list -> contents:string -> Fpath.t -> Fact.answer
@@ -151,19 +170,23 @@ val facts :
 
     When none answers, the reason is the worst of theirs: {!Fact.Partial}, then
     {!Fact.Stale}, then {!Fact.Absent}, which is also the answer when the build
-    wrote none. Callers in several fibers or domains are served one at a time.
-*)
+    wrote none. *)
 
 val of_build :
   sw:Eio.Switch.t ->
   fs:Eio.Fs.dir_ty Eio.Path.t ->
+  ?magic:string ->
   _ Eio.Process.mgr ->
   root:Fpath.t ->
   cache:Fpath.t option ->
   t
-(** [of_build ~sw ~fs mgr ~root ~cache] is the reader of the compiler Dune
-    builds [root] with ({!Build.compiler}), {!install}ed in [cache] with
-    {!compile} and {!start}ed. [cache] is {!cache_dir} of the environment.
+(** [of_build ~sw ~fs ?magic mgr ~root ~cache] is the reader of [root]'s typed
+    trees, {!start}ed. [magic] is their format, read from one of them, when the
+    build wrote any: the reader [cache] holds for it ({!lookup}) starts without
+    asking Dune anything, once its first answer identifies it as that key.
+    Otherwise it is the reader of the compiler Dune builds [root] with
+    ({!Build.compiler}), {!install}ed in [cache] with {!compile}. [cache] is
+    {!cache_dir} of the environment.
 
     When no reader can be started, because there is no cache, Dune cannot say
     which compiler it uses or that compiler refuses the reader, the result

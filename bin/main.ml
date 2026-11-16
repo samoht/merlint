@@ -993,6 +993,25 @@ let artefact_header ~fs ~project_root file =
       | header -> Some (Fpath.v cmt, header)
       | exception (Eio.Io _ | End_of_file) -> None)
 
+(* The format of the typed tree in [artefact], read in a few bytes per value
+   its interface carries before it. *)
+let typed_tree_magic ~fs artefact =
+  match
+    Eio.Path.with_open_in
+      Eio.Path.(fs / Fpath.to_string artefact)
+      (fun file ->
+        Merlint.Compiler.typed_tree_magic (fun off len ->
+            let buf = Cstruct.create len in
+            match
+              Eio.File.pread_exact file ~file_offset:(Optint.Int63.of_int off)
+                [ buf ]
+            with
+            | () -> Some (Cstruct.to_string buf)
+            | exception End_of_file -> None))
+  with
+  | magic -> magic
+  | exception Eio.Io _ -> None
+
 (* merlint reads the typed trees of the compiler it was built with and no
    other's. A tree another compiler built is no tree with errors in it: the
    run is refused, naming both compilers, before any of it is read as source
@@ -1037,16 +1056,26 @@ let enables rule_filter p =
     Merlint.Data.all_rules
 
 (* The rules read a unit's facts from the reader the tree's own compiler
-   compiled; a run that enables a rule starts it. A reader that could not
-   start fails only the runs in which a rule asks it for facts:
+   compiled; a run that enables a rule starts it, once the build has run. The
+   format of the first of [typed_files] with a typed tree names the reader the
+   cache holds for the tree, which the build need not be asked for. A reader
+   that could not start fails only the runs in which a rule asks it for facts:
    {!refuse_unstarted}. *)
-let with_facts ~fs mgr ~project_root rule_filter k =
+let with_facts ~fs mgr ~project_root ~typed_files rule_filter k =
   if not (enables rule_filter (Fun.const true)) then k None
   else
     Eio.Switch.run @@ fun sw ->
     let reader =
       lazy
-        (Merlint.Reader.of_build ~sw ~fs mgr ~root:(Fpath.v project_root)
+        (let magic =
+           List.find_map
+             (fun file ->
+               Option.bind
+                 (Merlint.Build.typed_tree ~root:project_root file)
+                 (typed_tree_magic ~fs))
+             (Lazy.force typed_files)
+         in
+         Merlint.Reader.of_build ~sw ~fs ?magic mgr ~root:(Fpath.v project_root)
            ~cache:(Merlint.Reader.cache_dir Sys.getenv_opt))
     in
     Fun.protect
@@ -1467,6 +1496,20 @@ let index_is_partial ~monorepo = function
   | None -> false
   | Some roots -> not (List.exists (root_covers ~monorepo) roots)
 
+(* The files whose typed trees answer for the run's tree: the ones named, or
+   every source of the index. *)
+let typed_files ?analyze_set ?analyze_roots build_index =
+  lazy
+    (match analyze_set with
+    | Some files -> files
+    | None -> Project_index.source_files ?roots:analyze_roots (build_index ()))
+
+(* The build a run makes before it reads anything, when asked to. *)
+let warm_up ~build mgr ~json_output ~clock ~fs ~project_root ~build_scopes =
+  if build then
+    Some (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
+  else None
+
 let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
     ?(show_profile = false) ?(build = false) ?(bail = false)
     ?(include_vendored = false) ?(json_output = false)
@@ -1502,18 +1545,13 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
       ~installed ~index_roots
   in
   let build =
-    if build then
-      Some
-        (build_project mgr ~json_output ~clock ~fs ~project_root ~build_scopes)
-    else None
+    warm_up ~build mgr ~json_output ~clock ~fs ~project_root ~build_scopes
   in
   let reads_typed_tree = enables rule_filter Merlint.Rule.reads_typed_tree in
+  let typed_files = typed_files ?analyze_set ?analyze_roots build_index in
   if reads_typed_tree then
-    refuse_foreign ~json_output ~fs mgr ~project_root
-      (match analyze_set with
-      | Some files -> files
-      | None -> Project_index.source_files ?roots:analyze_roots (build_index ()));
-  with_facts ~fs mgr ~project_root rule_filter @@ fun reader ->
+    refuse_foreign ~json_output ~fs mgr ~project_root (Lazy.force typed_files);
+  with_facts ~fs mgr ~project_root ~typed_files rule_filter @@ fun reader ->
   run_analysis ~domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~named ~tracked
     ~repair:

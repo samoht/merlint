@@ -195,12 +195,17 @@ let await_unlocked ~fs ~root ~on_wait =
    Whether an artefact still describes its source is {!Merlin.Cmt}'s to answer,
    so a rebuild decision here and a rule's reading of the same artefact cannot
    disagree about which files a run actually examined. *)
+let typed_tree ~root file =
+  match Merlin.Project.cmt ~root_dir:root (Fpath.to_string file) with
+  | Some cmt when Sys.file_exists cmt -> Some (Fpath.v cmt)
+  | Some _ | None -> None
+
 let cmt_artefact ~root file =
-  let file = Fpath.to_string file in
-  match Merlin.Project.cmt ~root_dir:root file with
-  | None -> None
-  | Some cmt when not (Sys.file_exists cmt) -> None
-  | Some cmt -> Some (cmt, Merlin.Cmt.status ~root_dir:root file)
+  Option.map
+    (fun cmt ->
+      ( Fpath.to_string cmt,
+        Merlin.Cmt.status ~root_dir:root (Fpath.to_string file) ))
+    (typed_tree ~root file)
 
 let materialized_artefacts ~root ~index file =
   Project_index.materialized_source_files index (Fpath.v file)

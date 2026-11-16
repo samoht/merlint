@@ -212,16 +212,42 @@ let install ~fs mgr ~cache ~(compile : compile) compiler source =
       ~reader:Eio.Path.(fs / Fpath.to_string path)
       ~build source
 
+(* The readers this merlint compiles for a compiler writing [magic]: one per
+   shim, since the compiler's version picks the shim and the version is what
+   the lookup does not know. *)
+let lookup ~fs ~cache magic =
+  List.find_map
+    (fun ((major, minor), _) ->
+      let compiler =
+        Compiler.v ~version:(Fmt.str "%d.%d" major minor) ~cmt_magic:magic
+      in
+      let path =
+        Fpath.(cache // Key.path (Key.v compiler (Source.v compiler)))
+      in
+      if Eio.Path.is_file Eio.Path.(fs / Fpath.to_string path) then Some path
+      else None)
+    shims
+
 type process = {
   await : unit -> Eio.Process.exit_status;
   requests : Eio_unix.sink_ty Eio.Resource.t;
   answers : Eio.Buf_read.t;
 }
 
+(* The readers of a run: each request takes an idle one and puts it back once
+   answered, so as many requests are answered at once as readers run. Readers
+   are spawned under the switch of the domain that started the first, and
+   only there. *)
+type pool = {
+  spawn : unit -> process;
+  idle : process Eio.Stream.t;
+  mutable all : process list;
+}
+
 (* A reader that could not start answers every request [Failed], and records
    that one reached it. *)
 type state =
-  | Running of process
+  | Running of pool
   | Unstarted of { error : error; asked : bool Atomic.t }
 
 type counts = {
@@ -230,7 +256,7 @@ type counts = {
   signatures_answered : int Atomic.t;
 }
 
-type t = { state : state; root : Fpath.t; lock : Eio.Mutex.t; counts : counts }
+type t = { state : state; root : Fpath.t; counts : counts }
 
 let counts () =
   {
@@ -239,7 +265,7 @@ let counts () =
     signatures_answered = Atomic.make 0;
   }
 
-let start ~sw mgr ~root reader =
+let spawn ~sw mgr reader () =
   let stdin, requests = Eio_unix.pipe sw in
   let answers, stdout = Eio_unix.pipe sw in
   let process =
@@ -248,17 +274,30 @@ let start ~sw mgr ~root reader =
   Eio.Flow.close stdin;
   Eio.Flow.close stdout;
   {
-    state =
-      Running
-        {
-          await = (fun () -> Eio.Process.await process);
-          requests :> Eio_unix.sink_ty Eio.Resource.t;
-          answers = Eio.Buf_read.of_flow ~max_size:max_int answers;
-        };
-    root;
-    lock = Eio.Mutex.create ();
-    counts = counts ();
+    await = (fun () -> Eio.Process.await process);
+    requests :> Eio_unix.sink_ty Eio.Resource.t;
+    answers = Eio.Buf_read.of_flow ~max_size:max_int answers;
   }
+
+let start ~sw mgr ~root reader =
+  let spawn = spawn ~sw mgr reader in
+  let first = spawn () in
+  let idle = Eio.Stream.create max_int in
+  Eio.Stream.add idle first;
+  { state = Running { spawn; idle; all = [ first ] }; root; counts = counts () }
+
+let readers t =
+  match t.state with Running p -> List.length p.all | Unstarted _ -> 0
+
+let widen t n =
+  match t.state with
+  | Unstarted _ -> ()
+  | Running p ->
+      for _ = List.length p.all + 1 to n do
+        let process = p.spawn () in
+        p.all <- process :: p.all;
+        Eio.Stream.add p.idle process
+      done
 
 type stats = { facts : int; unusable : int; signatures : int }
 
@@ -287,34 +326,42 @@ let unstarted t =
   | Running _ -> None
   | Unstarted { error; asked } -> if Atomic.get asked then Some error else None
 
-(* A request is its fields on a line, followed by [contents] when it carries
-   the bytes merlint reads for a source, the line then ending with their
-   length. *)
-let ask ?contents t fields =
+(* One request to one reader, which nothing else asks meanwhile. A request is
+   its fields on a line, followed by [contents] when it carries the bytes
+   merlint reads for a source, the line then ending with their length. *)
+let exchange ?contents p fields =
   let fields =
     match contents with
     | None -> fields
     | Some c -> fields @ [ string_of_int (String.length c) ]
   in
+  Eio.Flow.copy_string (String.concat "\t" fields ^ "\n") p.requests;
+  Option.iter (fun c -> Eio.Flow.copy_string c p.requests) contents;
+  match
+    Fact_codec.body_length
+      (Eio.Buf_read.take Fact_codec.header_length p.answers)
+  with
+  | Ok n -> (
+      match Fact_codec.decode (Eio.Buf_read.take n p.answers) with
+      | Ok answer -> answer
+      | Error reason ->
+          Failed ("an answer of the reader is malformed: " ^ reason))
+  | Error reason -> Fact.Failed reason
+  | exception End_of_file -> Fact.Failed "the reader exited"
+
+(* A cancelled request would leave its reader mid-answer, so the exchange
+   finishes before the cancellation is seen, as the reader is still running.
+   A reader that raised is in no known state and is not asked again. *)
+let ask ?contents t fields =
   match t.state with
   | Unstarted { error; asked } ->
       Atomic.set asked true;
       Fmt.kstr (fun s -> Fact.Failed s) "%a" pp_error error
-  | Running p -> (
-      Eio.Mutex.use_rw ~protect:true t.lock @@ fun () ->
-      Eio.Flow.copy_string (String.concat "\t" fields ^ "\n") p.requests;
-      Option.iter (fun c -> Eio.Flow.copy_string c p.requests) contents;
-      match
-        Fact_codec.body_length
-          (Eio.Buf_read.take Fact_codec.header_length p.answers)
-      with
-      | Ok n -> (
-          match Fact_codec.decode (Eio.Buf_read.take n p.answers) with
-          | Ok answer -> answer
-          | Error reason ->
-              Failed ("an answer of the reader is malformed: " ^ reason))
-      | Error reason -> Fact.Failed reason
-      | exception End_of_file -> Fact.Failed "the reader exited")
+  | Running pool ->
+      let p = Eio.Stream.take pool.idle in
+      let answer = Eio.Cancel.protect (fun () -> exchange ?contents p fields) in
+      Eio.Stream.add pool.idle p;
+      answer
 
 let unit_under t ~root ~artefact ~source ~contents =
   ask ~contents t [ "unit"; root; artefact; source ]
@@ -384,12 +431,52 @@ let unstarted_reader ~root error =
   {
     state = Unstarted { error; asked = Atomic.make false };
     root;
-    lock = Eio.Mutex.create ();
     counts = counts ();
   }
 
-let of_build ~sw ~fs mgr ~root ~cache =
-  let installed =
+let stop t =
+  match t.state with
+  | Unstarted _ -> ()
+  | Running pool ->
+      List.iter
+        (fun p ->
+          Eio.Flow.close p.requests;
+          ignore (p.await ()))
+        pool.all
+
+(* A reader the cache holds is the one asked for when its first answer is the
+   key its path names; anything else there, a reader cut short or of another
+   key, is stopped and compiled again. *)
+let cached ~sw ~fs mgr ~root ~cache magic =
+  match lookup ~fs ~cache magic with
+  | None -> None
+  | Some path -> (
+      match start ~sw mgr ~root path with
+      | exception Eio.Io _ -> None
+      | t -> (
+          let key = magic ^ "/" ^ Fpath.basename path in
+          let identity =
+            match t.state with
+            | Unstarted _ -> None
+            | Running pool -> (
+                let p = Eio.Stream.take pool.idle in
+                Eio.Flow.copy_string "identify\n" p.requests;
+                match Eio.Buf_read.line p.answers with
+                | line ->
+                    Eio.Stream.add pool.idle p;
+                    Some line
+                | exception (End_of_file | Eio.Io _ | Failure _) -> None)
+          in
+          match identity with
+          | Some line when String.equal line key ->
+              Log.info (fun m -> m "the cache holds the reader %s" key);
+              Some t
+          | Some _ | None ->
+              stop t;
+              None))
+
+let of_build ~sw ~fs ?magic mgr ~root ~cache =
+  let installed () =
     match cache with
     | None -> Error No_cache
     | Some cache -> (
@@ -400,13 +487,12 @@ let of_build ~sw ~fs mgr ~root ~cache =
               ~compile:(compile mgr ~root ~compiler)
               compiler (Source.v compiler))
   in
-  match installed with
-  | Ok reader -> start ~sw mgr ~root reader
-  | Error error -> unstarted_reader ~root error
-
-let stop t =
-  match t.state with
-  | Unstarted _ -> ()
-  | Running p ->
-      Eio.Flow.close p.requests;
-      ignore (p.await ())
+  match
+    Option.bind cache (fun cache ->
+        Option.bind magic (cached ~sw ~fs mgr ~root ~cache))
+  with
+  | Some t -> t
+  | None -> (
+      match installed () with
+      | Ok reader -> start ~sw mgr ~root reader
+      | Error error -> unstarted_reader ~root error)

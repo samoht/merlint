@@ -6,6 +6,7 @@
   merlin
   merlint_doc
   cmdliner
+  cstruct
   eio
   eio_main
   unix
@@ -16,6 +17,7 @@
   nox-json
   console
   console-eio
+  optint
   version
   project-index
   project-index.code
