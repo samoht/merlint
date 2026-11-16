@@ -9,7 +9,7 @@ module Codec = Merlint.Fact_codec
    byte, then the empty table of type nodes. Its header is the magic, then the
    body's length, 4, in sixteen hexadecimal digits. *)
 let failed_x = "\x02\x01x\x00"
-let failed_x_header = "merlint-facts-10000000000000004"
+let failed_x_header = "merlint-facts-20000000000000004"
 
 let test_encode_failed () =
   Alcotest.(check string)
@@ -48,7 +48,7 @@ let test_encode_facts () =
   let body = unreachable_body "\x01\x07\x07" in
   Alcotest.(check string)
     "bytes"
-    ("merlint-facts-1000000000000001c" ^ body)
+    ("merlint-facts-2000000000000001c" ^ body)
     (Codec.encode (facts_of_eval e))
 
 let test_decode () =
@@ -71,11 +71,24 @@ let test_refused_header () =
   in
   Alcotest.(check bool)
     "another magic" true
-    (refused ("merlint-facts-2" ^ String.make 16 '0'));
-  Alcotest.(check bool) "short" true (refused "merlint-facts-1");
+    (refused ("merlint-facts-1" ^ String.make 16 '0'));
+  Alcotest.(check bool) "short" true (refused "merlint-facts-2");
   Alcotest.(check bool)
     "not hexadecimal" true
-    (refused ("merlint-facts-1" ^ String.make 16 'z'))
+    (refused ("merlint-facts-2" ^ String.make 16 'z'))
+
+(* [Signature] (3) of one item: [Value] (0) of the identifier [x], its name as
+   its length 1 and its byte, stamp 0 and scope [Local] (0), then its value: of
+   type node 7, [Plain] (0). Then the table: one node, 7, described as [Nil]
+   (7). A body of 12 bytes: 0c. *)
+let test_encode_signature () =
+  let x = { F.Ident.name = "x"; stamp = 0; scope = Local } in
+  let value = { F.Value.type_ = F.Type.v 7 Nil; kind = Plain } in
+  Alcotest.(check string)
+    "bytes"
+    ("merlint-facts-2000000000000000c" ^ "\x03\x01\x00\x01x\x00\x00\x07\x00"
+   ^ "\x01\x07\x07")
+    (Codec.encode (F.Signature [ Value (x, value) ]))
 
 (* A body that is not one answer is refused, each for its own reason. A decoder
    that trusted its input would read past the end, build a node with no
@@ -86,7 +99,7 @@ let test_refused_body () =
     | Error _ -> ()
     | Ok _ -> Alcotest.failf "%s: decoded" name
   in
-  refused "constructor out of range" "\x03";
+  refused "constructor out of range" "\x04";
   refused "bytes missing" "\x02\x05x\x00";
   refused "bytes left over" (failed_x ^ "\x00");
   refused "a node not in the table" (unreachable_body "\x00");
@@ -125,6 +138,7 @@ let suite =
     [
       Alcotest.test_case "encoded failure" `Quick test_encode_failed;
       Alcotest.test_case "encoded facts" `Quick test_encode_facts;
+      Alcotest.test_case "encoded signature" `Quick test_encode_signature;
       Alcotest.test_case "decode" `Quick test_decode;
       Alcotest.test_case "refused headers" `Quick test_refused_header;
       Alcotest.test_case "refused bodies" `Quick test_refused_body;
