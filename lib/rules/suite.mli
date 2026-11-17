@@ -1,6 +1,6 @@
 (** Queries of a unit's facts for test-suite definitions and references. *)
 
-type binding = { loc : Merlin.Location.t; name : string option; empty : bool }
+type binding = { loc : Loc.t; name : string option; empty : bool }
 (** One [(name, cases)] suite a test module's top-level [suite] declares. [loc]
     is where that suite is written: the whole [let] for a module declaring a
     single pair, the element's own expression for a module declaring a list of
@@ -18,7 +18,7 @@ val bindings : filename:string -> File_view.t -> binding list
     the pair alone reported no suite at all for the list, which is a silent
     absence in every rule that asks. *)
 
-val empty : filename:string -> File_view.t -> Merlin.Location.t option
+val empty : filename:string -> File_view.t -> Loc.t option
 (** [empty ~filename view] returns the location of an empty top-level [suite]
     binding, if present. *)
 

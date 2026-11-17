@@ -192,8 +192,7 @@ let check_path ctx ~root ~doc path cite =
 let issue ~doc ~display line problem =
   let file = Fpath.to_string (Loc.current_dir_relative doc) in
   let loc =
-    Merlin.Location.v ~file ~start_line:line ~start_col:0 ~end_line:line
-      ~end_col:0
+    Loc.v ~file ~start_line:line ~start_col:0 ~end_line:line ~end_col:0
   in
   Issue.v ~loc { file = display; line; problem }
 

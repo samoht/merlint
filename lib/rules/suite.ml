@@ -1,4 +1,4 @@
-type binding = { loc : Merlin.Location.t; name : string option; empty : bool }
+type binding = { loc : Loc.t; name : string option; empty : bool }
 type expected = Alcotest | Alcobar
 
 let rec strip_open (expr : Fact.Expression.t) =

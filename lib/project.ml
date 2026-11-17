@@ -1,8 +1,22 @@
 (** Project root discovery *)
 
-let start_dir = Merlin.Project.start_dir
-let walk_up = Merlin.Project.walk_up
-let root = Merlin.Project.root
+let start_dir path =
+  if Sys.file_exists path && Sys.is_directory path then path
+  else if Sys.file_exists path then Filename.dirname path
+  else Sys.getcwd ()
+
+let walk_up ~f ~init start =
+  let rec go current acc =
+    let acc = f current acc in
+    let parent = Filename.dirname current in
+    if parent = current then acc else go parent acc
+  in
+  go start init
+
+let root path =
+  Option.value ~default:(Sys.getcwd ())
+    (Dune.Root.invoked_dir (Dune.Root.invocation ()) path)
+
 let file_exists path = Sys.file_exists (Fpath.to_string path)
 
 let workspace_root_and_configs path =

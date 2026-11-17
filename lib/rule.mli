@@ -207,7 +207,7 @@ module Run : sig
   val message : result -> string
   (** [message result] renders the issue message without its source location. *)
 
-  val location : result -> Merlin.Location.t option
+  val location : result -> Loc.t option
   (** [location result] returns location. *)
 
   val measure : result -> int option

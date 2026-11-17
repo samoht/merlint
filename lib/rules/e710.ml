@@ -72,8 +72,8 @@ let check (ctx : Context.project) =
       if found then None
       else
         let loc =
-          Merlin.Location.v ~file:(Fpath.to_string file) ~start_line:1
-            ~start_col:0 ~end_line:1 ~end_col:0
+          Loc.v ~file:(Fpath.to_string file) ~start_line:1 ~start_col:0
+            ~end_line:1 ~end_col:0
         in
         Some
           (Issue.v ~loc

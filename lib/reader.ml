@@ -410,19 +410,20 @@ let facts t ?(materialized = []) ~contents source =
   let root = Fpath.to_string t.root in
   let file = Fpath.to_string source in
   let own =
-    match Merlin.Project.cmt_with_root ~root_dir:root file with
+    match Artefact.cmt ~root:t.root source with
     | None -> []
     | Some (root, artefact) ->
+        let root = Fpath.to_string root
+        and artefact = Fpath.to_string artefact in
         [ (fun () -> unit_under t ~root ~artefact ~source:file ~contents) ]
   in
   let copies =
-    List.concat_map
-      (fun target ->
-        Merlin.Project.materialized_cmts ~source:file ~root_dir:root
-          (Fpath.to_string target))
-      materialized
-    |> List.map (fun (m : Merlin.Project.materialized_cmt) () ->
-        unit_under t ~root:m.root_dir ~artefact:m.cmt ~source:m.source_file
+    List.concat_map (Artefact.copies ~source ~root:t.root) materialized
+    |> List.map (fun (copy : Artefact.copy) () ->
+        unit_under t
+          ~root:(Fpath.to_string copy.root)
+          ~artefact:(Fpath.to_string copy.cmt)
+          ~source:(Fpath.to_string copy.source)
           ~contents)
   in
   counted t

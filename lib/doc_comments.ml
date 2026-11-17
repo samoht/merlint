@@ -1,15 +1,14 @@
-type comment = { text : string; loc : Merlin.Location.t; offset : int }
+type comment = { text : string; loc : Loc.t; offset : int }
 type t = { by_range : (int * int, comment) Hashtbl.t }
 
-let position (p : Fact.position) =
-  { Merlin.Location.line = p.line; col = p.col }
+let position (p : Fact.position) = { Loc.line = p.line; col = p.col }
 
 let comment ~filename (d : Fact.Doc.t) =
   {
     text = d.text;
     loc =
       {
-        Merlin.Location.file = filename;
+        Loc.file = filename;
         start = position d.loc.start;
         end_ = position d.loc.stop;
       };

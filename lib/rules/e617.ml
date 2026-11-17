@@ -39,8 +39,8 @@ let extract_suite_name_of_expr (expr : F.Expression.t) =
 let suite_issue ~filename ~expected_name
     ((suite_name, name_loc) : string * F.loc) =
   let loc =
-    Merlin.Location.v ~file:filename ~start_line:name_loc.F.start.line
-      ~start_col:0 ~end_line:name_loc.F.start.line ~end_col:80
+    Loc.v ~file:filename ~start_line:name_loc.F.start.line ~start_col:0
+      ~end_line:name_loc.F.start.line ~end_col:80
   in
   if suite_name <> String.lowercase_ascii suite_name then
     Some

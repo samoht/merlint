@@ -96,8 +96,8 @@ let check_test_mli_file ctx index filename view =
       [
         Issue.v
           ~loc:
-            (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
-               ~end_line:1 ~end_col:0)
+            (Loc.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
+               ~end_col:0)
           { filename; reason = Bad_interface };
       ]
     else []
@@ -129,8 +129,7 @@ let missing_test_mli_issue ctx index ml_file =
       None
   | Build.Missing ->
       let loc =
-        Merlin.Location.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1
-          ~end_col:0
+        Loc.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
       in
       Some (Issue.v ~loc { filename = ml_file; reason = Missing_interface })
 
@@ -192,8 +191,8 @@ let content_issues ctx index state =
       [
         Issue.v
           ~loc:
-            (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
-               ~end_line:1 ~end_col:0)
+            (Loc.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
+               ~end_col:0)
           { filename; reason = Runner_defines_inline_tests };
       ]
     else []
@@ -203,8 +202,8 @@ let content_issues ctx index state =
       [
         Issue.v
           ~loc:
-            (Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
-               ~end_line:1 ~end_col:0)
+            (Loc.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:1
+               ~end_col:0)
           { filename; reason = Runner_in_module };
       ]
     else []

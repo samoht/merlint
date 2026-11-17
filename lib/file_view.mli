@@ -151,7 +151,7 @@ module Doc : sig
   val text : t -> string
   (** [text d] is the trimmed documentation payload. *)
 
-  val loc : t -> Merlin.Location.t
+  val loc : t -> Loc.t
   (** [loc d] is the source location of the documentation comment. *)
 
   val offset : t -> int
@@ -184,7 +184,7 @@ module Item : sig
   val equal_kind : kind -> kind -> bool
   (** [equal_kind a b] is [true] when [a] and [b] are the same kind. *)
 
-  val loc : t -> Merlin.Location.t
+  val loc : t -> Loc.t
   (** [loc i] is the source location of the declaration. *)
 
   val deprecated : t -> bool
@@ -223,7 +223,7 @@ module Reference : sig
   val name : t -> Name.t
   (** [name r] is the qualified name referenced at this use-site. *)
 
-  val loc : t -> Merlin.Location.t option
+  val loc : t -> Loc.t option
   (** [loc r] is the source location of the use-site, if Merlin reported one. *)
 
   val base : t -> string
@@ -243,7 +243,7 @@ module Value_sig : sig
   val name : t -> Name.t
   (** [name v] is the value's declared name. *)
 
-  val loc : t -> Merlin.Location.t option
+  val loc : t -> Loc.t option
   (** [loc v] is the source location of the declaration, if Merlin reported one.
   *)
 
@@ -264,11 +264,11 @@ module Call : sig
   val args : t -> arg list
   (** [args c] is the list of arguments at the application site. *)
 
-  val loc : t -> Merlin.Location.t
+  val loc : t -> Loc.t
   (** [loc c] is the source location of the whole application. *)
 
   module Arg : sig
-    val loc : arg -> Merlin.Location.t
+    val loc : arg -> Loc.t
     (** [loc a] is the source location of the argument expression. *)
 
     val is_call : arg -> path:string list -> bool
@@ -287,7 +287,7 @@ module Binding : sig
   val name : t -> string
   (** [name b] is the bound name. *)
 
-  val loc : t -> Merlin.Location.t
+  val loc : t -> Loc.t
   (** [loc b] is the location of the whole binding, its body included. *)
 end
 
@@ -302,7 +302,7 @@ module Message_match : sig
   val type_path : t -> Name.t
   (** [type_path m] is the message type's constructor path. *)
 
-  val loc : t -> Merlin.Location.t
+  val loc : t -> Loc.t
   (** [loc m] is the source location of the whole [match] expression. *)
 end
 
@@ -369,7 +369,7 @@ val iter_applications : t -> (Call.t -> unit) -> unit
 (** [iter_applications t f] applies [f] to every [Pexp_apply] site whose callee
     is a path identifier. *)
 
-val iter_asserts : t -> (Merlin.Location.t -> unit) -> unit
+val iter_asserts : t -> (Loc.t -> unit) -> unit
 (** [iter_asserts t f] applies [f] to the location of every [assert _]
     expression. *)
 

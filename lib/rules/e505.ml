@@ -30,8 +30,7 @@ let missing_mli_issue index ml_file =
       let ml_file = Project_index.Path.to_string ml_file in
       let expected_mli = Project_index.Path.to_string mli_path in
       let loc =
-        Merlin.Location.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1
-          ~end_col:0
+        Loc.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
       in
       Some (Issue.v ~loc { ml_file; expected_mli })
 

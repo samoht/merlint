@@ -324,12 +324,8 @@ let unbuilt ~project_root index =
     match Project_index.materialized_source_files index file with
     | [] -> false
     | targets ->
-        let source = Fpath.to_string file in
-        List.for_all
-          (fun target ->
-            Merlin.Project.holds_other ~source ~root_dir:project_root
-              (Fpath.to_string target))
-          targets
+        let root = Fpath.v project_root in
+        List.for_all (Artefact.holds_other ~source:file ~root) targets
 
 (* The paths, spelled as source-tree paths, at which Dune compiles [file] under
    another name: where it materialises it behind a line directive, and the
@@ -474,7 +470,7 @@ let split_excluded ~config_for ~code issues =
         match Rule.Run.location r with
         | None -> true
         | Some loc ->
-            let file = loc.Merlin.Location.file in
+            let file = loc.Loc.file in
             let cfg : Config.t = config_for file in
             let skip, count = exclusion_decision cfg.exclusions ~code ~file in
             if count then excluded := { rule = code; file } :: !excluded;
@@ -502,8 +498,7 @@ let finding_is_vendored index r =
   | None -> false
   | Some loc ->
       file_is_vendored index
-        (Project_index.Path.fpath
-           (Project_index.Path.v loc.Merlin.Location.file))
+        (Project_index.Path.fpath (Project_index.Path.v loc.Loc.file))
 
 let run_one_project_job ?profiling ~project_ctx ~config_for ~keep job =
   let code = Rule.Run.project_job_code job in

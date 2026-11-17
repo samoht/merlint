@@ -256,6 +256,6 @@ module Run = struct
         | None, None -> 0
         | None, Some _ -> -1
         | Some _, None -> 1
-        | Some a_loc, Some b_loc -> Merlin.Location.compare a_loc b_loc)
+        | Some a_loc, Some b_loc -> Loc.compare a_loc b_loc)
     | c -> c
 end

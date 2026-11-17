@@ -26,8 +26,8 @@ let check_fuzz_mli_file ctx index filename view =
         [
           Issue.v
             ~loc:
-              (Merlin.Location.v ~file:filename_s ~start_line:1 ~start_col:0
-                 ~end_line:1 ~end_col:0)
+              (Loc.v ~file:filename_s ~start_line:1 ~start_col:0 ~end_line:1
+                 ~end_col:0)
             {
               filename = filename_s;
               module_name = basename |> Filename.chop_extension;
@@ -58,8 +58,8 @@ let check_missing_fuzz_mli ctx index files =
             = Build.Missing
           then
             let loc =
-              Merlin.Location.v ~file:ml_file_s ~start_line:1 ~start_col:0
-                ~end_line:1 ~end_col:0
+              Loc.v ~file:ml_file_s ~start_line:1 ~start_col:0 ~end_line:1
+                ~end_col:0
             in
             Some
               (Issue.v ~loc

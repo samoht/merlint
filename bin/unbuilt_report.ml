@@ -11,7 +11,7 @@ let print ~fs ~root ~report_path = function
       in
       let selected file =
         Project_index.materialized_source_files index file
-        |> List.concat_map (Merlin.Project.selected_sources ~root)
+        |> List.concat_map (Merlint.Artefact.selected_sources ~root)
         |> List.map render
         |> List.sort_uniq String.compare
       in

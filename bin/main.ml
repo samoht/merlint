@@ -293,10 +293,10 @@ module Json_report = struct
         t.reading)
     |> C.Object.seal
 
-  let position_of_location (pos : Merlin.Location.position) =
+  let position_of_location (pos : Merlint.Loc.position) =
     position pos.line pos.col
 
-  let location_of_merlint (loc : Merlin.Location.t) =
+  let location_of_merlint (loc : Merlint.Loc.t) =
     let file =
       Fpath.v loc.file |> Merlint.Loc.current_dir_relative |> Fpath.to_string
     in

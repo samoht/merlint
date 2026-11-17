@@ -1,7 +1,4 @@
-type payload = {
-  binding_name : string;
-  usage_locations : Merlin.Location.t list;
-}
+type payload = { binding_name : string; usage_locations : Loc.t list }
 (** Payload for used underscore binding issues *)
 
 let check ctx =

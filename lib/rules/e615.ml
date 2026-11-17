@@ -56,7 +56,7 @@ let test_modules env (test_stanza : Project_index.source_stanza) test_file =
 
 let missing_issue test_file test_mod =
   let loc =
-    Merlin.Location.v
+    Loc.v
       ~file:(Fpath.to_string test_file)
       ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
   in

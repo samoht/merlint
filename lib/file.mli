@@ -41,9 +41,6 @@ val is_entrypoint : Project_index.source_stanza list -> Fpath.t -> bool
     source paths from the project index. *)
 
 val process_lines_with_location :
-  string ->
-  string ->
-  (int -> string -> Merlin.Location.t -> 'a option) ->
-  'a list
+  string -> string -> (int -> string -> Loc.t -> 'a option) -> 'a list
 (** [process_lines_with_location filename content f] processes lines with
     location information. *)

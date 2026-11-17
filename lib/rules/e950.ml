@@ -1,5 +1,4 @@
 module FV = File_view
-module Location = Merlin.Location
 
 type payload = { module_ : string; how : string }
 
@@ -57,7 +56,7 @@ let handled ~exported ~args ~refs view =
         bindings := (uses refs name, FV.Binding.loc b) :: !bindings);
   let rec fixpoint set =
     let spans = args @ List.map snd set in
-    let within loc = List.exists (fun s -> Location.contains s loc) spans in
+    let within loc = List.exists (fun s -> Loc.contains s loc) spans in
     let kept =
       List.filter (fun (uses, _) -> uses <> [] && List.for_all within uses) set
     in
@@ -80,7 +79,7 @@ let check (ctx : Context.project) (m : Protocol_modules.machine_module) =
         let defects = defects ctx m view in
         let issues = ref [] in
         let add ~loc how =
-          if not (List.exists (fun s -> Location.contains s loc) defects) then
+          if not (List.exists (fun s -> Loc.contains s loc) defects) then
             issues := Issue.v ~loc { module_ = m.module_name; how } :: !issues
         in
         FV.iter_applications view (fun call ->

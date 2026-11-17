@@ -22,8 +22,8 @@ let check (ctx : Context.file) =
     if lines <= threshold then []
     else
       let loc =
-        Merlin.Location.v ~file:filename ~start_line:1 ~start_col:0
-          ~end_line:lines ~end_col:0
+        Loc.v ~file:filename ~start_line:1 ~start_col:0 ~end_line:lines
+          ~end_col:0
       in
       [
         Issue.v ~loc ~severity:(lines - threshold) ~measure:lines

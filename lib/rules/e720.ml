@@ -49,7 +49,7 @@ let check (ctx : Context.project) =
       in
       if List.length stanzas > 1 then
         let loc =
-          Merlin.Location.v
+          Loc.v
             ~file:
               (Project_index.Path.to_string Project_index.Path.(dir / "dune"))
             ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0

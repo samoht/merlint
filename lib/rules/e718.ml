@@ -29,7 +29,7 @@ let naming_issue stanza_name file =
   else
     let dir = Project_index.Path.parent file in
     let loc =
-      Merlin.Location.v
+      Loc.v
         ~file:(Project_index.Path.to_string file)
         ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
     in
@@ -77,7 +77,7 @@ let dune_has_gen_corpus ctx dir =
 
 let dir_issue dir kind =
   let loc =
-    Merlin.Location.v
+    Loc.v
       ~file:(Project_index.Path.to_string Project_index.Path.(dir / "dune"))
       ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
   in

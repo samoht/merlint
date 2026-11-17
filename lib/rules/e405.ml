@@ -1,7 +1,7 @@
 open Examples
 (** E405: Missing Value Documentation *)
 
-type payload = { value_name : string; location : Merlin.Location.t }
+type payload = { value_name : string; location : Loc.t }
 
 let missing_doc item =
   let module Item = File_view.Item in

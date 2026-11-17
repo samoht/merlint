@@ -14,7 +14,7 @@ let function_threshold config value =
 
 (* The metrics of the binding of [name] on the line [loc] starts: a name alone
    also matches a binding of a nested module. *)
-let metric_at metrics name (loc : Merlin.Location.t) =
+let metric_at metrics name (loc : Loc.t) =
   List.find_opt
     (fun (value : Function_metrics.value) ->
       String.equal value.name name

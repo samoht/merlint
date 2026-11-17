@@ -62,7 +62,7 @@ let check (ctx : Context.project) =
               then None
               else
                 let loc =
-                  Merlin.Location.v
+                  Loc.v
                     ~file:(Project_index.Path.to_string file)
                     ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
                 in

@@ -19,7 +19,7 @@ let check (ctx : Context.project) =
       else
         let dune_file = group.dune_file in
         let loc =
-          Merlin.Location.v
+          Loc.v
             ~file:(Fpath.to_string dune_file)
             ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
         in

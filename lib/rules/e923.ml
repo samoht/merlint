@@ -32,8 +32,7 @@ let issue path line =
     Loc.current_dir_relative (Project_index.Path.fpath path) |> Fpath.to_string
   in
   let loc =
-    Merlin.Location.v ~file:display ~start_line:line ~start_col:0 ~end_line:line
-      ~end_col:0
+    Loc.v ~file:display ~start_line:line ~start_col:0 ~end_line:line ~end_col:0
   in
   Issue.v ~loc { file = display; line }
 

@@ -104,8 +104,8 @@ let issue_for_file ctx ~package ~declared ~licence file =
           |> Fpath.to_string
         in
         let loc =
-          Merlin.Location.v ~file:display ~start_line:line ~start_col:0
-            ~end_line:line ~end_col:0
+          Loc.v ~file:display ~start_line:line ~start_col:0 ~end_line:line
+            ~end_col:0
         in
         Some
           (Issue.v ~loc

@@ -7,15 +7,35 @@ exception Unreadable of { file : string; error : string }
 
 let fail fmt = Fmt.kstr (fun s -> raise (Analysis_error s)) fmt
 
+(* Names as rules compare them, and the [val] declarations of a signature. *)
+module Refs = struct
+  type name = { prefix : string list; base : string }
+  (* A qualified identifier: [prefix] is its module path, [base] its
+     rightmost segment. *)
+
+  type value_sig = {
+    name : name;
+    location : Loc.t option;
+    type_path : name option;
+        (* The outermost type constructor of the declared type, when it is
+           one. *)
+  }
+
+  let string_of_name n =
+    match n.prefix with
+    | [] -> n.base
+    | prefix -> String.concat "." prefix ^ "." ^ n.base
+end
+
 let clean_name_part s =
   match String.index_opt s '!' with None -> s | Some i -> String.sub s 0 i
 
 let name_of_parts parts =
   match List.map clean_name_part parts with
-  | [] -> { Merlin.Refs.prefix = []; base = "" }
+  | [] -> { Refs.prefix = []; base = "" }
   | parts ->
       let rev = List.rev parts in
-      { Merlin.Refs.prefix = List.rev (List.tl rev); base = List.hd rev }
+      { Refs.prefix = List.rev (List.tl rev); base = List.hd rev }
 
 let name_of_string_path path =
   path |> String.split_on_char '.'
@@ -26,8 +46,7 @@ let name_of_path path =
   match Fact.Path.flatten path with
   | Some (head, suffix) ->
       let name = name_of_parts (Fact.Ident.name head :: suffix) in
-      if name.Merlin.Refs.base = "" then
-        name_of_string_path (Fact.Path.name path)
+      if name.Refs.base = "" then name_of_string_path (Fact.Path.name path)
       else name
   | None -> name_of_string_path (Fact.Path.name path)
 
@@ -48,16 +67,16 @@ let span_of_loc (loc : Fact.loc) =
   }
 
 let loc_of_span ~filename s =
-  Merlin.Location.v ~file:filename ~start_line:s.start_line
-    ~start_col:s.start_col ~end_line:s.end_line ~end_col:s.end_col
+  Loc.v ~file:filename ~start_line:s.start_line ~start_col:s.start_col
+    ~end_line:s.end_line ~end_col:s.end_col
 
 (* A use site, flat: a whole-tree run holds millions of them to its end, so
    each costs its name, shared through {!site}'s table, and four ints. A ghost
    location is no location. *)
 type reference =
-  | Unplaced of Merlin.Refs.name
+  | Unplaced of Refs.name
   | Placed of {
-      name : Merlin.Refs.name;
+      name : Refs.name;
       file : string;
       start_line : int;
       start_col : int;
@@ -67,10 +86,7 @@ type reference =
 
 (* One walk's context: the file it names every location with, and the names it
    has already recorded, so a name used a thousand times is held once. *)
-type site = {
-  filename : string;
-  names : (Merlin.Refs.name, Merlin.Refs.name) Hashtbl.t;
-}
+type site = { filename : string; names : (Refs.name, Refs.name) Hashtbl.t }
 
 let site filename = { filename; names = Hashtbl.create 256 }
 
@@ -115,7 +131,7 @@ type collected_refs = {
   identifiers : reference array;
   patterns : reference array;
   values : reference array;
-  value_sigs : Merlin.Refs.value_sig array;
+  value_sigs : Refs.value_sig array;
   variant_definitions : reference array;
   module_definitions : reference array;
   type_definitions : reference array;
@@ -132,7 +148,7 @@ type refs_acc = {
   identifiers : reference list ref;
   patterns : reference list ref;
   values : reference list ref;
-  value_sigs : Merlin.Refs.value_sig list ref;
+  value_sigs : Refs.value_sig list ref;
 }
 
 let refs_acc () =
@@ -222,17 +238,17 @@ let add_module_ident ~site acc id (loc : Fact.loc) =
 let add_value_sig ~site acc (vd : Fact.Value_declaration.t) =
   push acc.value_sigs
     {
-      Merlin.Refs.name = intern site (name_of_ident vd.id);
+      Refs.name = intern site (name_of_ident vd.id);
       location =
         (if vd.loc.ghost then None
          else Some (Loc.of_fact ~filename:site.filename vd.loc));
       type_path = Option.map (intern site) (type_path_of_core_type vd.type_);
     }
 
-type application_arg = { callee : Merlin.Refs.name option; span : span }
+type application_arg = { callee : Refs.name option; span : span }
 
 type application_site = {
-  callee : Merlin.Refs.name;
+  callee : Refs.name;
   span : span;
   args : application_arg list;
 }
@@ -277,7 +293,7 @@ let push_application ~site calls (expr : Fact.Expression.t) fn args =
 (* A [match] over the protocol message type whose wildcard arm silently
    accepts an unexpected message (the nqsb-tls "Messy State of the Union"
    shape). [loc] is the whole match expression. *)
-type message_match = { type_path : Merlin.Refs.name; span : span }
+type message_match = { type_path : Refs.name; span : span }
 
 (* [true] when [pat] is a catch-all wildcard arm: [_] or a plain variable. *)
 let rec is_wildcard_pattern (pat : Fact.Pattern.t) =
@@ -577,19 +593,19 @@ type shape = { mutable desc : shape_desc }
 and shape_desc =
   | Arrow of Fact.arg_label * shape * shape
   | Tuple of (string option * shape) list
-  | Constr of Merlin.Refs.name * predef * shape list
+  | Constr of Refs.name * predef * shape list
   | Poly of shape * shape list
   | Var of string option
   | Variant of variant
   | Object of (string * shape) list * bool
       (** The methods, and [true] when the object is open. *)
-  | Package of Merlin.Refs.name * (string list * shape) list
+  | Package of Refs.name * (string list * shape) list
   | Unknown  (** A type of a form merlint does not read. *)
 
 (* A polymorphic variant as the compiler prints it: by the name it has, or by
    its tags, each with whether it is a conjunction and its arguments. *)
 and variant = {
-  name : (Merlin.Refs.name * shape list) option;
+  name : (Refs.name * shape list) option;
   tags : (string * bool * shape list) list;
   closed : bool;
   present : string list option;
@@ -1117,7 +1133,7 @@ let is_module_name name =
 
 let add_module_name acc name = if is_module_name name then name :: acc else acc
 
-let module_names_of_name (name : Merlin.Refs.name) acc =
+let module_names_of_name (name : Refs.name) acc =
   List.fold_left add_module_name (add_module_name acc name.base) name.prefix
 
 let module_names_of_ref acc r = module_names_of_name (reference_name r) acc
@@ -1220,9 +1236,9 @@ let holds_tree t =
 (* {2 Name} *)
 
 module Name = struct
-  type t = Merlin.Refs.name
+  type t = Refs.name
 
-  let to_string = Merlin.Refs.string_of_name
+  let to_string = Refs.string_of_name
   let base (n : t) = n.base
   let prefix (n : t) = n.prefix
 
@@ -1720,7 +1736,7 @@ module Reference = struct
   let loc = function
     | Unplaced _ -> None
     | Placed { file; start_line; start_col; end_line; end_col; _ } ->
-        Some (Merlin.Location.v ~file ~start_line ~start_col ~end_line ~end_col)
+        Some (Loc.v ~file ~start_line ~start_col ~end_line ~end_col)
 
   let base e = Name.base (name e)
   let prefix e = Name.prefix (name e)
@@ -1730,7 +1746,7 @@ end
 (* {2 Value_sig} *)
 
 module Value_sig = struct
-  type t = Merlin.Refs.value_sig
+  type t = Refs.value_sig
 
   let name (v : t) = v.name
   let loc (v : t) = v.location
@@ -1740,17 +1756,8 @@ end
 (* {2 Call} *)
 
 module Call = struct
-  type arg = {
-    callee : Merlin.Refs.name option;
-    span : span;
-    filename : string;
-  }
-
-  type t = {
-    callee : Merlin.Refs.name;
-    args : arg list;
-    loc : Merlin.Location.t;
-  }
+  type arg = { callee : Refs.name option; span : span; filename : string }
+  type t = { callee : Refs.name; args : arg list; loc : Loc.t }
 
   let callee t = t.callee
   let args t = t.args
@@ -1769,14 +1776,14 @@ end
 (* {2 Message_match} *)
 
 module Binding = struct
-  type t = { name : string; loc : Merlin.Location.t }
+  type t = { name : string; loc : Loc.t }
 
   let name t = t.name
   let loc t = t.loc
 end
 
 module Message_match = struct
-  type t = { type_path : Merlin.Refs.name; loc : Merlin.Location.t }
+  type t = { type_path : Refs.name; loc : Loc.t }
 
   let type_path t = t.type_path
   let loc t = t.loc

@@ -16,7 +16,7 @@ let fuzz_modules runner_file fuzz_files =
 
 let missing_include_issue runner_file fuzz_mod =
   let loc =
-    Merlin.Location.v
+    Loc.v
       ~file:(Fpath.to_string runner_file)
       ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
   in

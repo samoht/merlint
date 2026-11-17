@@ -4,7 +4,7 @@ type 'a t
 (** Issue with a specific payload type. *)
 
 val v :
-  ?loc:Merlin.Location.t ->
+  ?loc:Loc.t ->
   ?severity:int ->
   ?measure:int ->
   ?edits:Edit.t list ->
@@ -29,7 +29,7 @@ val message : 'a Fmt.t -> 'a t -> string
 val compare : 'a t -> 'a t -> int
 (** [compare a b] compares issues by severity (descending), then by location. *)
 
-val location : 'a t -> Merlin.Location.t option
+val location : 'a t -> Loc.t option
 (** [location issue] returns the location of an issue. *)
 
 val severity : 'a t -> int

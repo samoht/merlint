@@ -8,7 +8,7 @@ type payload = {
   documented_name : string;
   reference : string;
   target : target;
-  location : Merlin.Location.t;
+  location : Loc.t;
 }
 
 let odoc_prefix = function
