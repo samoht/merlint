@@ -2,7 +2,7 @@ open Merlint
 
 let test_creation () =
   let location =
-    Merlin.Location.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
+    Merlint.Loc.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
       ~end_col:0
   in
 
@@ -12,11 +12,8 @@ let test_creation () =
 
   (match Issue.location issue_with_loc with
   | Some loc ->
-      Alcotest.(check string)
-        "location file" "test.ml" (Merlin.Location.file loc);
-      Alcotest.(check int)
-        "location start line" 1
-        (Merlin.Location.start_line loc)
+      Alcotest.(check string) "location file" "test.ml" (Merlint.Loc.file loc);
+      Alcotest.(check int) "location start line" 1 (Merlint.Loc.start_line loc)
   | None -> Alcotest.fail "Expected location");
 
   match Issue.location issue_without_loc with
@@ -25,11 +22,11 @@ let test_creation () =
 
 let test_compare () =
   let location1 =
-    Merlin.Location.v ~file:"test.ml" ~start_line:5 ~start_col:10 ~end_line:5
+    Merlint.Loc.v ~file:"test.ml" ~start_line:5 ~start_col:10 ~end_line:5
       ~end_col:10
   in
   let location2 =
-    Merlin.Location.v ~file:"test.ml" ~start_line:10 ~start_col:5 ~end_line:10
+    Merlint.Loc.v ~file:"test.ml" ~start_line:10 ~start_col:5 ~end_line:10
       ~end_col:5
   in
 
@@ -43,7 +40,7 @@ let test_compare () =
 
 let test_pp () =
   let location =
-    Merlin.Location.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
+    Merlint.Loc.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
       ~end_col:0
   in
 

@@ -437,7 +437,7 @@ let test_catalogue_sources_are_checked_at_their_own_path () =
         (List.filter_map
            (fun issue ->
              Option.map
-               (fun (loc : Merlin.Location.t) -> loc.file)
+               (fun (loc : Merlint.Loc.t) -> loc.file)
                (Rule.Run.location issue))
            bad_result.Engine.issues);
       let good_result = run good in
@@ -951,7 +951,7 @@ let test_nested_generated_owner_input_is_read () =
         (List.filter_map
            (fun issue ->
              Option.map
-               (fun (loc : Merlin.Location.t) -> (loc.file, loc.start.line))
+               (fun (loc : Merlint.Loc.t) -> (loc.file, loc.start.line))
                (Rule.Run.location issue))
            result.Engine.issues);
       Alcotest.(check int) "the rule ran" 1 result.Engine.rules_applied)

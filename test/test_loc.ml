@@ -18,7 +18,7 @@ let test_file_uses_fpath_string () =
 
 let test_pp () =
   let loc =
-    Merlin.Location.v ~file:"foo.ml" ~start_line:42 ~start_col:7 ~end_line:42
+    Merlint.Loc.v ~file:"foo.ml" ~start_line:42 ~start_col:7 ~end_line:42
       ~end_col:7
   in
   Alcotest.(check string)

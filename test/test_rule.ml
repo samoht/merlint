@@ -34,11 +34,11 @@ let test_accessors () =
 let test_issue_creation () =
   (* Test creating issues - Issue is internal to Rule module *)
   let loc =
-    Merlin.Location.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
+    Merlint.Loc.v ~file:"test.ml" ~start_line:1 ~start_col:0 ~end_line:1
       ~end_col:10
   in
   (* We can't create issues directly, but we can test location creation *)
-  Alcotest.(check bool) "location created" true (Merlin.Location.equal loc loc)
+  Alcotest.(check bool) "location created" true (Merlint.Loc.equal loc loc)
 
 let test_run_result () =
   (* Test Run.result functions *)
