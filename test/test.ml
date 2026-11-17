@@ -53,6 +53,7 @@ let () =
       Test_fact.suite;
       Test_fact_codec.suite;
       Test_fact_iter.suite;
+      Test_parse.suite;
     ]
   in
   Alcotest.run "merlint" suites

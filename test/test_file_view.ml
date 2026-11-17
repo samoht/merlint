@@ -393,6 +393,30 @@ let test_resolved_after_release_asks_nothing () =
   Alcotest.(check int) "asked once" 1 !calls;
   Alcotest.(check bool) "holds no facts" false (V.holds_tree v)
 
+(* The other tier answers from the reader's parse of the source, and asking it
+   must not reach for the facts at all: a view whose facts are never asked is a
+   file merlint never had to have built, and never reports as unexamined
+   either. *)
+let test_items_read_the_parse () =
+  let content = "type t\n\nval v : label:int -> t\n(** [v n] is a value. *)\n" in
+  Built_project.with_project [] @@ fun p ->
+  let calls, facts = counted absent in
+  let v =
+    V.v ~filename:"source.mli" ~content:(lazy content)
+      ~parse:(Built_project.parse p ~filename:"source.mli")
+      ~facts ()
+  in
+  let items = V.items v in
+  Alcotest.(check (list string))
+    "declarations" [ "t"; "v" ]
+    (List.map V.Item.name items);
+  let value = List.nth items 1 in
+  Alcotest.(check bool) "documented" true (Option.is_some (V.Item.doc value));
+  Alcotest.(check bool)
+    "labelled argument" true
+    (V.Item.arg_labels value = [ F.Labelled "label" ]);
+  Alcotest.(check int) "no facts asked for" 0 !calls
+
 let tests =
   [
     ("typed_items_parse_nothing", `Quick, test_typed_items_parse_nothing);
@@ -401,6 +425,7 @@ let tests =
     ("missing_facts_are_empty", `Quick, test_missing_facts_are_empty);
     ("no_unit_expected", `Quick, test_no_unit_expected);
     ("items_read_the_source", `Quick, test_items_read_the_source);
+    ("items_read_the_parse", `Quick, test_items_read_the_parse);
     ("interface_has_no_values", `Quick, test_interface_has_no_values);
     ( "application_cache_empty_without_implementation",
       `Quick,

@@ -21,6 +21,10 @@ val facts : t -> string -> Merlint.Fact.answer
 (** [facts t path] is the reader's answer for the source [path], relative to
     {!root}. *)
 
+val parse : t -> filename:string -> string -> Merlint.Fact.answer
+(** [parse t ~filename contents] is the reader's parse of [contents] as the
+    source [filename], relative to {!root}, which need not exist. *)
+
 val artefact : t -> string -> string
 (** [artefact t path] is the absolute path of [path], relative to the build
     directory of the project's default context, such as

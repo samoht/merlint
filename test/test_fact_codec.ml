@@ -305,9 +305,52 @@ let test_written_types () =
            d.manifest)
   | _ -> Alcotest.fail "decoded another answer"
 
+(* [Parsed] (4) of one declaration and one doc comment. The declaration: its
+   name "x", [Value] (0), [loc], not deprecated, no deriving, the labels
+   [[Labelled "l"]] (one, constructor 1, then "l"), not a mutable field, no
+   children. The doc comment: its text "d", [loc], the offset 3 in zigzag form
+   (6), and the declaration's offsets 0 and 5 (0 and 10). Then the empty table:
+   34 bytes, 22 in hexadecimal. *)
+let test_encode_parse () =
+  let parse : F.parse =
+    {
+      declarations =
+        [
+          {
+            name = "x";
+            kind = Value;
+            loc;
+            deprecated = false;
+            deriving = [];
+            arg_labels = [ Labelled "l" ];
+            mutable_field = false;
+            children = [];
+          };
+        ];
+      docs = [ { text = "d"; loc; offset = 3; declaration = (0, 5) } ];
+    }
+  in
+  let body =
+    "\x04\x01\x01x\x00" ^ loc_bytes ^ "\x00\x00\x01\x01\x01l\x00\x00"
+    ^ "\x01\x01d" ^ loc_bytes ^ "\x06\x00\x0a" ^ "\x00"
+  in
+  Alcotest.(check string)
+    "bytes"
+    ("merlint-facts-30000000000000022" ^ body)
+    (Codec.encode (F.Parsed parse));
+  match Codec.decode body with
+  | Ok (F.Parsed p) ->
+      Alcotest.(check string)
+        "decoded"
+        (Codec.encode (F.Parsed parse))
+        (Codec.encode (F.Parsed p))
+  | Ok _ -> Alcotest.fail "decoded as another answer"
+  | Error e -> Alcotest.failf "decode: %s" e
+
 let suite =
   ( "fact_codec",
     [
+      Alcotest.test_case "encoded parse" `Quick test_encode_parse;
       Alcotest.test_case "encoded failure" `Quick test_encode_failed;
       Alcotest.test_case "encoded facts" `Quick test_encode_facts;
       Alcotest.test_case "encoded signature" `Quick test_encode_signature;

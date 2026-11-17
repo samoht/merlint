@@ -55,3 +55,6 @@ let facts t path =
 
 let artefact t path =
   Filename.concat (Filename.concat t.root "_build/default") path
+
+let parse t ~filename contents =
+  Reader.parse t.reader ~contents (Fpath.v (file t filename))
