@@ -849,6 +849,7 @@ let test_catalogue_source_facts_start_at_its_own_bytes () =
           | Fact.Unusable (Absent | Stale | Partial) ->
               Alcotest.fail "second.ml has no facts"
           | Fact.Signature _ -> Alcotest.fail "a unit answered as a signature"
+          | Fact.Parsed _ -> Alcotest.fail "a unit answered as a parse"
           | Fact.Failed reason -> Alcotest.failf "the reader failed: %s" reason))
 
 (* A catalogue holds the bytes its source had when the catalogue was written.

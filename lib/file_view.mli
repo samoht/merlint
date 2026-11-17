@@ -20,23 +20,23 @@ val pp : t Fmt.t
 
 val v :
   ?profiling:Profiling.t ->
-  ?service:Merlin.Cl_lock.Service.t ->
   filename:string ->
   content:string Lazy.t ->
+  ?parse:(string -> Fact.answer) ->
   ?facts:(unit -> Fact.answer) ->
   ?signature:(Fpath.t -> Fact.answer) ->
   unit ->
   t
-(** [v ~filename ~content ?facts ?signature ()] builds a fresh view over
+(** [v ~filename ~content ?parse ?facts ?signature ()] builds a fresh view over
     [filename]. [facts] is the reader's answer for the file's unit, asked when a
     typed question first needs it and again only after {!release}; without it no
     unit is expected for the file, which then has no facts and is not unread.
     [signature] is the reader's answer for another unit's [.cmti] or [.cmt],
     asked by {!signature}; it defaults to none. [content] is forced only if
     something asks for a declaration or a doc comment, both of which are read
-    from a parse of the source rather than from the facts. The parse is timed in
-    [profiling] when one is given, and runs on [service]'s domain when one is
-    given (see {!Ast.v}). *)
+    from [parse] of it, the reader's {!Fact.Parsed} parse, rather than from the
+    facts; without [parse] the file declares nothing. The parse is timed in
+    [profiling] when one is given. *)
 
 val filename : t -> string
 (** [filename t] is the source file this view describes. *)

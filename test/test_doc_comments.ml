@@ -1,147 +1,61 @@
-(* Tests for Doc_comments: the doc comments a source attaches to its
-   declarations, read from a parse of the source itself. *)
+(* Doc_comments: the doc comments of a parse, found by the declaration each
+   documents. What the reader attaches to which declaration is the parse's
+   business (test_parse.ml); this is the lookup over its answer. *)
 
 open Alcotest
+module F = Merlint.Fact
 
-let interface =
-  {|(** The module's own documentation. *)
+let position line col offset = { F.line; col; offset }
 
-type t
-(** The type for a value. *)
+let doc ~text ~line ~declaration : F.Doc.t =
+  {
+    text;
+    loc =
+      {
+        start = position line 0 (10 * line);
+        stop = position line 20 ((10 * line) + 20);
+        ghost = false;
+      };
+    offset = (10 * line) + 4;
+    declaration;
+  }
 
-val v : int -> t
-(** [v n] is the value carrying [n]. *)
+let docs =
+  Merlint.Doc_comments.v ~filename:"lib.mli"
+    [
+      doc ~text:"The type." ~line:2 ~declaration:(0, 6);
+      doc ~text:"The value." ~line:4 ~declaration:(30, 46);
+    ]
 
-val undocumented : t -> int
+(* A declaration's comment is found by the declaration's own offsets, both of
+   them: a lookup by its start alone would serve one declaration's comment to
+   another that starts there. *)
+let test_found_by_the_declaration () =
+  match Merlint.Doc_comments.find docs ~start:30 ~stop:46 with
+  | Some c -> check string "text" "The value." c.text
+  | None -> fail "no comment for the value"
 
-type level = Debug | Info | Error
-(** The type for the severity of a log entry. *)
-|}
+let test_other_spans_have_none () =
+  check bool "same start, other end" true
+    (Option.is_none (Merlint.Doc_comments.find docs ~start:30 ~stop:40));
+  check bool "an undocumented declaration" true
+    (Option.is_none (Merlint.Doc_comments.find docs ~start:50 ~stop:60))
 
-let docs_of ~filename ~content =
-  Merlint.Doc_comments.v ~filename (Merlint.Ast.v ~filename ~content ())
-
-let docs = lazy (docs_of ~filename:"lib.mli" ~content:interface)
-
-(* Offsets of a declaration in [interface], found the way a caller finds them:
-   from the span of the declaration itself. *)
-let span affix =
-  let n = String.length affix and m = String.length interface in
-  let rec go i =
-    if i + n > m then failf "fixture does not contain %S" affix
-    else if String.sub interface i n = affix then (i, i + n)
-    else go (i + 1)
-  in
-  go 0
-
-let find affix =
-  let start, stop = span affix in
-  Merlint.Doc_comments.find (Lazy.force docs) ~start ~stop
-
-let text affix =
-  match find affix with
-  | None -> failf "no doc comment attached to %S" affix
-  | Some (c : Merlint.Doc_comments.comment) -> c.text
-
-(* A doc comment written after a declaration documents that declaration, and is
-   what the reader sees against it. *)
-let test_doc_after_a_declaration () =
-  check string "type" "The type for a value." (text "type t");
-  check string "value" "[v n] is the value carrying [n]."
-    (text "val v : int -> t")
-
-(* A declaration with no doc comment has none. Reporting one here -- or
-   reporting none for a documented declaration -- is what makes a documentation
-   rule wrong, so both directions are pinned. *)
-let test_declaration_without_a_doc () =
-  check bool "no comment" true
-    (Option.is_none (find "val undocumented : t -> int"))
-
-(* The comment after the last constructor of a variant attaches to that
-   constructor, not to the type: the type has no closing delimiter for it to
-   bind past. That asymmetry is the whole of E425, so it is pinned here. *)
-let test_comment_after_the_last_constructor () =
-  (* The parser records a constructor's span from its leading [|], so that is
-     the span a caller holding the declaration has to look it up by. *)
-  check string "constructor" "The type for the severity of a log entry."
-    (text "| Error");
-  check bool "not the type" true
-    (Option.is_none (find "type level = Debug | Info | Error"))
-
-(* The comment's own location is what a rule reports, so it has to name where
-   the comment is rather than where the declaration is. *)
-let test_comment_location_is_the_comment () =
-  match find "type t" with
-  | None -> fail "no doc comment attached to the type"
-  | Some (c : Merlint.Doc_comments.comment) ->
+(* A rule reports at the comment: its location names the file and the
+   comment's own lines and columns, and its offset is where its text starts. *)
+let test_comment_location () =
+  match Merlint.Doc_comments.find docs ~start:0 ~stop:6 with
+  | None -> fail "no comment for the type"
+  | Some c ->
       check string "file" "lib.mli" c.loc.file;
-      check int "line" 4 c.loc.start.line
-
-(* A floating comment is a section header between declarations, not
-   documentation of what follows it: the parser marks it [ocaml.text] and it
-   must not be served as any declaration's doc. *)
-let test_floating_comment_is_not_a_declaration_doc () =
-  check bool "module doc is not the type's" true
-    (text "type t" <> "The module's own documentation.")
-
-(* Source that does not parse has no declarations to attach anything to. A file
-   caught mid-edit is not an error, it simply has nothing to say. *)
-let test_unparseable_source_has_no_docs () =
-  let broken =
-    docs_of ~filename:"broken.mli" ~content:"val v : (** oops *) let"
-  in
-  check bool "no comments" true
-    (Option.is_none (Merlint.Doc_comments.find broken ~start:0 ~stop:5))
-
-(* Implementations carry doc comments too, on their bindings. *)
-let test_implementation_bindings () =
-  let content = "let answer = 42\n(** The answer. *)\n" in
-  let docs = docs_of ~filename:"lib.ml" ~content in
-  let start, stop = (0, String.length "let answer = 42") in
-  match Merlint.Doc_comments.find docs ~start ~stop with
-  | None -> fail "no doc comment attached to the binding"
-  | Some (c : Merlint.Doc_comments.comment) ->
-      check string "text" "The answer." c.text
-
-(* The lexer and the docstring collector are process-global, and merlint parses
-   from an executor pool. Unserialised, two domains walking over each other's
-   state trip the lexer's own assertion, and the doc comments that survive land
-   on the wrong declarations -- which reads, to a documentation rule, as a
-   source that documents nothing. Every parse has to come back with the same
-   answer as a parse on its own. *)
-let test_concurrent_parses_agree () =
-  let start, stop = span "val v : int -> t" in
-  let wrong = Atomic.make 0 in
-  let run () =
-    for _ = 1 to 200 do
-      let t = docs_of ~filename:"lib.mli" ~content:interface in
-      match Merlint.Doc_comments.find t ~start ~stop with
-      | Some (c : Merlint.Doc_comments.comment)
-        when c.text = "[v n] is the value carrying [n]." ->
-          ()
-      | Some _ | None -> Atomic.incr wrong
-    done
-  in
-  let d1 = Domain.spawn run in
-  let d2 = Domain.spawn run in
-  Domain.join d1;
-  Domain.join d2;
-  check int "every parse found the doc comment" 0 (Atomic.get wrong)
+      check int "line" 2 c.loc.start.line;
+      check int "end column" 20 c.loc.end_.col;
+      check int "text offset" 24 c.offset
 
 let suite =
   ( "doc_comments",
     [
-      test_case "doc after a declaration" `Quick test_doc_after_a_declaration;
-      test_case "declaration without a doc" `Quick
-        test_declaration_without_a_doc;
-      test_case "comment after the last constructor" `Quick
-        test_comment_after_the_last_constructor;
-      test_case "comment location is the comment" `Quick
-        test_comment_location_is_the_comment;
-      test_case "floating comment is not a declaration doc" `Quick
-        test_floating_comment_is_not_a_declaration_doc;
-      test_case "unparseable source has no docs" `Quick
-        test_unparseable_source_has_no_docs;
-      test_case "implementation bindings" `Quick test_implementation_bindings;
-      test_case "concurrent parses agree" `Quick test_concurrent_parses_agree;
+      test_case "found by the declaration" `Quick test_found_by_the_declaration;
+      test_case "other spans have none" `Quick test_other_spans_have_none;
+      test_case "comment location" `Quick test_comment_location;
     ] )

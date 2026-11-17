@@ -56,29 +56,6 @@ let test_no_unit_expected () =
   Alcotest.(check bool) "no facts" true (Option.is_none (V.facts v));
   Alcotest.(check bool) "not unread" true (Option.is_none (V.unusable_facts v))
 
-(* The other tier answers from the source, and asking it must not reach for
-   the facts at all: a view whose facts are never asked is a file merlint
-   never had to have built, and never reports as unexamined either. *)
-let test_items_read_the_source () =
-  with_eio @@ fun () ->
-  let calls, facts = counted absent in
-  let v =
-    V.v ~filename:"source.mli"
-      ~content:
-        (lazy "type t\n\nval v : label:int -> t\n(** [v n] is a value. *)\n")
-      ~facts ()
-  in
-  let items = V.items v in
-  Alcotest.(check (list string))
-    "declarations" [ "t"; "v" ]
-    (List.map V.Item.name items);
-  let value = List.nth items 1 in
-  Alcotest.(check bool) "documented" true (Option.is_some (V.Item.doc value));
-  Alcotest.(check bool)
-    "labelled argument" true
-    (V.Item.arg_labels value = [ F.Labelled "label" ]);
-  Alcotest.(check int) "no facts asked for" 0 !calls
-
 let test_interface_has_no_values () =
   with_eio @@ fun () ->
   let v = view "iface.mli" empty_interface in
@@ -398,11 +375,14 @@ let test_resolved_after_release_asks_nothing () =
    file merlint never had to have built, and never reports as unexamined
    either. *)
 let test_items_read_the_parse () =
-  let content = "type t\n\nval v : label:int -> t\n(** [v n] is a value. *)\n" in
+  let content =
+    "type t\n\nval v : label:int -> t\n(** [v n] is a value. *)\n"
+  in
   Built_project.with_project [] @@ fun p ->
   let calls, facts = counted absent in
   let v =
-    V.v ~filename:"source.mli" ~content:(lazy content)
+    V.v ~filename:"source.mli"
+      ~content:(lazy content)
       ~parse:(Built_project.parse p ~filename:"source.mli")
       ~facts ()
   in
@@ -424,7 +404,6 @@ let tests =
     ("facts_asked_once", `Quick, test_facts_asked_once);
     ("missing_facts_are_empty", `Quick, test_missing_facts_are_empty);
     ("no_unit_expected", `Quick, test_no_unit_expected);
-    ("items_read_the_source", `Quick, test_items_read_the_source);
     ("items_read_the_parse", `Quick, test_items_read_the_parse);
     ("interface_has_no_values", `Quick, test_interface_has_no_values);
     ( "application_cache_empty_without_implementation",

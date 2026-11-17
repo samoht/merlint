@@ -351,7 +351,7 @@ let facts reader ~index ~contents file =
     ~materialized:(compiled_copies index file)
     ~contents:(Lazy.force contents) file
 
-let file_view ?profiling ?service ?reader ~load_file ~index ~unbuilt filename =
+let file_view ?profiling ?reader ~load_file ~index ~unbuilt filename =
   let source_filename = Project_index.Path.to_string filename in
   let file = Project_index.Path.fpath filename in
   let content =
@@ -377,7 +377,13 @@ let file_view ?profiling ?service ?reader ~load_file ~index ~unbuilt filename =
   let signature =
     Option.map (fun reader -> Reader.signature (Lazy.force reader)) reader
   in
-  File_view.v ?profiling ?service ~filename:source_filename ~content ?facts
+  (* Any source the reader can parse is parsed by it, built or not. *)
+  let parse =
+    Option.map
+      (fun reader contents -> Reader.parse (Lazy.force reader) ~contents file)
+      reader
+  in
+  File_view.v ?profiling ~filename:source_filename ~content ?parse ?facts
     ?signature ()
 
 (* The rules that take the view or contents of one of [watched], and the
@@ -931,24 +937,18 @@ let run_rules ?pool ?profiling ?build ?reader ~width ~include_vendored
   run_enabled_rules ?pool ?profiling ~include_vendored ~project_ctx
     ~project_root ~enabled_rules analyze_set
 
-(* [k ~width pool service], with the pool a run over [files] files spreads its
-   rules on, [width] its domains, and the domain its source parses run on. Each
-   domain of a pool takes part in every stop-the-world minor collection while
-   it lives, so the pool is as wide as the files, at most
-   {!Fs.default_domain_count}, and absent when there is one file or no
-   [domain_mgr]: then the rules and the parses run on the calling domain. *)
+(* [k ~width pool], with the pool a run over [files] files spreads its rules
+   on and [width] its domains. Each domain of a pool takes part in every
+   stop-the-world minor collection while it lives, so the pool is as wide as
+   the files, at most {!Fs.default_domain_count}, and absent when there is one
+   file or no [domain_mgr]: then the rules run on the calling domain. *)
 let with_pool ?domain_mgr ~files k =
   match domain_mgr with
   | Some dm when files > 1 ->
       let domain_count = min files (Fs.default_domain_count ()) in
       Fs.with_pool dm ~domain_count (fun pool ->
-          Eio.Switch.run @@ fun sw ->
-          (* The pool's domains run the rules; the source parses they force
-             run on one more domain, so a parse waiting for the compiler-libs
-             lock suspends its fiber rather than stopping a rule domain. *)
-          k ~width:domain_count (Some pool)
-            (Some (Merlin.Cl_lock.Service.v ~sw dm)))
-  | Some _ | None -> k ~width:1 None None
+          k ~width:domain_count (Some pool))
+  | Some _ | None -> k ~width:1 None
 
 (* The imports the rules ask of [backend], of a unit and of an object
    directory, by the paths the index names. *)
@@ -983,16 +983,14 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
     |> drop_excluded_files ~project_root ~exclude
   in
   let unbuilt = unbuilt ~project_root idx_value in
-  with_pool ?domain_mgr ~files:(List.length analyze_set)
-  @@ fun ~width pool service ->
+  with_pool ?domain_mgr ~files:(List.length analyze_set) @@ fun ~width pool ->
   let _config, project_ctx, enabled_rules, reading =
     setup_analysis ~filter ~analyze_set ?watch
       ?named:(Option.map (drop_excluded_files ~project_root ~exclude) named)
       ?tracked ~index:idx ~whole_project_index:whole_idx ~index_is_partial
       ~file_content:(file_content ~load_file)
       ~file_view:
-        (file_view ?profiling ?service ?reader ~load_file ~index:idx_value
-           ~unbuilt)
+        (file_view ?profiling ?reader ~load_file ~index:idx_value ~unbuilt)
       ~imports:(imports backend) ~object_imports:(object_imports backend)
       project_root
   in
@@ -1026,7 +1024,7 @@ let reads_any reader ~load_file ~index ~unread =
       let path = Fpath.v file in
       match facts reader ~index ~contents:(lazy (load_file file)) path with
       | Fact.Facts _ -> true
-      | Unusable _ | Signature _ | Failed _ -> false)
+      | Unusable _ | Signature _ | Parsed _ | Failed _ -> false)
     unread
 
 (* Each view holds its own typedtree until the file's rules are done, and the

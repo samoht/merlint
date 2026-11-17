@@ -30,6 +30,11 @@ let payload_tuple :
   | Pexp_tuple items -> Some items
   | _ -> None
 
+let pattern_tuple : Parsetree.pattern_desc -> Parsetree.pattern list option =
+  function
+  | Ppat_tuple items -> Some items
+  | _ -> None
+
 let apply_arg (c : C.t) (label, arg) =
   (c.arg_label label, Option.map c.expression arg)
 

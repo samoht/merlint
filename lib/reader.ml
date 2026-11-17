@@ -318,7 +318,7 @@ let counted t answer =
   | Fact.Facts _ -> Atomic.incr t.counts.facts_answered
   | Unusable _ -> Atomic.incr t.counts.unusable_answered
   | Signature _ -> Atomic.incr t.counts.signatures_answered
-  | Failed _ -> ());
+  | Parsed _ | Failed _ -> ());
   answer
 
 let unstarted t =
@@ -366,6 +366,9 @@ let ask ?contents t fields =
 let unit_under t ~root ~artefact ~source ~contents =
   ask ~contents t [ "unit"; root; artefact; source ]
 
+let parse t ~contents source =
+  ask ~contents t [ "parse"; Fpath.to_string source ]
+
 let signature t artefact =
   counted t (ask t [ "signature"; Fpath.to_string artefact ])
 
@@ -385,7 +388,7 @@ let first_answer candidates =
     | ask :: rest -> (
         match ask () with
         | Fact.Unusable r -> go (worse reason r) rest
-        | (Facts _ | Signature _ | Failed _) as answer -> answer)
+        | (Facts _ | Signature _ | Parsed _ | Failed _) as answer -> answer)
   in
   go Absent candidates
 

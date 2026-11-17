@@ -91,19 +91,6 @@ type project = {
       (** Every regular file the repository's index records. See {!tracked}. *)
 }
 
-val file :
-  analyze_set:Project_index.Path.t list ->
-  selected_file:(Project_index.Path.t -> bool) ->
-  project_index:Project_index.t option ->
-  filename:Project_index.Path.t ->
-  config:Config.t ->
-  project_root:Project_index.Path.t ->
-  load_content:(unit -> string) ->
-  file
-(** [file ~analyze_set ~selected_file ~project_index ~filename ~config
-     ~project_root ~load_content] creates a file context. [load_content] is
-    invoked on first access; rules that don't touch source data pay nothing. *)
-
 val file_with_view :
   analyze_set:Project_index.Path.t list ->
   selected_file:(Project_index.Path.t -> bool) ->

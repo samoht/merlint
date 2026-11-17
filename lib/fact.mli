@@ -798,6 +798,65 @@ type unit_facts = {
 }
 (** The type for the facts of a compilation unit. *)
 
+(** {1:parses What a source declares} *)
+
+(** The declarations a source writes, as a parse of it gives them: a rule that
+    needs nothing else reads them for a source no build has compiled. *)
+module Declaration : sig
+  (** The type for a declaration's syntactic kind. *)
+  type kind =
+    | Value
+    | Type
+    | Module
+    | Module_type
+    | Class
+    | Class_type
+    | Constructor
+    | Exception
+    | Extension
+    | Field
+    | Method
+    | Instance_variable
+
+  type t = {
+    name : string;  (** The unqualified name. *)
+    kind : kind;
+    loc : loc;
+        (** The declaration's own range, by which its doc comment is found. *)
+    deprecated : bool;  (** [true] when it carries [[@deprecated]]. *)
+    deriving : string list;  (** The names its [[@@deriving ...]] lists. *)
+    arg_labels : arg_label list;
+        (** The labels of the arrow written on it, outermost first, and [[]]
+            when it writes no arrow. *)
+    mutable_field : bool;  (** [true] for a record field declared [mutable]. *)
+    children : t list;
+        (** The declarations nested in it: a module's members, a variant's
+            constructors, a record's fields. *)
+  }
+  (** The type for one declaration. *)
+end
+
+(** Doc comments. *)
+module Doc : sig
+  type t = {
+    text : string;  (** The comment's body, trimmed. *)
+    loc : loc;  (** The comment's own range. *)
+    offset : int;  (** The offset in the file at which {!field-text} starts. *)
+    declaration : int * int;
+        (** The offsets of the first byte of the declaration the comment
+            documents and of the byte after its last. *)
+  }
+  (** The type for a doc comment attached to a declaration. A floating comment,
+      between declarations, documents none and is not one. *)
+end
+
+type parse = {
+  declarations : Declaration.t list;  (** In source order. *)
+  docs : Doc.t list;  (** In source order. *)
+}
+(** The type for what a parse of a source gives. A source that does not parse
+    declares and documents nothing. *)
+
 (** {1:answers The reader's answers} *)
 
 (** The type for why a unit's typed tree cannot answer for its source. *)
@@ -813,4 +872,5 @@ type answer =
   | Signature of Module_type.signature
       (** The signature a compiled unit exports, as its [.cmti] records it, or
           its [.cmt] for a unit with no interface. *)
+  | Parsed of parse  (** The parse of the source asked for. *)
   | Failed of string  (** The reader failed, saying why. *)

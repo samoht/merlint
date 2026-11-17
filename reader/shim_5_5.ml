@@ -34,6 +34,11 @@ let payload_tuple :
   | Pexp_tuple fields -> Some (List.map snd fields)
   | _ -> None
 
+let pattern_tuple : Parsetree.pattern_desc -> Parsetree.pattern list option =
+  function
+  | Ppat_tuple (fields, _) -> Some (List.map snd fields)
+  | _ -> None
+
 let apply_arg (c : C.t) (label, (arg : apply_arg)) =
   ( c.arg_label label,
     match arg with Arg e -> Some (c.expression e) | Omitted () -> None )

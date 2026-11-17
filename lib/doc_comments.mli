@@ -1,5 +1,5 @@
 (** The doc comments of one source file, keyed by the declaration each attaches
-    to. Read off a parse of the file on disk, so they are available for a file
+    to, from the reader's parse of the source: they are available for a file
     nobody has compiled. *)
 
 type comment = {
@@ -15,11 +15,9 @@ type comment = {
 type t
 (** The type for a file's doc comments. *)
 
-val v : filename:string -> Ast.t -> t
-(** [v ~filename ast] is the doc comments [ast] attaches to its declarations,
-    with [filename] naming the file in each comment's location. Source that does
-    not parse has none: {!Ast.v} yields an empty tree for it, and a rule that
-    reads doc comments then has nothing to say about the file. *)
+val v : filename:string -> Fact.Doc.t list -> t
+(** [v ~filename docs] is the doc comments [docs] of a parse of [filename], with
+    [filename] naming the file in each comment's location. *)
 
 val find : t -> start:int -> stop:int -> comment option
 (** [find t ~start ~stop] is the doc comment attached to the declaration

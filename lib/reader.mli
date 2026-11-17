@@ -147,6 +147,12 @@ val readers : t -> int
 (** [readers t] is the number of processes [t] runs: [0] when it did not start.
 *)
 
+val parse : t -> contents:string -> Fpath.t -> Fact.answer
+(** [parse t ~contents source] is the {!Fact.Parsed} parse of [contents], the
+    bytes merlint reads for [source], with the grammar [source]'s extension
+    names: an interface for [.mli], an implementation otherwise. It needs no
+    build: the reader parses with its compiler's parser. *)
+
 val signature : t -> Fpath.t -> Fact.answer
 (** [signature t artefact] is the reader's answer for the [.cmti] or [.cmt] file
     [artefact]: the {!Fact.Signature} its unit exports, whatever source it

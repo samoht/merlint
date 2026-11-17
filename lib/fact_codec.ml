@@ -878,6 +878,44 @@ module Out = struct
         nat o 1;
         list signature_tree_item o items
 
+  (* A declaration's fields, then a doc comment's, in the order their records
+     list them. *)
+  let declaration_kind o (k : Declaration.kind) =
+    nat o
+      (match k with
+      | Value -> 0
+      | Type -> 1
+      | Module -> 2
+      | Module_type -> 3
+      | Class -> 4
+      | Class_type -> 5
+      | Constructor -> 6
+      | Exception -> 7
+      | Extension -> 8
+      | Field -> 9
+      | Method -> 10
+      | Instance_variable -> 11)
+
+  let rec declaration o (d : Declaration.t) =
+    string o d.name;
+    declaration_kind o d.kind;
+    loc o d.loc;
+    bool o d.deprecated;
+    list string o d.deriving;
+    list arg_label o d.arg_labels;
+    bool o d.mutable_field;
+    list declaration o d.children
+
+  let doc o (d : Doc.t) =
+    string o d.text;
+    loc o d.loc;
+    int o d.offset;
+    pair int int o d.declaration
+
+  let parse o (p : parse) =
+    list declaration o p.declarations;
+    list doc o p.docs
+
   let answer o = function
     | Facts u ->
         nat o 0;
@@ -891,6 +929,9 @@ module Out = struct
     | Signature s ->
         nat o 3;
         signature o s
+    | Parsed p ->
+        nat o 4;
+        parse o p
 
   (* The body: the answer, then its table of type nodes. Writing a node's
      description may queue nodes not yet written, so the table is written
@@ -1702,6 +1743,54 @@ module In = struct
     in
     { source; imports; tree }
 
+  let declaration_kind i : Declaration.kind =
+    match nat i with
+    | 0 -> Value
+    | 1 -> Type
+    | 2 -> Module
+    | 3 -> Module_type
+    | 4 -> Class
+    | 5 -> Class_type
+    | 6 -> Constructor
+    | 7 -> Exception
+    | 8 -> Extension
+    | 9 -> Field
+    | 10 -> Method
+    | 11 -> Instance_variable
+    | n -> bad i n
+
+  let rec declaration i : Declaration.t =
+    let name = string i in
+    let kind = declaration_kind i in
+    let loc = loc i in
+    let deprecated = bool i in
+    let deriving = list string i in
+    let arg_labels = list arg_label i in
+    let mutable_field = bool i in
+    let children = list declaration i in
+    {
+      name;
+      kind;
+      loc;
+      deprecated;
+      deriving;
+      arg_labels;
+      mutable_field;
+      children;
+    }
+
+  let doc i : Doc.t =
+    let text = string i in
+    let loc = loc i in
+    let offset = int i in
+    let declaration = pair int int i in
+    { text; loc; offset; declaration }
+
+  let parse i =
+    let declarations = list declaration i in
+    let docs = list doc i in
+    { declarations; docs }
+
   let answer i =
     match nat i with
     | 0 -> Facts (unit_facts i)
@@ -1713,6 +1802,7 @@ module In = struct
         | n -> bad i n)
     | 2 -> Failed (string i)
     | 3 -> Signature (signature i)
+    | 4 -> Parsed (parse i)
     | n -> bad i n
 
   let table i =

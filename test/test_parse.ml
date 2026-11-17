@@ -13,13 +13,15 @@ let parsed ~filename content =
   | F.Failed reason -> failf "the reader failed: %s" reason
   | F.Facts _ | F.Unusable _ | F.Signature _ -> fail "not a parse"
 
-let names (ds : F.Declaration.t list) = List.map (fun d -> d.F.Declaration.name) ds
+let names (ds : F.Declaration.t list) =
+  List.map (fun d -> d.F.Declaration.name) ds
 
 let named ds name =
   match List.find_opt (fun (d : F.Declaration.t) -> d.name = name) ds with
   | Some d -> d
   | None ->
-      failf "no declaration named %S in [%s]" name (String.concat "; " (names ds))
+      failf "no declaration named %S in [%s]" name
+        (String.concat "; " (names ds))
 
 (* {1 Declarations} *)
 
@@ -115,7 +117,8 @@ end
 |}
   in
   let ds = (parsed ~filename:"lib.ml" content).declarations in
-  check (list string) "bindings" [ "answer"; "a"; "b"; "c"; "d"; "Inner" ]
+  check (list string) "bindings"
+    [ "answer"; "a"; "b"; "c"; "d"; "Inner" ]
     (names ds);
   check (list string) "nested" [ "helper" ] (names (named ds "Inner").children)
 
@@ -178,9 +181,7 @@ let span affix =
 
 let find affix =
   let span = span affix in
-  List.find_opt
-    (fun (d : F.Doc.t) -> d.declaration = span)
-    (Lazy.force docs)
+  List.find_opt (fun (d : F.Doc.t) -> d.declaration = span) (Lazy.force docs)
 
 let text affix =
   match find affix with
@@ -212,9 +213,7 @@ let test_comment_location () =
   | None -> fail "no doc comment attached to the type"
   | Some d ->
       check int "line" 4 d.loc.start.line;
-      check int "text offset"
-        (fst (span "The type for a value."))
-        d.offset
+      check int "text offset" (fst (span "The type for a value.")) d.offset
 
 (* A floating comment, between declarations, documents none of them. *)
 let test_floating_comment () =

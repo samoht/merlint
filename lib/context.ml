@@ -78,23 +78,6 @@ and released = {
   mutable late : File_view.t list;
 }
 
-let file ~analyze_set ~selected_file ~project_index ~filename ~config
-    ~project_root ~load_content =
-  {
-    filename;
-    config;
-    project_root;
-    analyze_set;
-    selected_file;
-    project_index;
-    view =
-      File_view.v
-        ~filename:(Project_index.Path.to_string filename)
-        ~content:(lazy (load_content ()))
-        ();
-    content = lazy (load_content ());
-  }
-
 let file_with_view ~analyze_set ~selected_file ~project_index ~filename ~config
     ~project_root ~view ~load_content =
   {

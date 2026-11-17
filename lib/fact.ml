@@ -581,10 +581,44 @@ end =
 
 type tree = Implementation of Structure.t | Interface of Signature.t
 type unit_facts = { source : string; imports : string list; tree : tree }
+
+module Declaration = struct
+  type kind =
+    | Value
+    | Type
+    | Module
+    | Module_type
+    | Class
+    | Class_type
+    | Constructor
+    | Exception
+    | Extension
+    | Field
+    | Method
+    | Instance_variable
+
+  type t = {
+    name : string;
+    kind : kind;
+    loc : loc;
+    deprecated : bool;
+    deriving : string list;
+    arg_labels : arg_label list;
+    mutable_field : bool;
+    children : t list;
+  }
+end
+
+module Doc = struct
+  type t = { text : string; loc : loc; offset : int; declaration : int * int }
+end
+
+type parse = { declarations : Declaration.t list; docs : Doc.t list }
 type unusable = Absent | Stale | Partial
 
 type answer =
   | Facts of unit_facts
   | Unusable of unusable
   | Signature of Module_type.signature
+  | Parsed of parse
   | Failed of string

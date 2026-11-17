@@ -995,10 +995,391 @@ let signature_of ~artefact : F.answer =
       | Partial_implementation _ | Partial_interface _ -> Unusable Partial
       | Packed _ -> Unusable Absent)
 
+(* {1 The parse of a source} *)
+
+(* What a source declares and the doc comments attached to it, from the
+   compiler's own parser: [Lexer] and [Docstrings] are reset before each
+   parse, and a source that does not parse declares nothing. *)
+module Parse_source = struct
+  module D = F.Declaration
+
+  let declaration ~name ~kind ?(children = []) ?(deriving = [])
+      ?(deprecated = false) ?(arg_labels = []) ?(mutable_field = false) l : D.t
+      =
+    {
+      name;
+      kind;
+      loc = loc l;
+      deprecated;
+      deriving;
+      arg_labels;
+      mutable_field;
+      children;
+    }
+
+  let has_deprecated attrs =
+    List.exists
+      (fun (attr : Parsetree.attribute) ->
+        attr.attr_name.txt = "deprecated"
+        || attr.attr_name.txt = "ocaml.deprecated")
+      attrs
+
+  let rec deriving_names_expr (expr : Parsetree.expression) =
+    match expr.pexp_desc with
+    | Pexp_ident { txt = Longident.Lident name; _ } -> [ name ]
+    | desc -> (
+        match Shim.payload_tuple desc with
+        | Some items -> List.concat_map deriving_names_expr items
+        | None -> [])
+
+  let deriving_names attrs =
+    List.concat_map
+      (fun (attr : Parsetree.attribute) ->
+        match (attr.attr_name.txt, attr.attr_payload) with
+        | "deriving", PStr [ { pstr_desc = Pstr_eval (expr, _); _ } ] ->
+            deriving_names_expr expr
+        | _ -> [])
+      attrs
+
+  let arg_label : Asttypes.arg_label -> F.arg_label = function
+    | Nolabel -> Nolabel
+    | Labelled l -> Labelled l
+    | Optional l -> Optional l
+
+  (* The labels of a written arrow, outermost first, looking through an alias
+     and an explicit polymorphic annotation. *)
+  let rec arg_labels_of (typ : Parsetree.core_type) =
+    match typ.ptyp_desc with
+    | Ptyp_arrow (label, _, rest) -> arg_label label :: arg_labels_of rest
+    | Ptyp_alias (typ, _) | Ptyp_poly (_, typ) -> arg_labels_of typ
+    | _ -> []
+
+  let arg_labels_of_opt = function None -> [] | Some t -> arg_labels_of t
+
+  (* The variables a binding's pattern names, each at the binding's range. A
+     constraint, an [M.(...)] opening and an [exception] pattern are looked
+     through, as the typechecker erases them. *)
+  let rec pattern_declarations l (pat : Parsetree.pattern) =
+    match pat.ppat_desc with
+    | Ppat_var name -> [ declaration ~name:name.txt ~kind:Value l ]
+    | Ppat_alias (p, name) ->
+        declaration ~name:name.txt ~kind:Value l :: pattern_declarations l p
+    | Ppat_construct (_, Some (_, p)) | Ppat_variant (_, Some p) ->
+        pattern_declarations l p
+    | Ppat_record (fields, _) ->
+        List.concat_map (fun (_, p) -> pattern_declarations l p) fields
+    | Ppat_array pats -> List.concat_map (pattern_declarations l) pats
+    | Ppat_or (a, b) -> pattern_declarations l a @ pattern_declarations l b
+    | Ppat_lazy p | Ppat_constraint (p, _) | Ppat_open (_, p) | Ppat_exception p
+      ->
+        pattern_declarations l p
+    | desc -> (
+        match Shim.pattern_tuple desc with
+        | Some items -> List.concat_map (pattern_declarations l) items
+        | None -> [])
+
+  let field (ld : Parsetree.label_declaration) =
+    declaration ~name:ld.pld_name.txt ~kind:Field
+      ~arg_labels:(arg_labels_of ld.pld_type)
+      ~deprecated:(has_deprecated ld.pld_attributes)
+      ~mutable_field:
+        (match ld.pld_mutable with Mutable -> true | Immutable -> false)
+      ld.pld_loc
+
+  (* A constructor with an inline record owns its fields. *)
+  let constructor (cd : Parsetree.constructor_declaration) =
+    declaration ~name:cd.pcd_name.txt ~kind:Constructor
+      ~deprecated:(has_deprecated cd.pcd_attributes)
+      ~children:
+        (match cd.pcd_args with
+        | Pcstr_record labels -> List.map field labels
+        | Pcstr_tuple _ -> [])
+      cd.pcd_loc
+
+  let type_ (decl : Parsetree.type_declaration) =
+    declaration ~name:decl.ptype_name.txt ~kind:Type
+      ~arg_labels:(arg_labels_of_opt decl.ptype_manifest)
+      ~deriving:(deriving_names decl.ptype_attributes)
+      ~children:
+        (match decl.ptype_kind with
+        | Ptype_record labels -> List.map field labels
+        | Ptype_variant constructors -> List.map constructor constructors
+        | Ptype_abstract | Ptype_open -> [])
+      ~deprecated:(has_deprecated decl.ptype_attributes)
+      decl.ptype_loc
+
+  let extension ~kind (ext : Parsetree.extension_constructor) =
+    declaration ~name:ext.pext_name.txt ~kind
+      ~deprecated:(has_deprecated ext.pext_attributes)
+      ext.pext_loc
+
+  let class_type_field (field : Parsetree.class_type_field) =
+    match field.pctf_desc with
+    | Pctf_val (name, _, _, typ) ->
+        Some
+          (declaration ~name:name.txt ~kind:Instance_variable
+             ~arg_labels:(arg_labels_of typ)
+             ~deprecated:(has_deprecated field.pctf_attributes)
+             field.pctf_loc)
+    | Pctf_method (name, _, _, typ) ->
+        Some
+          (declaration ~name:name.txt ~kind:Method
+             ~arg_labels:(arg_labels_of typ)
+             ~deprecated:(has_deprecated field.pctf_attributes)
+             field.pctf_loc)
+    | Pctf_inherit _ | Pctf_constraint _ | Pctf_attribute _ | Pctf_extension _
+      ->
+        None
+
+  let rec class_type_children (typ : Parsetree.class_type) =
+    match typ.pcty_desc with
+    | Pcty_signature s -> List.filter_map class_type_field s.pcsig_fields
+    | Pcty_arrow (_, _, typ) | Pcty_open (_, typ) -> class_type_children typ
+    | Pcty_constr _ | Pcty_extension _ -> []
+
+  let value (vd : Parsetree.value_description) =
+    declaration ~name:vd.pval_name.txt ~kind:Value
+      ~arg_labels:(arg_labels_of vd.pval_type)
+      ~deprecated:(has_deprecated vd.pval_attributes)
+      vd.pval_loc
+
+  let class_ ~kind (decl : _ Parsetree.class_infos) ~children =
+    declaration ~name:decl.pci_name.txt ~kind ~children
+      ~deprecated:(has_deprecated decl.pci_attributes)
+      decl.pci_loc
+
+  let rec structure (items : Parsetree.structure) =
+    List.concat_map structure_item items
+
+  (* A functor's body and a constrained module's structure are walked, so
+     the declarations of [module Make (B : S) = struct ... end] are seen. *)
+  and module_expr (me : Parsetree.module_expr) =
+    match me.pmod_desc with
+    | Pmod_structure s -> structure s
+    | Pmod_functor (_, body) -> module_expr body
+    | Pmod_constraint (me, _) -> module_expr me
+    | _ -> []
+
+  and module_binding (mb : Parsetree.module_binding) =
+    Option.map
+      (fun name ->
+        declaration ~name ~kind:Module ~children:(module_expr mb.pmb_expr)
+          ~deprecated:(has_deprecated mb.pmb_attributes)
+          mb.pmb_loc)
+      mb.pmb_name.txt
+
+  and module_type_children (mty : Parsetree.module_type) =
+    match mty.pmty_desc with Pmty_signature s -> signature s | _ -> []
+
+  and module_type (mtd : Parsetree.module_type_declaration) =
+    declaration ~name:mtd.pmtd_name.txt ~kind:Module_type
+      ~children:
+        (match mtd.pmtd_type with
+        | Some mty -> module_type_children mty
+        | None -> [])
+      ~deprecated:(has_deprecated mtd.pmtd_attributes)
+      mtd.pmtd_loc
+
+  and module_declaration (md : Parsetree.module_declaration) =
+    Option.map
+      (fun name ->
+        declaration ~name ~kind:Module
+          ~children:(module_type_children md.pmd_type)
+          ~deprecated:(has_deprecated md.pmd_attributes)
+          md.pmd_loc)
+      md.pmd_name.txt
+
+  and structure_item (item : Parsetree.structure_item) =
+    match item.pstr_desc with
+    | Pstr_value (_, bindings) ->
+        List.concat_map
+          (fun (vb : Parsetree.value_binding) ->
+            pattern_declarations vb.pvb_loc vb.pvb_pat)
+          bindings
+    | Pstr_primitive vd -> [ value vd ]
+    | Pstr_type (_, decls) -> List.map type_ decls
+    | Pstr_module mb -> Option.to_list (module_binding mb)
+    | Pstr_recmodule mbs -> List.filter_map module_binding mbs
+    | Pstr_modtype mtd -> [ module_type mtd ]
+    | Pstr_exception exn -> [ extension ~kind:Exception exn.ptyexn_constructor ]
+    | Pstr_typext te ->
+        List.map (extension ~kind:Extension) te.ptyext_constructors
+    | Pstr_class classes -> List.map (class_ ~kind:Class ~children:[]) classes
+    | Pstr_class_type classes ->
+        List.map
+          (fun (cd : Parsetree.class_type_declaration) ->
+            class_ ~kind:Class_type cd
+              ~children:(class_type_children cd.pci_expr))
+          classes
+    | Pstr_eval _ | Pstr_open _ | Pstr_include _ | Pstr_attribute _
+    | Pstr_extension _ ->
+        []
+
+  and signature (items : Parsetree.signature) =
+    List.concat_map signature_item items
+
+  and signature_item (item : Parsetree.signature_item) =
+    match item.psig_desc with
+    | Psig_value vd -> [ value vd ]
+    | Psig_type (_, decls) | Psig_typesubst decls -> List.map type_ decls
+    | Psig_module md -> Option.to_list (module_declaration md)
+    | Psig_recmodule mds -> List.filter_map module_declaration mds
+    | Psig_modtype mtd -> [ module_type mtd ]
+    | Psig_exception exn -> [ extension ~kind:Exception exn.ptyexn_constructor ]
+    | Psig_typext te ->
+        List.map (extension ~kind:Extension) te.ptyext_constructors
+    | Psig_class classes ->
+        List.map
+          (fun (cd : Parsetree.class_description) ->
+            class_ ~kind:Class cd ~children:(class_type_children cd.pci_expr))
+          classes
+    | Psig_class_type classes ->
+        List.map
+          (fun (cd : Parsetree.class_type_declaration) ->
+            class_ ~kind:Class_type cd
+              ~children:(class_type_children cd.pci_expr))
+          classes
+    | Psig_open _ | Psig_include _ | Psig_attribute _ | Psig_extension _
+    | Psig_modsubst _ | Psig_modtypesubst _ ->
+        []
+
+  (* {2 Doc comments} *)
+
+  let doc_text (payload : Parsetree.payload) =
+    match payload with
+    | PStr
+        [
+          {
+            pstr_desc =
+              Pstr_eval
+                ( {
+                    pexp_desc =
+                      Pexp_constant
+                        { pconst_desc = Pconst_string (doc, _, _); _ };
+                    _;
+                  },
+                  _ );
+            _;
+          };
+        ] ->
+        Some doc
+    | _ -> None
+
+  (* [ocaml.text] is a floating comment, a section header between
+     declarations: only [ocaml.doc] documents one. The payload is the bytes
+     between the comment's [(**] and its [*)], so its text starts three bytes
+     past the comment, plus the blanks trimmed off it. *)
+  let doc ~(declaration : Location.t) attrs =
+    List.find_map
+      (fun (attr : Parsetree.attribute) ->
+        if attr.attr_name.txt <> "ocaml.doc" then None
+        else
+          let body = Option.value ~default:"" (doc_text attr.attr_payload) in
+          let text = String.trim body in
+          let rec leading i =
+            if
+              i < String.length body
+              && String.length body - i >= String.length text
+              && String.sub body i (String.length text) = text
+            then i
+            else if i < String.length body then leading (i + 1)
+            else 0
+          in
+          Some
+            ({
+               text;
+               loc = loc attr.attr_loc;
+               offset = attr.attr_loc.loc_start.pos_cnum + 3 + leading 0;
+               declaration =
+                 (declaration.loc_start.pos_cnum, declaration.loc_end.pos_cnum);
+             }
+              : F.Doc.t))
+      attrs
+
+  (* Every declaration that can carry a doc comment; the default iterator
+     walks the nesting. *)
+  let docs walk =
+    let found = ref [] in
+    let note l attrs =
+      Option.iter (fun d -> found := d :: !found) (doc ~declaration:l attrs)
+    in
+    let open Ast_iterator in
+    let it =
+      {
+        default_iterator with
+        value_description =
+          (fun this vd ->
+            note vd.pval_loc vd.pval_attributes;
+            default_iterator.value_description this vd);
+        type_declaration =
+          (fun this td ->
+            note td.ptype_loc td.ptype_attributes;
+            default_iterator.type_declaration this td);
+        constructor_declaration =
+          (fun this cd ->
+            note cd.pcd_loc cd.pcd_attributes;
+            default_iterator.constructor_declaration this cd);
+        label_declaration =
+          (fun this ld ->
+            note ld.pld_loc ld.pld_attributes;
+            default_iterator.label_declaration this ld);
+        module_declaration =
+          (fun this md ->
+            note md.pmd_loc md.pmd_attributes;
+            default_iterator.module_declaration this md);
+        module_type_declaration =
+          (fun this mtd ->
+            note mtd.pmtd_loc mtd.pmtd_attributes;
+            default_iterator.module_type_declaration this mtd);
+        extension_constructor =
+          (fun this ec ->
+            note ec.pext_loc ec.pext_attributes;
+            default_iterator.extension_constructor this ec);
+        value_binding =
+          (fun this vb ->
+            note vb.pvb_loc vb.pvb_attributes;
+            default_iterator.value_binding this vb);
+        module_binding =
+          (fun this mb ->
+            note mb.pmb_loc mb.pmb_attributes;
+            default_iterator.module_binding this mb);
+      }
+    in
+    walk it;
+    List.sort
+      (fun (a : F.Doc.t) (b : F.Doc.t) ->
+        compare a.loc.start.offset b.loc.start.offset)
+      !found
+
+  let v ~source ~contents : F.answer =
+    current := state ();
+    let lexbuf = Lexing.from_string contents in
+    Location.init lexbuf source;
+    Lexer.init ();
+    Docstrings.init ();
+    let empty : F.parse = { declarations = []; docs = [] } in
+    F.Parsed
+      (try
+         if Filename.check_suffix source ".mli" then
+           let s = Parse.interface lexbuf in
+           {
+             declarations = signature s;
+             docs = docs (fun it -> it.signature it s);
+           }
+         else
+           let s = Parse.implementation lexbuf in
+           {
+             declarations = structure s;
+             docs = docs (fun it -> it.structure it s);
+           }
+       with Syntaxerr.Error _ | Lexer.Error _ -> empty)
+end
+
 (* {1 The protocol} *)
 
 (* A request is a line of fields separated by tabs: [identify],
-   [signature ARTEFACT], or [unit ROOT ARTEFACT SOURCE LENGTH] and
+   [signature ARTEFACT], or [parse SOURCE LENGTH],
+   [unit ROOT ARTEFACT SOURCE LENGTH] and
    [nested ROOT ARTEFACT CATALOGUE SOURCE MODULE LENGTH], each followed by the
    LENGTH bytes merlint reads for SOURCE. The answer to [identify] is the
    reader's key on a line, to any other one {!Fact_codec.encode}d answer. *)
@@ -1028,6 +1409,9 @@ let serve () =
             answer (fun () ->
                 nested ~root ~artefact ~catalogue ~source ~name ~contents)
         | [ "signature"; artefact ] -> answer (fun () -> signature_of ~artefact)
+        | [ "parse"; source; length ] ->
+            let contents = contents length in
+            answer (fun () -> Parse_source.v ~source ~contents)
         | _ -> answer (fun () -> F.Failed ("unknown request: " ^ line)));
         flush stdout;
         loop ()

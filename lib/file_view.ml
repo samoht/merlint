@@ -566,19 +566,6 @@ let place_of_loc (loc : Fact.loc) =
     end_offset = loc.stop.offset;
   }
 
-let place_of_parsed (loc : Ocaml_parsing.Location.t) =
-  {
-    span =
-      {
-        start_line = loc.loc_start.pos_lnum;
-        start_col = loc.loc_start.pos_cnum - loc.loc_start.pos_bol;
-        end_line = loc.loc_end.pos_lnum;
-        end_col = loc.loc_end.pos_cnum - loc.loc_end.pos_bol;
-      };
-    start_offset = loc.loc_start.pos_cnum;
-    end_offset = loc.loc_end.pos_cnum;
-  }
-
 (* A declared type in merlint's own shape: what the rules ask of a type and what
    E333 prints of one, without the ids, paths and declarations of the facts'
    type graph, which a view would otherwise hold for the whole run. A node is
@@ -760,6 +747,7 @@ let answered ~filename = function
   | Fact.Facts unit -> (Some unit, None)
   | Unusable reason -> (None, Some reason)
   | Signature _ -> fail "reading the facts of %s: a signature" filename
+  | Parsed _ -> fail "reading the facts of %s: a parse" filename
   | Failed reason -> fail "reading the facts of %s: %s" filename reason
 
 let loaded ~filename tree =
@@ -1085,40 +1073,35 @@ let lazy_typed_items ~filename tree =
 
 (* {2 The outline the parse gives} *)
 
-let source_kind : Outline.kind -> file_item_kind = function
-  | Outline.Value -> Value
-  | Outline.Type -> Type
-  | Outline.Module -> Module
-  | Outline.Module_type -> Module_type
-  | Outline.Class -> Class
-  | Outline.Class_type -> Class_type
-  | Outline.Constructor -> Constructor
-  | Outline.Exception -> Exception
-  | Outline.Extension -> Extension
-  | Outline.Field -> Field
-  | Outline.Method -> Method
-  | Outline.Instance_variable -> Instance_variable
-
-let arg_label : Ocaml_parsing.Asttypes.arg_label -> Fact.arg_label = function
-  | Nolabel -> Nolabel
-  | Labelled s -> Labelled s
-  | Optional s -> Optional s
+let source_kind : Fact.Declaration.kind -> file_item_kind = function
+  | Value -> Value
+  | Type -> Type
+  | Module -> Module
+  | Module_type -> Module_type
+  | Class -> Class
+  | Class_type -> Class_type
+  | Constructor -> Constructor
+  | Exception -> Exception
+  | Extension -> Extension
+  | Field -> Field
+  | Method -> Method
+  | Instance_variable -> Instance_variable
 
 (* A parsed declaration carries no type: an interface writes one for every
    value, but an implementation infers most of them, and only the facts know
    what it inferred. What the source does write -- the labels of an arrow --
    comes through. *)
-let rec source_item (item : Outline.item) =
+let rec source_item (d : Fact.Declaration.t) =
   {
-    name = item.name;
-    kind = source_kind item.kind;
-    place = place_of_parsed item.loc;
-    deprecated = item.deprecated;
-    deriving = item.deriving;
+    name = d.name;
+    kind = source_kind d.kind;
+    place = place_of_loc d.loc;
+    deprecated = d.deprecated;
+    deriving = d.deriving;
     type_ = None;
-    arg_labels = List.map arg_label item.arg_labels;
-    children = List.map source_item item.children;
-    mutable_field = item.mutable_field;
+    arg_labels = d.arg_labels;
+    children = List.map source_item d.children;
+    mutable_field = d.mutable_field;
   }
 
 let lazy_values ~filename tree =
@@ -1154,18 +1137,25 @@ let lazy_module_names reference_outline =
 
 let no_signature _ = Fact.Unusable Absent
 
-let v ?profiling ?service ~filename ~content ?facts ?(signature = no_signature)
-    () =
+let v ?profiling ~filename ~content ?parse ?facts ?(signature = no_signature) ()
+    =
   let parse () =
-    let ast =
-      match Lazy.force content with
-      | content -> Ast.v ?service ~filename ~content ()
-      | exception Analysis_error msg ->
-          Log.warn (fun m ->
-              m "Failed to read %s for its declarations: %s" filename msg);
-          Ast.v ?service ~filename ~content:"" ()
-    in
-    (Doc_comments.v ~filename ast, List.map source_item (Outline.v ast))
+    match parse with
+    | None -> (Doc_comments.v ~filename [], [])
+    | Some parse -> (
+        match Lazy.force content with
+        | exception Analysis_error msg ->
+            Log.warn (fun m ->
+                m "Failed to read %s for its declarations: %s" filename msg);
+            (Doc_comments.v ~filename [], [])
+        | content -> (
+            match parse content with
+            | Fact.Parsed p ->
+                ( Doc_comments.v ~filename p.docs,
+                  List.map source_item p.declarations )
+            | Failed reason -> fail "parsing %s: %s" filename reason
+            | Facts _ | Unusable _ | Signature _ ->
+                fail "parsing %s: an answer that is no parse" filename))
   in
   let parsed =
     lazy
@@ -1203,6 +1193,7 @@ let signature t artefact =
   | Fact.Signature s -> Some s
   | Unusable _ -> None
   | Facts _ -> fail "reading the signature of %a: facts" Fpath.pp artefact
+  | Parsed _ -> fail "reading the signature of %a: a parse" Fpath.pp artefact
   | Failed reason ->
       fail "reading the signature of %a: %s" Fpath.pp artefact reason
 
