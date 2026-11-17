@@ -81,16 +81,19 @@ let covered_by_test_scope idx scope file =
       String_set.mem (Project_index.Library.name lib) scope
       || String_set.mem (Project_index.Library.local_name lib) scope)
 
-(* The test stanzas of the run, each enabled one once. *)
+(* The test stanzas of the run, each enabled one once: a test stanza, or a test
+   runner, whose cases are each a rule of [@runtest]. *)
 let test_stanzas idx =
+  let is_test (s : Project_index.source_stanza) =
+    match s.kind with Test -> true | Executable -> s.runner | Library -> false
+  in
   let unattributed =
-    List.filter
-      (fun (s : Project_index.source_stanza) ->
-        match s.kind with Test -> true | Executable | Library -> false)
-      (Project_index.unattributed_stanzas idx)
+    List.filter is_test (Project_index.unattributed_stanzas idx)
   in
   Project_index.source_package_list idx
-  |> List.concat_map Project_index.Package.test_stanzas
+  |> List.concat_map (fun p ->
+      Project_index.Package.test_stanzas p
+      @ List.filter is_test (Project_index.Package.executable_stanzas p))
   |> List.append unattributed
   |> List.filter (fun (s : Project_index.source_stanza) -> s.enabled)
 

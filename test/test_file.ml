@@ -55,6 +55,7 @@ let test_entrypoint_role () =
       obj_dir = file ".test_program.eobjs";
       exe_wrapped = true;
       qualified = false;
+      runner = false;
     }
   in
   let stanzas =
