@@ -178,6 +178,50 @@ val facts :
     {!Fact.Stale}, then {!Fact.Absent}, which is also the answer when the build
     wrote none. *)
 
+val imports :
+  t -> contents:string -> Fpath.t -> (string list, Fact.unusable) result
+(** [imports t ~contents source] is the object names the unit of [source]
+    imported, as the compiler recorded them: the linker-level unit identity, so
+    an internal [wire.ml] of a wrapped library [spy] is ["Spy__Wire"]. It
+    answers when the [.cmt] or [.cmti] file of [source]'s own unit records
+    [source] and compiled [contents], the bytes merlint reads for it, to the
+    end, which makes the list the complete record of what the unit reads, and
+    gives the reason it cannot otherwise. *)
+
+val object_imports :
+  t -> sources:Fpath.t list -> Fpath.t -> (string list, Fact.unusable) result
+(** [object_imports t ~sources dir] is the object names the units of the Dune
+    object directory [dir] imported, sorted and without duplicates: the units
+    {!Artefact.object_units} lists, each answering when it describes the source
+    it records as that source is now, in the source tree or else in the unit's
+    build context. The first unit that cannot answer answers for [dir]. *)
+
+val located :
+  t -> contents:string -> Fpath.t -> (Fpath.t list, [ `Msg of string ]) result
+(** [located t ~contents file] is the other files the line directives of
+    [contents], the bytes of [file], name, resolved beside [file], sorted and
+    without duplicates. The compiler's lexer reads them, so a directive's
+    spelling in a string or a comment names nothing. A located file is an
+    authored claim, not evidence that it was compiled. [Error] when the lexer
+    refuses [contents]. *)
+
+val nested_in : t -> Fpath.t -> (Fpath.t * string) option
+(** [nested_in t file] is the [.cmt] file of a catalogue that compiles [file] as
+    one of its modules, behind a [# 1] directive naming it, and the module's
+    name; [None] when no unit of {!Artefact.catalogue_units} does. A module is
+    found by its first item's location, which the directive covers. *)
+
+val catalogue_source : t -> Fpath.t -> Fpath.t option
+(** [catalogue_source t file] is the source of the catalogue {!nested_in} finds
+    for [file], when the catalogue's unit describes it as it is now and to the
+    end: in the source tree, or in the unit's build context for a source its
+    dune file declares generated. *)
+
+val catalogued : t -> Fpath.t -> Fpath.t list
+(** [catalogued t file] is the existing sources [file]'s own unit compiles as
+    its modules, sorted, when it is a catalogue whose unit describes it as it is
+    now, and [[]] otherwise. *)
+
 val of_build :
   sw:Eio.Switch.t ->
   fs:Eio.Fs.dir_ty Eio.Path.t ->

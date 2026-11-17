@@ -689,7 +689,12 @@ let drop_vendored_files index files =
    was compiled from; [None] for a file the checkout does not hold. *)
 let source_text file = try Some (Fs.read_file file) with Sys_error _ -> None
 
-let analysis_files ~project_root ?analyze_set ?analyze_roots
+(* What a run without a reader knows of catalogues: nothing. *)
+let catalogue_source reader file =
+  Option.bind reader (fun reader ->
+      Reader.catalogue_source (Lazy.force reader) file)
+
+let analysis_files ?reader ?analyze_set ?analyze_roots
     ?(include_vendored = false) index =
   let raw =
     match (analyze_set, analyze_roots) with
@@ -722,9 +727,9 @@ let analysis_files ~project_root ?analyze_set ?analyze_roots
                   roots)
         |> Catalogue.owners ~read:source_text
         |> List.concat_map (fun owner ->
-            Merlin.Cmt.catalogue_sources ~root_dir:project_root
-              (Fpath.to_string owner))
-        |> List.map Fpath.v
+            match reader with
+            | None -> []
+            | Some reader -> Reader.catalogued (Lazy.force reader) owner)
         |> List.filter (fun file ->
             match roots with
             | None -> true
@@ -773,8 +778,8 @@ let drop_excluded_files ~project_root ~exclude files =
    vendored file is claimed by a stanza whether or not this run analyses it. The
    exclusion globs apply, so a path the user asked to skip is not then reported
    as skipped. *)
-let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
-    ~analyze_roots index =
+let unclaimed_files ?reader ~project_root ~exclude ~include_vendored
+    ~analyze_set ~analyze_roots index =
   let named =
     match analyze_set with
     | None -> []
@@ -783,9 +788,7 @@ let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
           (fun file ->
             not
               (Project_index.mem_source_file ~include_vendored:true index file
-              || Option.is_some
-                   (Merlin.Cmt.catalogue_config_file ~root_dir:project_root
-                      (Fpath.to_string file))))
+              || Option.is_some (catalogue_source reader file)))
           files
   in
   let walked =
@@ -796,10 +799,7 @@ let unclaimed_files ~project_root ~exclude ~include_vendored ~analyze_set
   in
   List.rev_append named walked
   |> List.sort_uniq Fpath.compare
-  |> List.filter (fun file ->
-      Option.is_none
-        (Merlin.Cmt.catalogue_config_file ~root_dir:project_root
-           (Fpath.to_string file)))
+  |> List.filter (fun file -> Option.is_none (catalogue_source reader file))
   |> drop_excluded_files ~project_root ~exclude
   |> List.map Fpath.to_string
 
@@ -877,7 +877,7 @@ let file_content ~load_file file =
 
 (* Dune data directories hold fixtures rather than compilation units. An
    indexed import or compiled catalogue still owns its authored source. *)
-let outside_data_directories ~load_file ~project_root index requested_set =
+let outside_data_directories ?reader ~load_file index requested_set =
   let data =
     Option.value ~default:[] requested_set
     |> List.filter (Project_index.in_data_directory index)
@@ -890,11 +890,12 @@ let outside_data_directories ~load_file ~project_root index requested_set =
       |> List.fold_left
            (fun (files, unread) owner ->
              let locations =
-               try
-                 Merlin.Project.location_files ~file:owner
-                   (load_file (Fpath.to_string owner))
-               with (Sys_error _ | Eio.Io _) as exn ->
-                 Fmt.error_msg "%a" Fmt.exn exn
+               match (reader, load_file (Fpath.to_string owner)) with
+               | Some reader, contents ->
+                   Reader.located (Lazy.force reader) ~contents owner
+               | None, _ -> Fmt.error_msg "no reader to lex %a" Fpath.pp owner
+               | exception ((Sys_error _ | Eio.Io _) as exn) ->
+                   Fmt.error_msg "%a" Fmt.exn exn
              in
              match locations with
              | Ok paths ->
@@ -905,8 +906,8 @@ let outside_data_directories ~load_file ~project_root index requested_set =
   let source file =
     (not (Project_index.in_data_directory index file))
     || Option.is_some
-         (Merlin.Project.catalogue_cmt ~root_dir:project_root
-            (Fpath.to_string file))
+         (Option.bind reader (fun reader ->
+              Reader.nested_in (Lazy.force reader) file))
     ||
     let files, unread = Lazy.force claims in
     Fpath.Set.mem file files
@@ -945,35 +946,46 @@ let with_pool ?domain_mgr ~files k =
           k ~width:domain_count (Some pool))
   | Some _ | None -> k ~width:1 None
 
-(* The imports the rules ask of [backend], of a unit and of an object
-   directory, by the paths the index names. *)
-let imports backend file =
-  Merlin.imports backend (Project_index.Path.to_string file)
+(* The imports the rules ask of the reader, of a unit and of an object
+   directory, by the paths the index names: none without a reader. A unit is
+   read against the bytes the rules read of its source. *)
+let imports ~load_file reader file =
+  match reader with
+  | None -> Error Fact.Absent
+  | Some reader -> (
+      let f = Project_index.Path.to_string file in
+      match load_file f with
+      | contents ->
+          Reader.imports (Lazy.force reader) ~contents
+            (Project_index.Path.fpath file)
+      | exception (Eio.Io _ | Sys_error _) -> Error Fact.Absent)
 
-let object_imports backend ~sources dir =
-  Merlin.object_imports backend
-    ~sources:(List.map Project_index.Path.to_string sources)
-    (Project_index.Path.to_string dir)
+let object_imports reader ~sources dir =
+  match reader with
+  | None -> Error Fact.Absent
+  | Some reader ->
+      Reader.object_imports (Lazy.force reader)
+        ~sources:(List.map Project_index.Path.fpath sources)
+        (Project_index.Path.fpath dir)
 
-(* One whole analysis pass over [backend]. The index and the file set are
-   derived on the calling domain; the rules then run on a pool as wide as that
-   set ({!with_pool}). It returns the finished result, so the caller is left
-   holding the backend's lifetime and nothing else. [requested_set] is the
+(* One whole analysis pass. The index and the file set are derived on the
+   calling domain; the rules then run on a pool as wide as that set
+   ({!with_pool}). [requested_set] is the
    caller's [?analyze_set] as given, which the derived file set below shadows
    and the unclaimed accounting still needs. *)
 let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
     ~load_file ~filter ~requested_set ~analyze_roots ~index ~whole_index
-    ~index_is_partial ~exclude ~include_vendored ~backend project_root =
+    ~index_is_partial ~exclude ~include_vendored project_root =
   let idx = lazy (index ()) in
   let idx_value = Lazy.force idx in
   let requested_set =
-    outside_data_directories ~load_file ~project_root idx_value requested_set
+    outside_data_directories ?reader ~load_file idx_value requested_set
   in
   let whole_idx =
     match whole_index with None -> idx | Some f -> lazy (f ())
   in
   let analyze_set =
-    analysis_files ~project_root ?analyze_set:requested_set ?analyze_roots
+    analysis_files ?reader ?analyze_set:requested_set ?analyze_roots
       ~include_vendored idx_value
     |> drop_excluded_files ~project_root ~exclude
   in
@@ -986,8 +998,8 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
       ~file_content:(file_content ~load_file)
       ~file_view:
         (file_view ?profiling ?reader ~load_file ~index:idx_value ~unbuilt)
-      ~imports:(imports backend) ~object_imports:(object_imports backend)
-      project_root
+      ~imports:(imports ~load_file reader)
+      ~object_imports:(object_imports reader) project_root
   in
   let files_analyzed = List.length analyze_set in
   let project_results, file_results =
@@ -1000,7 +1012,7 @@ let analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
      ones and from sending the caller to a build that cannot help it. *)
   let unclaimed_files =
     warn_unclaimed
-      (unclaimed_files ~project_root ~exclude ~include_vendored
+      (unclaimed_files ?reader ~project_root ~exclude ~include_vendored
          ~analyze_set:requested_set ~analyze_roots idx_value)
   in
   let unresolved_files, uncompilable_files =
@@ -1019,28 +1031,21 @@ let reads_any reader ~load_file ~index ~unread =
       let path = Fpath.v file in
       match facts reader ~index ~contents:(lazy (load_file file)) path with
       | Fact.Facts _ -> true
-      | Unusable _ | Signature _ | Parsed _ | Failed _ -> false)
+      | Unusable _ | Signature _ | Parsed _ | Failed _ | Imports _ | Catalogue _
+      | Located _ ->
+          false)
     unread
 
-(* Each view holds its own typedtree until the file's rules are done, and the
-   backend keeps every unit's imports, so the backend need keep no artefact
-   whole: a tree a project rule asks for after its file's rules is read
-   again. *)
-let cmt_cache = 0
-
-let run ?domain_mgr ?fs ~load_file ~filter ?analyze_set ?analyze_roots ~index
+let run ?domain_mgr ~load_file ~filter ?analyze_set ?analyze_roots ~index
     ?whole_index ?(index_is_partial = false) ?profiling ?bail ?build ?watch
     ?named ?tracked ?(exclude = []) ?(include_vendored = false) ?reader
     project_root =
   Log.info (fun m -> m "Starting analysis of %s" project_root);
-  let backend = Merlin.v ?fs ~cmt_cache ~root_dir:project_root () in
   Fun.protect
     ~finally:(fun () ->
       log_fs_stats ();
-      Option.iter log_reader_stats reader;
-      Merlin.close backend)
+      Option.iter log_reader_stats reader)
     (fun () ->
       analyse ?domain_mgr ?profiling ?bail ?build ?watch ?named ?tracked ?reader
         ~load_file ~filter ~requested_set:analyze_set ~analyze_roots ~index
-        ~whole_index ~index_is_partial ~exclude ~include_vendored ~backend
-        project_root)
+        ~whole_index ~index_is_partial ~exclude ~include_vendored project_root)

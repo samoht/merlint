@@ -764,6 +764,8 @@ let answered ~filename = function
   | Unusable reason -> (None, Some reason)
   | Signature _ -> fail "reading the facts of %s: a signature" filename
   | Parsed _ -> fail "reading the facts of %s: a parse" filename
+  | Imports _ | Catalogue _ | Located _ ->
+      fail "reading the facts of %s: an answer that is no facts" filename
   | Failed reason -> fail "reading the facts of %s: %s" filename reason
 
 let loaded ~filename tree =
@@ -1170,7 +1172,8 @@ let v ?profiling ~filename ~content ?parse ?facts ?(signature = no_signature) ()
                 ( Doc_comments.v ~filename p.docs,
                   List.map source_item p.declarations )
             | Failed reason -> fail "parsing %s: %s" filename reason
-            | Facts _ | Unusable _ | Signature _ ->
+            | Facts _ | Unusable _ | Signature _ | Imports _ | Catalogue _
+            | Located _ ->
                 fail "parsing %s: an answer that is no parse" filename))
   in
   let parsed =
@@ -1210,6 +1213,9 @@ let signature t artefact =
   | Unusable _ -> None
   | Facts _ -> fail "reading the signature of %a: facts" Fpath.pp artefact
   | Parsed _ -> fail "reading the signature of %a: a parse" Fpath.pp artefact
+  | Imports _ | Catalogue _ | Located _ ->
+      fail "reading the signature of %a: an answer that is no signature"
+        Fpath.pp artefact
   | Failed reason ->
       fail "reading the signature of %a: %s" Fpath.pp artefact reason
 

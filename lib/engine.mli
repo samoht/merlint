@@ -73,7 +73,6 @@ val reads_any :
 
 val run :
   ?domain_mgr:[> Eio.Domain_manager.ty ] Eio.Resource.t ->
-  ?fs:Eio.Fs.dir_ty Eio.Path.t ->
   load_file:(string -> string) ->
   filter:Filter.t ->
   ?analyze_set:Fpath.t list ->

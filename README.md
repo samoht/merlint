@@ -81,18 +81,16 @@ $ opam install merlint
   `--build` to have it build them. A file whose typed tree is missing or
   stale has its typed-tree rules skipped, and merlint names each such
   file.
-- A compiler that builds the tree: OCaml 5.3, 5.4 or 5.5. Merlint carries
-  the source of a reader of typed trees that links the compiler's
-  `compiler-libs` and nothing else. The first run over a tree compiles the
-  reader with the compiler dune builds that tree with, and keeps it in
-  `$XDG_CACHE_HOME/merlint/readers`, or `~/.cache/merlint/readers`, one
-  per typed-tree format; later runs reuse it. A rule over a unit's facts,
-  such as E107, reads them through that reader, so it lints a tree any of
-  these compilers built. The other typed-tree rules read typed trees with
-  the typer of the compiler merlint was built with, which reads that
-  compiler's format and no other: OCaml 5.4.0 and 5.4.1 share one format,
-  OCaml 5.5 writes another. A run that enables one of them over typed
-  trees another compiler wrote is refused and names both compilers.
+- A compiler that builds the tree: OCaml 5.3, 5.4 or 5.5. Merlint reads
+  no typed tree itself: it carries the source of a reader that links the
+  compiler's `compiler-libs` and nothing else. The first run over a tree
+  compiles the reader with the compiler dune builds that tree with, and
+  keeps it in `$XDG_CACHE_HOME/merlint/readers`, or
+  `~/.cache/merlint/readers`, one per typed-tree format; later runs reuse
+  it. Every rule that reads a unit's typed tree or imports, or a source's
+  parse, asks that reader, so one merlint lints a tree any of these
+  compilers built. A run over a tree whose compiler does not compile the
+  reader is refused, naming the compiler and what it said.
 
 ## Usage
 
@@ -172,10 +170,8 @@ lies outside the dune root, so there is no `@check` alias to build for
 it; `unselected` means a directory argument, or the dune root when no
 argument is given, holds no OCaml source the root reads, so the run
 would have read nothing there; and `internal` means the fault is
-merlint's own; `compiler` means merlint cannot read the tree's typed
-trees: another compiler than merlint's wrote them for a rule that reads them
-with merlint's own typer, and `error` names both, or the tree's compiler does
-not compile merlint's reader, and `error` names it and says what it said. A refused run has every count at zero
+merlint's own; `compiler` means the tree's compiler does not compile merlint's
+reader, and `error` names it and says what it said. A refused run has every count at zero
 and `passed` false, because no verdict was computed. All six kinds exit
 with status `4`,
 and `kind` is the field a caller branches on.

@@ -22,8 +22,6 @@
   cstruct
   eio
   eio-fs
-  merlin
-  merlin-lib
   re
   fpath
   logs

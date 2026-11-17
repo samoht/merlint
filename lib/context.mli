@@ -65,14 +65,13 @@ type project = {
   released : released;
   file_content_cache : Project_index.Path.t -> string;
       (** Project-wide memoized raw file bytes for text-format rules. *)
-  imports_of :
-    Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result;
+  imports_of : Project_index.Path.t -> (string list, Fact.unusable) result;
       (** The compilation units a source's [.cmt] file records as imported. See
           {!imports}. *)
   object_imports_of :
     sources:Project_index.Path.t list ->
     Project_index.Path.t ->
-    (string list, Merlin.Cmt.Unusable.t) result;
+    (string list, Fact.unusable) result;
       (** The compilation units the units of a Dune object directory record as
           imported. See {!object_imports}. *)
   unevaluated : unevaluated;
@@ -108,11 +107,11 @@ val file_with_view :
 val project :
   ?file_view:(Project_index.Path.t -> File_view.t) ->
   ?file_content:(Project_index.Path.t -> string) ->
-  ?imports:(Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result) ->
+  ?imports:(Project_index.Path.t -> (string list, Fact.unusable) result) ->
   ?object_imports:
     (sources:Project_index.Path.t list ->
     Project_index.Path.t ->
-    (string list, Merlin.Cmt.Unusable.t) result) ->
+    (string list, Fact.unusable) result) ->
   ?index_is_partial:bool ->
   ?whole_project_index:Project_index.t Lazy.t ->
   ?on_read:(rule:string -> Project_index.Path.t -> unit) ->
@@ -128,12 +127,12 @@ val project :
     context. [analyze_set] is the source set matched by the user's
     [merlint <args>] invocation; project-scoped rules restrict their work to it.
     [whole_project_index] defaults to [index]. [imports] reads a source's
-    imports; it defaults to {!Merlin.Cmt.imports} under [project_root], one read
-    of the [.cmt] file per call. [object_imports ~sources dir] reads the imports
-    of an object directory's units; it defaults to {!Merlin.Cmt.object_imports}
-    under [project_root]. [on_read ~rule filename] is told each file whose view
-    or contents [rule] takes, {!as_rule} naming the rule. [named] is {!named}
-    and [tracked] {!tracked}; each defaults to [[]]. *)
+    imports, as {!Reader.imports} does, and [object_imports ~sources dir] those
+    of an object directory's units, as {!Reader.object_imports} does; without
+    them, as without a reader, every unit is {!Fact.Absent}.
+    [on_read ~rule filename] is told each file whose view or contents [rule]
+    takes, {!as_rule} naming the rule. [named] is {!named} and [tracked]
+    {!tracked}; each defaults to [[]]. *)
 
 val index : project -> Project_index.t
 (** [index p] forces and returns the monopam package/library index. *)
@@ -265,22 +264,22 @@ val file_content : project -> Project_index.Path.t -> string
     [filename]. *)
 
 val imports :
-  project -> Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result
+  project -> Project_index.Path.t -> (string list, Fact.unusable) result
 (** [imports project filename] is the object names [filename]'s compilation unit
-    imported, as {!Merlin.Cmt.imports} answers them, read through the reader the
+    imported, as {!Reader.imports} answers them, read through the reader the
     project was built with. *)
 
 val object_imports :
   project ->
   sources:Fpath.t list ->
   Fpath.t ->
-  (string list, Merlin.Cmt.Unusable.t) result
+  (string list, Fact.unusable) result
 (** [object_imports project ~sources dir] is the object names imported by the
     units Dune compiled into the object directory [dir] of a stanza whose source
-    files are [sources], as {!Merlin.Cmt.object_imports} answers them, read
-    through the reader the project was built with. Paths resolve as {!resolve}
-    resolves them. The units include the modules a [(copy_files ...)] stanza or
-    a rule brings into the stanza, which no source file of its directory is. *)
+    files are [sources], as {!Reader.object_imports} answers them, read through
+    the reader the project was built with. Paths resolve as {!resolve} resolves
+    them. The units include the modules a [(copy_files ...)] stanza or a rule
+    brings into the stanza, which no source file of its directory is. *)
 
 val finished : project -> Project_index.Path.t -> unit
 (** [finished project filename] says [filename]'s own rules are done: its view

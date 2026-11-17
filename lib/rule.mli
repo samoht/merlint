@@ -125,11 +125,6 @@ val is_direct_file_scoped : t -> bool
 (** [is_direct_file_scoped rule] checks whether [rule] runs as a standalone file
     function. *)
 
-val reads_typed_tree : t -> bool
-(** [reads_typed_tree rule] is [true] when [rule] may read a unit's imports with
-    merlint's own typer: a project rule. Every rule reads a unit's facts through
-    the reader. *)
-
 val uses_pass : t -> bool
 (** [uses_pass rule] checks whether [rule] participates in the shared pass. *)
 

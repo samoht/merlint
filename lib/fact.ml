@@ -614,6 +614,12 @@ module Doc = struct
 end
 
 type parse = { declarations : Declaration.t list; docs : Doc.t list }
+
+module Nested = struct
+  type t = { source : string; name : string }
+end
+
+type catalogue = { compiled_from : string option; nested : Nested.t list }
 type unusable = Absent | Stale | Partial
 
 type answer =
@@ -621,4 +627,7 @@ type answer =
   | Unusable of unusable
   | Signature of Module_type.signature
   | Parsed of parse
+  | Imports of string list
+  | Catalogue of catalogue
+  | Located of string list
   | Failed of string

@@ -13,7 +13,6 @@
   merlint_test_built
   merlint
   merlint_doc
-  merlin
   project-index
   alcotest
   alcotest.engine
@@ -24,8 +23,6 @@
   eio.unix
   eio_main
   fpath
-  merlin-lib.ocaml_parsing
-  merlin-lib.ocaml_typing
   unix
   logs.fmt
   fmt

@@ -256,7 +256,41 @@ type counts = {
   signatures_answered : int Atomic.t;
 }
 
-type t = { state : state; root : Fpath.t; counts : counts }
+(* Answers kept for the run, each under the size and modification time of the
+   artefact it reads, which a build during the run changes. *)
+type 'a kept = {
+  lock : Mutex.t;
+  table : (string, (float * int) * 'a) Hashtbl.t;
+}
+
+type t = {
+  state : state;
+  root : Fpath.t;
+  counts : counts;
+  imports_kept : (string list, Fact.unusable) result kept;
+  catalogues_kept : Fact.catalogue option kept;
+}
+
+let kept () = { lock = Mutex.create (); table = Hashtbl.create 64 }
+
+let stamp artefact =
+  match Unix.stat (Fpath.to_string artefact) with
+  | { Unix.st_mtime; st_size; _ } -> Some (st_mtime, st_size)
+  | exception Unix.Unix_error _ -> None
+
+let keep kept ~artefact key f =
+  match stamp artefact with
+  | None -> f ()
+  | Some stamp -> (
+      match
+        Mutex.protect kept.lock (fun () -> Hashtbl.find_opt kept.table key)
+      with
+      | Some (seen, answer) when seen = stamp -> answer
+      | Some _ | None ->
+          let answer = f () in
+          Mutex.protect kept.lock (fun () ->
+              Hashtbl.replace kept.table key (stamp, answer));
+          answer)
 
 let counts () =
   {
@@ -284,7 +318,13 @@ let start ~sw mgr ~root reader =
   let first = spawn () in
   let idle = Eio.Stream.create max_int in
   Eio.Stream.add idle first;
-  { state = Running { spawn; idle; all = [ first ] }; root; counts = counts () }
+  {
+    state = Running { spawn; idle; all = [ first ] };
+    root;
+    counts = counts ();
+    imports_kept = kept ();
+    catalogues_kept = kept ();
+  }
 
 let readers t =
   match t.state with Running p -> List.length p.all | Unstarted _ -> 0
@@ -318,7 +358,7 @@ let counted t answer =
   | Fact.Facts _ -> Atomic.incr t.counts.facts_answered
   | Unusable _ -> Atomic.incr t.counts.unusable_answered
   | Signature _ -> Atomic.incr t.counts.signatures_answered
-  | Parsed _ | Failed _ -> ());
+  | Parsed _ | Failed _ | Imports _ | Catalogue _ | Located _ -> ());
   answer
 
 let unstarted t =
@@ -388,23 +428,243 @@ let first_answer candidates =
     | ask :: rest -> (
         match ask () with
         | Fact.Unusable r -> go (worse reason r) rest
-        | (Facts _ | Signature _ | Parsed _ | Failed _) as answer -> answer)
+        | ( Facts _ | Signature _ | Parsed _ | Failed _ | Imports _
+          | Catalogue _ | Located _ ) as answer ->
+            answer)
   in
   go Absent candidates
+
+(* {1 Imports} *)
+
+let imported = function
+  | Fact.Imports names -> Ok names
+  | Unusable why -> Error why
+  | Facts _ | Signature _ | Parsed _ | Catalogue _ | Located _ | Failed _ ->
+      Error Fact.Absent
+
+let imports t ~contents source =
+  match Artefact.cmt ~root:t.root source with
+  | None -> Error Fact.Absent
+  | Some (root, artefact) ->
+      let fields =
+        [
+          "imports";
+          Fpath.to_string root;
+          Fpath.to_string artefact;
+          Fpath.to_string source;
+        ]
+      in
+      keep t.imports_kept ~artefact
+        (String.concat "\t" fields ^ "\t"
+        ^ Digest.to_hex (Digest.string contents))
+        (fun () -> imported (ask ~contents t fields))
+
+let unit_imports t artefact =
+  match Artefact.build_context ~root:t.root artefact with
+  | None -> Error Fact.Absent
+  | Some context ->
+      let fields =
+        [
+          "unit-imports";
+          Fpath.to_string t.root;
+          Fpath.to_string context;
+          Fpath.to_string artefact;
+        ]
+      in
+      keep t.imports_kept ~artefact (String.concat "\t" fields) (fun () ->
+          imported (ask t fields))
+
+let object_imports t ~sources dir =
+  Result.bind (Artefact.object_units ~root:t.root ~sources dir) (fun units ->
+      List.fold_left
+        (fun acc unit ->
+          Result.bind acc (fun acc ->
+              Result.map
+                (fun names -> List.rev_append names acc)
+                (unit_imports t unit)))
+        (Ok []) units
+      |> Result.map (List.sort_uniq String.compare))
+
+(* {1 Line directives} *)
+
+let located t ~contents file =
+  match ask ~contents t [ "located"; Fpath.to_string file ] with
+  | Fact.Located named ->
+      List.fold_left
+        (fun acc named ->
+          Result.bind acc (fun files ->
+              match Fpath.of_string named with
+              | Error _ as e -> e
+              | Ok path ->
+                  let path =
+                    Fpath.(parent file // path |> normalize |> rem_empty_seg)
+                  in
+                  if Fpath.equal path file then Ok files
+                  else Ok (Fpath.Set.add path files)))
+        (Ok Fpath.Set.empty) named
+      |> Result.map Fpath.Set.elements
+  | Failed reason -> Error (`Msg reason)
+  | Facts _ | Unusable _ | Signature _ | Parsed _ | Imports _ | Catalogue _ ->
+      Error (`Msg "the reader answered no locations")
+
+(* {1 Catalogues} *)
+
+let catalogue_of t artefact =
+  keep t.catalogues_kept ~artefact (Fpath.to_string artefact) (fun () ->
+      match ask t [ "catalogue"; Fpath.to_string artefact ] with
+      | Fact.Catalogue c -> Some c
+      | Facts _ | Unusable _ | Signature _ | Parsed _ | Imports _ | Located _
+      | Failed _ ->
+          None)
+
+(* The sources a unit compiles as its modules, each resolved against the
+   directory of the unit's own source, as the directive naming it is, with
+   the module's name. A module located in the unit's own source is a
+   submodule of an ordinary unit, which holds nothing on another source's
+   behalf. *)
+let nested_sources t artefact =
+  match catalogue_of t artefact with
+  | None | Some { compiled_from = None; _ } -> []
+  | Some { compiled_from = Some recorded; nested } -> (
+      match Fpath.of_string recorded with
+      | Error _ -> []
+      | Ok recorded ->
+          let recorded = Fpath.normalize recorded in
+          List.filter_map
+            (fun (n : Fact.Nested.t) ->
+              match Fpath.of_string n.source with
+              | Error _ -> None
+              | Ok path ->
+                  let path =
+                    Fpath.normalize
+                      (if Fpath.is_rel path then Fpath.(parent recorded // path)
+                       else path)
+                  in
+                  if Fpath.equal path recorded then None else Some (path, n.name))
+            nested)
+
+(* Structure order decides between two modules claiming one source: the
+   earlier is the module the directive opened, a later claim code the
+   generator wrote after it without reopening the catalogue. *)
+let nested_in t file =
+  let names = Artefact.names ~root:t.root ~file in
+  Artefact.catalogue_units ~root:t.root file
+  |> Seq.find_map (fun artefact ->
+      List.find_map
+        (fun (path, name) -> if names path then Some (artefact, name) else None)
+        (nested_sources t artefact))
+
+let read_file file =
+  match
+    In_channel.with_open_bin (Fpath.to_string file) In_channel.input_all
+  with
+  | contents -> Some contents
+  | exception Sys_error _ -> None
+
+(* A source Dune generates is in the build context, as its dune file declares
+   it. *)
+let generated source =
+  let dune = Fpath.(parent source / "dune") in
+  match Dune.File.of_file (Fpath.to_string dune) with
+  | Error _ -> false
+  | Ok file ->
+      let name =
+        String.capitalize_ascii (Fpath.basename (Fpath.rem_ext source))
+      in
+      List.exists
+        (fun g -> String.equal name (String.capitalize_ascii g))
+        (Dune.File.generated_modules file)
+
+(* The source a catalogue's unit was compiled from, when the unit describes it
+   as it is now and to the end: in the source tree, or in the unit's build
+   context for a source Dune generates. *)
+let compiled_source t artefact =
+  match catalogue_of t artefact with
+  | None | Some { compiled_from = None; _ } -> None
+  | Some { compiled_from = Some recorded; _ } -> (
+      match Fpath.of_string recorded with
+      | Error _ -> None
+      | Ok recorded ->
+          let under root = Fpath.(normalize (root // recorded)) in
+          let roots =
+            if Sys.file_exists (Fpath.to_string (under t.root)) then [ t.root ]
+            else if generated (under t.root) then
+              Option.to_list (Artefact.build_context ~root:t.root artefact)
+            else []
+          in
+          List.find_map
+            (fun root ->
+              let source = under root in
+              match read_file source with
+              | None -> None
+              | Some contents -> (
+                  match
+                    ask ~contents t
+                      [
+                        "imports";
+                        Fpath.to_string root;
+                        Fpath.to_string artefact;
+                        Fpath.to_string source;
+                      ]
+                  with
+                  | Fact.Imports _ -> Some source
+                  | _ -> None))
+            roots)
+
+let catalogue_source t file =
+  Option.bind (nested_in t file) (fun (artefact, _) ->
+      compiled_source t artefact)
+
+(* The sources a unit compiles as modules that exist: a relative one against
+   the root or the nearest ancestor of it that has it. *)
+let existing ~root path =
+  if Fpath.is_abs path then
+    if Sys.file_exists (Fpath.to_string path) then Some path else None
+  else
+    let rec locate root =
+      let candidate = Fpath.(normalize (root // path)) in
+      if Sys.file_exists (Fpath.to_string candidate) then Some candidate
+      else
+        let parent = Fpath.rem_empty_seg (Fpath.parent root) in
+        if Fpath.equal parent root then None else locate parent
+    in
+    locate root
+
+let catalogued t file =
+  match Artefact.cmt ~root:t.root file with
+  | None -> []
+  | Some (_, artefact) -> (
+      let sources =
+        nested_sources t artefact
+        |> List.filter_map (fun (path, _) -> existing ~root:t.root path)
+        |> List.sort_uniq Fpath.compare
+      in
+      match sources with
+      | [] -> []
+      | first :: _ -> (
+          match catalogue_source t first with None -> [] | Some _ -> sources))
 
 (* A catalogue that compiles [file] as one of its modules, and the source it
    was compiled from, which describes it as it is now. *)
 let catalogue t ~root ~contents file =
-  match
-    ( Merlin.Cmt.catalogue_config_file ~root_dir:root file,
-      Merlin.Project.catalogue_cmt ~root_dir:root file )
-  with
-  | Some catalogue, Some { cmt; modname } ->
-      [
-        (fun () ->
-          ask ~contents t [ "nested"; root; cmt; catalogue; file; modname ]);
-      ]
-  | None, _ | _, None -> []
+  match nested_in t (Fpath.v file) with
+  | None -> []
+  | Some (artefact, name) -> (
+      match compiled_source t artefact with
+      | None -> []
+      | Some catalogue ->
+          [
+            (fun () ->
+              ask ~contents t
+                [
+                  "nested";
+                  root;
+                  Fpath.to_string artefact;
+                  Fpath.to_string catalogue;
+                  file;
+                  name;
+                ]);
+          ])
 
 let facts t ?(materialized = []) ~contents source =
   let root = Fpath.to_string t.root in
@@ -436,6 +696,8 @@ let unstarted_reader ~root error =
     state = Unstarted { error; asked = Atomic.make false };
     root;
     counts = counts ();
+    imports_kept = kept ();
+    catalogues_kept = kept ();
   }
 
 let stop t =

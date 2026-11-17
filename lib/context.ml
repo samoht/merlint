@@ -55,12 +55,11 @@ type project = {
   file_views : unit -> File_view.t list;
   released : released;
   file_content_cache : Project_index.Path.t -> string;
-  imports_of :
-    Project_index.Path.t -> (string list, Merlin.Cmt.Unusable.t) result;
+  imports_of : Project_index.Path.t -> (string list, Fact.unusable) result;
   object_imports_of :
     sources:Project_index.Path.t list ->
     Project_index.Path.t ->
-    (string list, Merlin.Cmt.Unusable.t) result;
+    (string list, Fact.unusable) result;
   unevaluated : unevaluated;
   index_is_partial : bool;
   on_read : (rule:string -> Project_index.Path.t -> unit) option;
@@ -277,22 +276,11 @@ let project ?file_view ?file_content ?imports ?object_imports
       };
     file_content_cache;
     imports_of =
-      (match imports with
-      | Some f -> f
-      | None ->
-          fun file ->
-            Merlin.Cmt.imports
-              ~root_dir:(Project_index.Path.to_string project_root)
-              (Project_index.Path.to_string file));
+      (match imports with Some f -> f | None -> fun _ -> Error Fact.Absent);
     object_imports_of =
       (match object_imports with
       | Some f -> f
-      | None ->
-          fun ~sources dir ->
-            Merlin.Cmt.object_imports
-              ~root_dir:(Project_index.Path.to_string project_root)
-              ~sources:(List.map Project_index.Path.to_string sources)
-              (Project_index.Path.to_string dir));
+      | None -> fun ~sources:_ _ -> Error Fact.Absent);
     unevaluated = no_unevaluated ();
     index_is_partial;
     on_read;

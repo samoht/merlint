@@ -631,19 +631,19 @@ let print_summary ?(unchecked = 0) ?(skipped = []) ?(failed = []) ?remedy
       sample
   end
 
-let run_engine ?domain_mgr ~fs ~load_file ?profiling ?reader ~json_output ~bail
+let run_engine ?domain_mgr ~load_file ?profiling ?reader ~json_output ~bail
     ?build ?watch ~named ~tracked ~exclude ~include_vendored ~index_is_partial
     rule_filter analyze_set analyze_roots build_index whole_index project_root =
   match rule_filter with
   | Some filter ->
-      Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
+      Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
         ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
         ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
         ~include_vendored ?reader project_root
   | None -> (
       match Merlint.Filter.parse "all" with
       | Ok filter ->
-          Merlint.Engine.run ?domain_mgr ~fs ~load_file ~filter ?analyze_set
+          Merlint.Engine.run ?domain_mgr ~load_file ~filter ?analyze_set
             ?analyze_roots ~index:build_index ~whole_index ~index_is_partial
             ?profiling ~bail ?build ?watch ~named ~tracked ~exclude
             ~include_vendored ?reader project_root
@@ -908,8 +908,8 @@ let run_analysis ?domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
   in
   log_analysing analyze_set;
   let analyse () =
-    run_engine ?domain_mgr ~fs ~load_file ?profiling:profiling_state ?reader
-      ?watch ~named ~tracked ~json_output rule_filter ~bail ?build ~exclude
+    run_engine ?domain_mgr ~load_file ?profiling:profiling_state ?reader ?watch
+      ~named ~tracked ~json_output rule_filter ~bail ?build ~exclude
       ~include_vendored ~index_is_partial analyze_set analyze_roots build_index
       whole_index project_root
   in
@@ -979,20 +979,6 @@ let ensure_project_built ~json_output ~clock ~fs ~root ~scopes ~targets mgr =
   in
   attempt ~was_free:false
 
-(* The first bytes of [file]'s typed tree, when the build tree holds one. *)
-let artefact_header ~fs ~project_root file =
-  match Merlint.Build.cmt_artefact ~root:project_root file with
-  | None -> None
-  | Some (cmt, _) -> (
-      let n = Merlint.Compiler.header_length in
-      match
-        Eio.Path.with_open_in
-          Eio.Path.(fs / cmt)
-          (fun flow -> Eio.Buf_read.(take n (of_flow ~max_size:n flow)))
-      with
-      | header -> Some (Fpath.v cmt, header)
-      | exception (Eio.Io _ | End_of_file) -> None)
-
 (* The format of the typed tree in [artefact], read in a few bytes per value
    its interface carries before it. *)
 let typed_tree_magic ~fs artefact =
@@ -1011,37 +997,6 @@ let typed_tree_magic ~fs artefact =
   with
   | magic -> magic
   | exception Eio.Io _ -> None
-
-(* merlint reads the typed trees of the compiler it was built with and no
-   other's. A tree another compiler built is no tree with errors in it: the
-   run is refused, naming both compilers, before any of it is read as source
-   the typechecker refused. The first of [files] with a typed tree answers
-   for the build tree, which one compiler writes. *)
-let refuse_foreign ~json_output ~fs mgr ~project_root files =
-  match List.find_map (artefact_header ~fs ~project_root) files with
-  | None -> ()
-  | Some (artefact, header) -> (
-      match Merlint.Compiler.foreign Merlint.Compiler.merlint header with
-      | None -> ()
-      | Some magic ->
-          let tree =
-            Merlint.Build.compiler ~root:(Fpath.v project_root) mgr
-            |> Result.map Merlint.Compiler.version
-          in
-          let error =
-            Merlint.Compiler.mismatch Merlint.Compiler.merlint ~artefact ~magic
-              ~tree
-          in
-          if json_output then
-            Json_report.refused ~project_root ~kind:"compiler" ~error
-            |> Json_report.print
-          else begin
-            Fmt.epr "merlint: %s@." error;
-            Fmt.epr
-              "merlint: nothing was analysed, because this merlint cannot read \
-               the typed trees its rules need.@."
-          end;
-          Stdlib.exit Merlint_doc.Exit_status.refused)
 
 (* Whether a rule [rule_filter] enables answers [p]. *)
 let enables rule_filter p =
@@ -1097,8 +1052,8 @@ let with_facts ~fs mgr ~project_root ~typed_files rule_filter k =
    first one's inputs, so the first pass's result stands: [`Built_unread] says
    so. A run that enables a project rule reads units' imports with merlint's
    own compiler, so the build's artefacts must be that compiler's. *)
-let repair_unread ?reader ~built ~reads_typed_tree ~json_output ~clock ~fs
-    ~load_file ~index ~build_index mgr ~project_root ~unread =
+let repair_unread ?reader ~built ~json_output ~clock ~fs ~load_file ~index
+    ~build_index mgr ~project_root ~unread =
   match (reader, unread) with
   | None, _ | _, [] -> `Not_built
   | _, _ :: _ when built -> `Not_built
@@ -1121,9 +1076,6 @@ let repair_unread ?reader ~built ~reads_typed_tree ~json_output ~clock ~fs
       let scopes = List.sort_uniq Fpath.compare scopes in
       ensure_project_built ~json_output ~clock ~fs ~root:(Fpath.v project_root)
         ~scopes ~targets mgr;
-      if reads_typed_tree then
-        refuse_foreign ~json_output ~fs mgr ~project_root
-          (List.map Fpath.v unread);
       if
         Merlint.Engine.reads_any (Lazy.force reader) ~load_file
           ~index:(index ()) ~unread
@@ -1547,17 +1499,13 @@ let analyze_files mgr clock fs domain_mgr ?(exclude_patterns = []) ?rule_filter
   let build =
     warm_up ~build mgr ~json_output ~clock ~fs ~project_root ~build_scopes
   in
-  let reads_typed_tree = enables rule_filter Merlint.Rule.reads_typed_tree in
   let typed_files = typed_files ?analyze_set ?analyze_roots build_index in
-  if reads_typed_tree then
-    refuse_foreign ~json_output ~fs mgr ~project_root (Lazy.force typed_files);
   with_facts ~fs mgr ~project_root ~typed_files rule_filter @@ fun reader ->
   run_analysis ~domain_mgr ?reader ~fs ~load_file ~json_output ?build ?watch
     ~named ~tracked
     ~repair:
-      (repair_unread ?reader ~built:(Option.is_some build) ~reads_typed_tree
-         ~json_output ~clock ~fs ~load_file ~index:build_index
-         ~build_index:repair_index mgr)
+      (repair_unread ?reader ~built:(Option.is_some build) ~json_output ~clock
+         ~fs ~load_file ~index:build_index ~build_index:repair_index mgr)
     ~skipped ~scopes ~index_is_partial project_root analyze_set analyze_roots
     build_index whole_index rule_filter show_profile ~bail
     ~exclude:(exclude_patterns @ Overlay.absent ~root:project_root overlay)
@@ -1826,8 +1774,9 @@ let scan =
         "$(tname) scans OCaml source files and reports issues with modern \
          OCaml coding conventions.";
       `P
-        "It uses Merlin to parse the OCaml AST and checks for naming \
-         conventions, complexity, documentation, and code style issues.";
+        "It reads the typed trees the build wrote, through a reader the tree's \
+         own compiler builds, and checks for naming conventions, complexity, \
+         documentation, and code style issues.";
       `P
         "If no files or directories are specified, it scans all .ml and .mli \
          files in the current dune project (searching upward for \

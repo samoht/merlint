@@ -85,8 +85,8 @@ let source_type_name ct =
 (** Collect every constructor name reachable from a [core_type]: both the outer
     constructor and any type arguments inside it. For [int list], that is
     [["list"; "int"]]; for [(string * int) list], [["list"; "string"; "int"]].
-    The shape of the inferred type Merlin gives for an unannotated body may
-    unfold or fold the alias, so both names are accepted. *)
+    The shape of the type the compiler infers for an unannotated body may unfold
+    or fold the alias, so both names are accepted. *)
 let core_type_constrs typ =
   List.map File_view.Name.base (File_view.Type_view.constrs typ)
 

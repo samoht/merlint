@@ -4,8 +4,6 @@
  (public_name merlint)
  (name merlint)
  (libraries
-  merlin
-  compiler-libs.common
   eio
   eio.unix
   eio-fs.unix
@@ -14,10 +12,6 @@
   fmt
   astring
   fpath
-  merlin-lib.ocaml_parsing
-  merlin-lib.ocaml_typing
-  merlin-lib.ocaml_utils
-  merlin-lib.utils
   console
   nox-opam
   nox-dune

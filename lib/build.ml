@@ -191,56 +191,9 @@ let await_unlocked ~fs ~root ~on_wait =
   | () -> answer ()
   | exception Eio.Io (Eio.Fs.E (Eio.Fs.Not_found _), _) -> answer ()
 
-(* [.cmt]/[.cmti] for [file] with what it can answer for the current source.
-   Whether an artefact still describes its source is {!Merlin.Cmt}'s to answer,
-   so a rebuild decision here and a rule's reading of the same artefact cannot
-   disagree about which files a run actually examined. *)
+(* The typed tree Dune wrote for [file], which it does not read: whether it
+   describes the source is the reader's answer. *)
 let typed_tree ~root file =
   match Artefact.cmt ~root:(Fpath.v root) file with
   | Some (_, cmt) when Sys.file_exists (Fpath.to_string cmt) -> Some cmt
   | Some _ | None -> None
-
-let cmt_artefact ~root file =
-  Option.map
-    (fun cmt ->
-      ( Fpath.to_string cmt,
-        Merlin.Cmt.status ~root_dir:root (Fpath.to_string file) ))
-    (typed_tree ~root file)
-
-let materialized_artefacts ~root ~index file =
-  Project_index.materialized_source_files index (Fpath.v file)
-  |> List.concat_map (fun materialized ->
-      Artefact.copies ~source:(Fpath.v file) ~root:(Fpath.v root) materialized)
-  |> List.map (fun (copy : Artefact.copy) ->
-      ( Fpath.to_string copy.cmt,
-        Merlin.Cmt.status
-          ~root_dir:(Fpath.to_string copy.root)
-          (Fpath.to_string copy.source) ))
-
-type source_status =
-  | Compiled
-  | Not_compiled
-  | Uncompilable
-  | Skipped
-  | Missing
-
-(* A source the compiler refused is not a variety of [Not_compiled]. The
-   artefact left for it looks current while describing only the part typed before
-   the error, and no build clears it. *)
-let source_status ~root ~index file =
-  match Project_index.source_presence index file with
-  | Project_index.Absent -> Missing
-  | Project_index.Unindexed -> Skipped
-  | Project_index.Indexed ->
-      let artefacts =
-        Option.to_list (cmt_artefact ~root file)
-        @ materialized_artefacts ~root ~index (Fpath.to_string file)
-      in
-      if List.exists (fun (_, status) -> Result.is_ok status) artefacts then
-        Compiled
-      else if
-        List.exists
-          (function _, Error Merlin.Cmt.Unusable.Partial -> true | _ -> false)
-          artefacts
-      then Uncompilable
-      else Not_compiled

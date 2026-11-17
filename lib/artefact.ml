@@ -225,3 +225,89 @@ let selected_sources ~root file =
 let holds_other ~source ~root file =
   let held = held_copies ~root file in
   held <> [] && not (List.exists (holds ~root ~source) held)
+
+let build_context ~root artefact =
+  let build =
+    normalized (Fpath.v (Dune.Root.build_dir (Fpath.to_string root)))
+  in
+  match below ~root:build artefact with
+  | Some (context :: _ :: _) -> Some Fpath.(build / context)
+  | Some ([] | [ _ ]) | None -> None
+
+let names ~root ~file path = names_source ~root ~file path
+
+let object_dir ~root dir =
+  match below ~root dir with
+  | None -> None
+  | Some segs ->
+      build_contexts root
+      |> List.find_map (fun context ->
+          let byte = Fpath.add_seg (under context segs) "byte" in
+          if is_dir byte then Some byte else None)
+
+(* [dune__exe__Terminal.cmt] and [lib__Wire.cmti] are units of [Terminal] and
+   [Wire], [lib.cmt] of [Lib]: the module is what follows the last [__]. *)
+let unit_module entry =
+  let stem = Filename.remove_extension entry in
+  let rec start i =
+    if i < 1 then 0
+    else if stem.[i] = '_' && stem.[i - 1] = '_' then i + 1
+    else start (i - 1)
+  in
+  let k = start (String.length stem - 1) in
+  String.capitalize_ascii (String.sub stem k (String.length stem - k))
+
+(* A source compiles to the unit of the module its basename names up to the
+   first dot, so both arms of a [(select ...)] name their target's: an
+   interface to a [.cmti] file, anything else to a [.cmt] file. *)
+let source_unit source =
+  let base = Fpath.basename source in
+  let stem =
+    match String.index_opt base '.' with
+    | Some i -> String.sub base 0 i
+    | None -> base
+  in
+  (String.capitalize_ascii stem, typed_ext source)
+
+let object_units ~root ~sources dir =
+  match object_dir ~root dir with
+  | None -> Error Fact.Absent
+  | Some byte ->
+      let units =
+        entries byte
+        |> List.filter (fun e ->
+            Filename.check_suffix e ".cmt" || Filename.check_suffix e ".cmti")
+        |> List.sort String.compare
+      in
+      let compiled =
+        List.map (fun e -> (unit_module e, Filename.extension e)) units
+      in
+      if List.for_all (fun s -> List.mem (source_unit s) compiled) sources then
+        Ok (List.map (Fpath.add_seg byte) units)
+      else Error Fact.Absent
+
+(* The [.cmt] files of the object directories of [build_dir], in name order,
+   directories first. *)
+let units_in build_dir =
+  entries build_dir |> List.sort String.compare |> List.to_seq
+  |> Seq.concat_map (fun entry ->
+      if entry = "" || entry.[0] <> '.' then Seq.empty
+      else
+        let byte = Fpath.(build_dir / entry / "byte") in
+        entries byte
+        |> List.filter (fun e -> Filename.check_suffix e ".cmt")
+        |> List.sort String.compare |> List.to_seq
+        |> Seq.map (Fpath.add_seg byte))
+
+let rec units_upward ~context build_dir () =
+  Seq.append (units_in build_dir)
+    (match parent_within ~context build_dir with
+    | Some parent -> units_upward ~context parent
+    | None -> Seq.empty)
+    ()
+
+let catalogue_units ~root file =
+  build_dirs ~root:(normalized root) (normalized file)
+  |> List.to_seq
+  |> Seq.concat_map (fun (context, build_dir) ->
+      units_upward ~context build_dir)

@@ -17,6 +17,37 @@ val cmt : ?root:Fpath.t -> Fpath.t -> (Fpath.t * Fpath.t) option
     itself. When [root] is absent, or [file] lies outside it, the lookup runs
     under [file]'s enclosing Dune root. [None] when no build wrote one. *)
 
+val build_context : root:Fpath.t -> Fpath.t -> Fpath.t option
+(** [build_context ~root artefact] is the build context below [root] that
+    [artefact] is in, such as [root/_build/default], and [None] when it is in
+    none. *)
+
+val names : root:Fpath.t -> file:Fpath.t -> Fpath.t -> bool
+(** [names ~root ~file path] is [true] when [path], as a compiler recorded it,
+    is [file]: an absolute [path] as it is, a relative one against [root] or one
+    of its ancestors, since the compiler records paths relative to the Dune
+    workspace, which may enclose [root]. *)
+
+val object_units :
+  root:Fpath.t ->
+  sources:Fpath.t list ->
+  Fpath.t ->
+  (Fpath.t list, Fact.unusable) result
+(** [object_units ~root ~sources dir] is every [.cmt] and [.cmti] file of the
+    Dune object directory [dir], spelled under [root] as a source directory is
+    ([test/.test.eobjs]), in the first build context that has it: the units of
+    the stanza whose source files are [sources], of the modules Dune copies or
+    generates into it as well as of [sources]. {!Fact.Absent} when no build
+    context has [dir], or when it holds no unit for one of [sources]: a [.mli]
+    needs a [.cmti] file of its module, any other source a [.cmt] file. *)
+
+val catalogue_units : root:Fpath.t -> Fpath.t -> Fpath.t Seq.t
+(** [catalogue_units ~root file] is the [.cmt] files that may compile [file] as
+    a module of a catalogue, in the order a lookup tries them: in each build
+    context below [root], those of the object directories of [file]'s directory,
+    then of its ancestors up to the context's root, each directory's in name
+    order. *)
+
 type copy = {
   root : Fpath.t;  (** The build context the copy is in. *)
   source : Fpath.t;  (** The copy, whose digest the compiler recorded. *)

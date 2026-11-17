@@ -899,6 +899,72 @@ let facts ~root ~artefact ~source ~contents : F.answer =
           | Partial_implementation _ | Partial_interface _ -> Unusable Partial
           | Packed _ -> Unusable Absent))
 
+(* {1 Imports} *)
+
+let complete (cmt : Cmt_format.cmt_infos) =
+  match cmt.cmt_annots with
+  | Partial_implementation _ | Partial_interface _ -> false
+  | Implementation _ | Interface _ | Packed _ -> true
+
+let imports_of (cmt : Cmt_format.cmt_infos) : F.answer =
+  Imports (List.map fst cmt.cmt_imports)
+
+(* The imports of [artefact] when it is the unit of [source] compiled from
+   [contents], the bytes merlint reads for it, to the end: its import list is
+   then the complete record of what the source reads. *)
+let imports ~root ~artefact ~source ~contents : F.answer =
+  match Cmt_format.read_cmt artefact with
+  | exception _ -> Unusable Absent
+  | cmt ->
+      if
+        not
+          (names_source ~root ~source cmt
+          && Option.is_some (compiled_from ~source ~contents cmt))
+      then Unusable Stale
+      else if not (complete cmt) then Unusable Partial
+      else imports_of cmt
+
+(* The imports of [artefact], a unit of an object directory of the build
+   context [context], when it describes the source it records as that source
+   is now: in the source tree when the tree has it, and in [context]
+   otherwise, as a copy or a rule's target is. *)
+let unit_imports ~root ~context ~artefact : F.answer =
+  match Cmt_format.read_cmt artefact with
+  | exception _ -> Unusable Absent
+  | cmt -> (
+      match cmt.cmt_sourcefile with
+      | None -> Unusable Absent
+      | Some recorded -> (
+          let in_tree = normalize ~root recorded in
+          let file =
+            if Sys.file_exists in_tree then in_tree
+            else normalize ~root:context recorded
+          in
+          match In_channel.with_open_bin file In_channel.input_all with
+          | exception Sys_error _ -> Unusable Stale
+          | bytes ->
+              if not (matches_digest bytes cmt) then Unusable Stale
+              else if not (complete cmt) then Unusable Partial
+              else imports_of cmt))
+
+(* {1 Line directives} *)
+
+(* The files the tokens of [contents], the bytes of [source], are located in:
+   [source] until a line directive names another. A directive's spelling in a
+   string or a comment is no directive, which only the lexer tells apart. *)
+let located ~source ~contents : F.answer =
+  let lexbuf = Lexing.from_string contents in
+  Lexing.set_filename lexbuf source;
+  Lexer.init ();
+  let rec tokens seen =
+    match Lexer.token lexbuf with
+    | Parser.EOF -> List.rev seen
+    | _ ->
+        let named = lexbuf.lex_start_p.pos_fname in
+        tokens (if List.mem named seen then seen else named :: seen)
+  in
+  Located (tokens [ source ])
+
 (* {1 Catalogues} *)
 
 (* A catalogue compiles several sources into one unit, each the body of a
@@ -981,6 +1047,56 @@ let nested ~root ~artefact ~catalogue ~source ~name ~contents : F.answer =
                 end
                 else Unusable Stale)
       | (Implementation _ | Interface _ | Packed _), _ -> Unusable Absent)
+
+(* The file the first item of a structure or a signature is located in, which
+   a line directive in front of it names: strictly the first, as a module
+   whose first item is located nowhere has no provenance to read. The
+   binding's own location is not it: a generator writes no directive after a
+   module's [end], so the binding of the module after it carries the previous
+   module's file. *)
+let located_in (loc : Location.t) =
+  match loc.loc_start.pos_fname with "" | "_none_" -> None | file -> Some file
+
+let first_structure_file (str : structure) =
+  match str.str_items with
+  | item :: _ -> located_in item.str_loc
+  | [] -> None
+
+let first_signature_file (mty : module_type) =
+  match mty.mty_desc with
+  | Tmty_signature { sig_items = item :: _; _ } -> located_in item.sig_loc
+  | _ -> None
+
+let rec module_files (me : module_expr) =
+  match me.mod_desc with
+  | Tmod_structure str -> (first_structure_file str, None)
+  | Tmod_constraint (inner, _, Tmodtype_explicit mty, _) ->
+      (fst (module_files inner), first_signature_file mty)
+  | Tmod_constraint (inner, _, Tmodtype_implicit, _) -> module_files inner
+  | _ -> (None, None)
+
+let nested_files (item : structure_item) =
+  match item.str_desc with
+  | Tstr_module { mb_name = { txt = Some name; _ }; mb_expr; _ } ->
+      let impl, intf = module_files mb_expr in
+      List.filter_map
+        (Option.map (fun source -> { F.Nested.source; name }))
+        [ impl; intf ]
+  | _ -> []
+
+(* The sources the unit [artefact] compiles as its modules. *)
+let catalogue ~artefact : F.answer =
+  match Cmt_format.read_cmt artefact with
+  | exception _ -> Unusable Absent
+  | cmt ->
+      let nested =
+        match cmt.cmt_annots with
+        | Implementation str -> List.concat_map nested_files str.str_items
+        | Partial_implementation _ | Partial_interface _ | Interface _
+        | Packed _ ->
+            []
+      in
+      Catalogue { compiled_from = cmt.cmt_sourcefile; nested }
 
 (* The signature the unit of [artefact] exports, for a unit that names a type
    or a value of it. *)
@@ -1378,8 +1494,10 @@ end
 (* {1 The protocol} *)
 
 (* A request is a line of fields separated by tabs: [identify],
-   [signature ARTEFACT], or [parse SOURCE LENGTH],
-   [unit ROOT ARTEFACT SOURCE LENGTH] and
+   [signature ARTEFACT], [catalogue ARTEFACT],
+   [unit-imports ROOT CONTEXT ARTEFACT], or [parse SOURCE LENGTH],
+   [located SOURCE LENGTH], [unit ROOT ARTEFACT SOURCE LENGTH],
+   [imports ROOT ARTEFACT SOURCE LENGTH] and
    [nested ROOT ARTEFACT CATALOGUE SOURCE MODULE LENGTH], each followed by the
    LENGTH bytes merlint reads for SOURCE. The answer to [identify] is the
    reader's key on a line, to any other one {!Fact_codec.encode}d answer. *)
@@ -1409,6 +1527,15 @@ let serve () =
             answer (fun () ->
                 nested ~root ~artefact ~catalogue ~source ~name ~contents)
         | [ "signature"; artefact ] -> answer (fun () -> signature_of ~artefact)
+        | [ "imports"; root; artefact; source; length ] ->
+            let contents = contents length in
+            answer (fun () -> imports ~root ~artefact ~source ~contents)
+        | [ "unit-imports"; root; context; artefact ] ->
+            answer (fun () -> unit_imports ~root ~context ~artefact)
+        | [ "catalogue"; artefact ] -> answer (fun () -> catalogue ~artefact)
+        | [ "located"; source; length ] ->
+            let contents = contents length in
+            answer (fun () -> located ~source ~contents)
         | [ "parse"; source; length ] ->
             let contents = contents length in
             answer (fun () -> Parse_source.v ~source ~contents)

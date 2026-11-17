@@ -857,6 +857,29 @@ type parse = {
 (** The type for what a parse of a source gives. A source that does not parse
     declares and documents nothing. *)
 
+(** Sources a catalogue compiles. *)
+module Nested : sig
+  type t = {
+    source : string;
+        (** The file the line directive before the module's first item names, as
+            written. *)
+    name : string;  (** The module's name. *)
+  }
+  (** The type for one source a unit compiles as a module of its own, behind the
+      line directive that names it. *)
+end
+
+type catalogue = {
+  compiled_from : string option;
+      (** The source the unit records it was compiled from. *)
+  nested : Nested.t list;
+      (** In structure order, for each module the unit binds: the source its
+          structure's first item is located in, then the source of the signature
+          it is constrained by, when written. [[]] for a unit that is not a
+          complete implementation. *)
+}
+(** The type for what a unit says of the sources it compiles as modules. *)
+
 (** {1:answers The reader's answers} *)
 
 (** The type for why a unit's typed tree cannot answer for its source. *)
@@ -873,4 +896,10 @@ type answer =
       (** The signature a compiled unit exports, as its [.cmti] records it, or
           its [.cmt] for a unit with no interface. *)
   | Parsed of parse  (** The parse of the source asked for. *)
+  | Imports of string list
+      (** The object names a unit imported, as the compiler recorded them. *)
+  | Catalogue of catalogue  (** The sources a unit compiles as modules. *)
+  | Located of string list
+      (** The files the locations of a source's tokens are in, as its line
+          directives name them, in the order first met. *)
   | Failed of string  (** The reader failed, saying why. *)

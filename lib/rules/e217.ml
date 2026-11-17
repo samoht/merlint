@@ -82,9 +82,8 @@ let suggestion_for_construct path =
    application's type is its format's result type, whichever abbreviation
    ([String.t], a local alias) the context gave it, or, for a format that is
    not a literal and so does not tie its arguments to its result, when that type
-   is [string] itself. Expanding an abbreviation instead would read interfaces
-   through [Load_path], which merlin's compiler refuses outside
-   [Local_store.with_store]. *)
+   is [string] itself. Expanding an abbreviation instead would read the
+   interfaces that define it. *)
 let is_formatted_string (expr : F.Expression.t) =
   Query.Expr.calls expr [ "Fmt"; "str" ]
   &&

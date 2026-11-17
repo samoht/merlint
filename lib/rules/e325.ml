@@ -1,7 +1,7 @@
 type payload = { function_name : string; expected : string }
 
-(** A type-variable [Ptyp_var "a"] means merlin couldn't resolve the type; skip
-    the rule rather than guess. *)
+(** A type-variable [Ptyp_var "a"] means the type is left unresolved; skip the
+    rule rather than guess. *)
 
 (** A [('a option, 'e) result] answers absence as plainly as a bare option does:
     the [Ok] payload IS the option, and the [Error] arm is the other axis --

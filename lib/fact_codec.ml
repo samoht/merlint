@@ -916,6 +916,10 @@ module Out = struct
     list declaration o p.declarations;
     list doc o p.docs
 
+  let nested o (n : Nested.t) =
+    string o n.source;
+    string o n.name
+
   let answer o = function
     | Facts u ->
         nat o 0;
@@ -932,6 +936,16 @@ module Out = struct
     | Parsed p ->
         nat o 4;
         parse o p
+    | Imports names ->
+        nat o 5;
+        list string o names
+    | Catalogue c ->
+        nat o 6;
+        option string o c.compiled_from;
+        list nested o c.nested
+    | Located files ->
+        nat o 7;
+        list string o files
 
   (* The body: the answer, then its table of type nodes. Writing a node's
      description may queue nodes not yet written, so the table is written
@@ -1791,6 +1805,11 @@ module In = struct
     let docs = list doc i in
     { declarations; docs }
 
+  let nested i : Nested.t =
+    let source = string i in
+    let name = string i in
+    { source; name }
+
   let answer i =
     match nat i with
     | 0 -> Facts (unit_facts i)
@@ -1803,6 +1822,12 @@ module In = struct
     | 2 -> Failed (string i)
     | 3 -> Signature (signature i)
     | 4 -> Parsed (parse i)
+    | 5 -> Imports (list string i)
+    | 6 ->
+        let compiled_from = option string i in
+        let nested = list nested i in
+        Catalogue { compiled_from; nested }
+    | 7 -> Located (list string i)
     | n -> bad i n
 
   let table i =

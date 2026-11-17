@@ -3,7 +3,6 @@
  (name main)
  (libraries
   merlint
-  merlin
   merlint_doc
   cmdliner
   cstruct

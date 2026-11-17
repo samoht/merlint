@@ -123,11 +123,9 @@ let missing_test_mli_issue ctx index ml_file =
   let mli_fpath =
     Project_index.Path.fpath (Context.resolve_file ctx (Fpath.v mli_path))
   in
-  let root = Context.project_root_string ctx in
-  match Build.source_status ~root ~index mli_fpath with
-  | Build.Compiled | Build.Not_compiled | Build.Uncompilable | Build.Skipped ->
-      None
-  | Build.Missing ->
+  match Project_index.source_presence index mli_fpath with
+  | Project_index.Indexed | Project_index.Unindexed -> None
+  | Project_index.Absent ->
       let loc =
         Loc.v ~file:ml_file ~start_line:1 ~start_col:0 ~end_line:1 ~end_col:0
       in

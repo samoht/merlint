@@ -37,7 +37,6 @@ let check_fuzz_mli_file ctx index filename view =
 
 (** Check if fuzz_*.ml files have corresponding .mli files. *)
 let check_missing_fuzz_mli ctx index files =
-  let root = Project_index.Path.to_string (Context.project_root ctx) in
   List.filter_map
     (fun ml_file ->
       let fp = Project_index.Path.fpath ml_file in
@@ -54,8 +53,9 @@ let check_missing_fuzz_mli ctx index files =
             Project_index.Path.(ml_file |> rem_ext |> add_ext ".mli")
           in
           if
-            Build.source_status ~root ~index (Project_index.Path.fpath mli_path)
-            = Build.Missing
+            Project_index.source_presence index
+              (Project_index.Path.fpath mli_path)
+            = Project_index.Absent
           then
             let loc =
               Loc.v ~file:ml_file_s ~start_line:1 ~start_col:0 ~end_line:1

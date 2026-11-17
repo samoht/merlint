@@ -110,11 +110,6 @@ let uses_pass (T desc) =
   | Pass _ -> true
   | File _ | Facts _ | Project _ | Project_units _ | Project_files _ -> false
 
-let reads_typed_tree (T desc) =
-  match desc.check with
-  | Project _ | Project_units _ | Project_files _ -> true
-  | File _ | Facts _ | Pass _ -> false
-
 let is_project_scoped (T desc) =
   match desc.check with
   | Project _ | Project_units _ | Project_files _ -> true

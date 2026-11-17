@@ -224,7 +224,8 @@ module Reference : sig
   (** [name r] is the qualified name referenced at this use-site. *)
 
   val loc : t -> Loc.t option
-  (** [loc r] is the source location of the use-site, if Merlin reported one. *)
+  (** [loc r] is the source location of the use-site, if the typed tree records
+      one. *)
 
   val base : t -> string
   (** [base r] is [Name.base (name r)]. *)
@@ -244,8 +245,8 @@ module Value_sig : sig
   (** [name v] is the value's declared name. *)
 
   val loc : t -> Loc.t option
-  (** [loc v] is the source location of the declaration, if Merlin reported one.
-  *)
+  (** [loc v] is the source location of the declaration, if the typed tree
+      records one. *)
 
   val type_path : t -> Name.t option
   (** [type_path v] is the outermost type-constructor path of the declared type,
