@@ -347,9 +347,63 @@ let test_encode_parse () =
   | Ok _ -> Alcotest.fail "decoded as another answer"
   | Error e -> Alcotest.failf "decode: %s" e
 
+(* [Imports] (5) of two names: the list's length 2, then each string as its
+   length and bytes. Then the empty table: 12 bytes, c in hexadecimal. *)
+let test_encode_imports () =
+  let body = "\x05\x02\x06Stdlib\x01B" ^ "\x00" in
+  Alcotest.(check string)
+    "bytes"
+    ("merlint-facts-3000000000000000c" ^ body)
+    (Codec.encode (F.Imports [ "Stdlib"; "B" ]));
+  match Codec.decode body with
+  | Ok (F.Imports [ "Stdlib"; "B" ]) -> ()
+  | Ok _ -> Alcotest.fail "decoded as another answer"
+  | Error e -> Alcotest.failf "decode: %s" e
+
+(* [Catalogue] (6) compiled from [Some "c.ml"] (1, then the string), holding
+   one nested source: "a.ml" as the module "A". Then the empty table: 16
+   bytes, 10 in hexadecimal. *)
+let test_encode_catalogue () =
+  let catalogue : F.catalogue =
+    {
+      compiled_from = Some "c.ml";
+      nested = [ { source = "a.ml"; name = "A" } ];
+    }
+  in
+  let body = "\x06\x01\x04c.ml\x01\x04a.ml\x01A" ^ "\x00" in
+  Alcotest.(check string)
+    "bytes"
+    ("merlint-facts-30000000000000010" ^ body)
+    (Codec.encode (F.Catalogue catalogue));
+  match Codec.decode body with
+  | Ok (F.Catalogue c) ->
+      Alcotest.(check (option string))
+        "compiled from" (Some "c.ml") c.compiled_from;
+      Alcotest.(check (list (pair string string)))
+        "nested"
+        [ ("a.ml", "A") ]
+        (List.map (fun (n : F.Nested.t) -> (n.source, n.name)) c.nested)
+  | Ok _ -> Alcotest.fail "decoded as another answer"
+  | Error e -> Alcotest.failf "decode: %s" e
+
+(* [Located] (7) of one file. Then the empty table: 8 bytes. *)
+let test_encode_located () =
+  let body = "\x07\x01\x04x.ml" ^ "\x00" in
+  Alcotest.(check string)
+    "bytes"
+    ("merlint-facts-30000000000000008" ^ body)
+    (Codec.encode (F.Located [ "x.ml" ]));
+  match Codec.decode body with
+  | Ok (F.Located [ "x.ml" ]) -> ()
+  | Ok _ -> Alcotest.fail "decoded as another answer"
+  | Error e -> Alcotest.failf "decode: %s" e
+
 let suite =
   ( "fact_codec",
     [
+      Alcotest.test_case "encoded imports" `Quick test_encode_imports;
+      Alcotest.test_case "encoded catalogue" `Quick test_encode_catalogue;
+      Alcotest.test_case "encoded located" `Quick test_encode_located;
       Alcotest.test_case "encoded parse" `Quick test_encode_parse;
       Alcotest.test_case "encoded failure" `Quick test_encode_failed;
       Alcotest.test_case "encoded facts" `Quick test_encode_facts;

@@ -158,7 +158,7 @@ let test_composed_imports () =
       Alcotest.(check (list string))
         "unavailable imports prove no production use" missing
         (findings (Error why)))
-    [ Merlin.Cmt.Unusable.Absent; Stale; Partial ]
+    [ Merlint.Fact.Absent; Stale; Partial ]
 
 let suite =
   let name, cases = Test_helpers.fixture_suite M.E610.rule in

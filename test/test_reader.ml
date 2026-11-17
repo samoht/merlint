@@ -393,6 +393,118 @@ let test_widen () =
     answers;
   Reader.stop t
 
+(* {1 Units}
+
+   What the reader reads of a built tree's units besides their facts, with the
+   compiler that built the tree: the units a unit imports and the files a
+   source's line directives name. *)
+
+let library =
+  [
+    ("lib/dune", "(library (name lib))\n");
+    ("lib/a.ml", "let x = B.y + 1\n");
+    ("lib/b.ml", "let y = 2\n");
+  ]
+
+let read p path =
+  In_channel.with_open_bin (Built_project.file p path) In_channel.input_all
+
+let imports p ?contents path =
+  let contents = match contents with Some c -> c | None -> read p path in
+  Reader.imports (Built_project.reader p) ~contents
+    (Fpath.v (Built_project.file p path))
+
+let unusable =
+  Alcotest.testable
+    (Fmt.of_to_string (function
+      | Merlint.Fact.Absent -> "absent"
+      | Stale -> "stale"
+      | Partial -> "partial"))
+    ( = )
+
+let names = Alcotest.(result (list string) unusable)
+
+(* A unit of the wrapped library [lib] reads its sibling through the alias
+   [Lib__B], the linker-level name the compiler records. A reading that
+   returned another unit's imports, or none, would miss [Lib__B] in [a] or find
+   it in [b]. *)
+let test_imports () =
+  Built_project.with_project library @@ fun p ->
+  match (imports p "lib/a.ml", imports p "lib/b.ml") with
+  | Ok a, Ok b ->
+      Alcotest.check Alcotest.bool "a imports its sibling" true
+        (List.mem "Lib__B" a);
+      Alcotest.check Alcotest.bool "a imports the standard library" true
+        (List.mem "Stdlib" a);
+      Alcotest.check Alcotest.bool "b does not import a" false
+        (List.mem "Lib__A" b)
+  | Error _, _ | _, Error _ -> Alcotest.fail "a built unit has no imports"
+
+(* The unit describes the bytes merlint reads: other bytes are other source. *)
+let test_imports_of_other_bytes () =
+  Built_project.with_project library @@ fun p ->
+  Alcotest.check names "edited" (Error Merlint.Fact.Stale)
+    (imports p ~contents:"let x = 3\n" "lib/a.ml");
+  Alcotest.check names "no unit" (Error Merlint.Fact.Absent)
+    (imports p ~contents:"" "lib/c.ml")
+
+(* An object directory's imports are its units', each read against the source
+   it records, whatever source file asked. *)
+let test_object_imports () =
+  Built_project.with_project library @@ fun p ->
+  let reader = Built_project.reader p in
+  let dir = Fpath.v (Built_project.file p "lib/.lib.objs") in
+  let sources =
+    List.map
+      (fun f -> Fpath.v (Built_project.file p f))
+      [ "lib/a.ml"; "lib/b.ml" ]
+  in
+  match Reader.object_imports reader ~sources dir with
+  | Ok imported ->
+      Alcotest.check Alcotest.bool "a unit's sibling" true
+        (List.mem "Lib__B" imported);
+      Alcotest.check Alcotest.bool "sorted, once each" true
+        (List.sort_uniq String.compare imported = imported)
+  | Error _ -> Alcotest.fail "a built object directory has no imports"
+
+let test_object_imports_of_an_unbuilt_source () =
+  Built_project.with_project library @@ fun p ->
+  let reader = Built_project.reader p in
+  let dir = Fpath.v (Built_project.file p "lib/.lib.objs") in
+  Alcotest.check names "a source the directory holds no unit of"
+    (Error Merlint.Fact.Absent)
+    (Reader.object_imports reader
+       ~sources:[ Fpath.v (Built_project.file p "lib/c.ml") ]
+       dir)
+
+(* OCaml manual, Lexical conventions, Line number directives: the lexer
+   changes locations only for a directive, never for its spelling inside a
+   string or a comment. *)
+let test_located () =
+  Built_project.with_project [] @@ fun p ->
+  let file = Fpath.v "/project/lib/catalogue.ml" in
+  let contents =
+    {|let literal = "# 1 \"false.ml\""
+(* # 1 "comment.ml" *)
+module First = struct
+# 1 "inputs/first.ml"
+let value = 1
+end
+module Second = struct
+# 1 "inputs/second.ml"
+let value = 2
+end
+|}
+  in
+  match Reader.located (Built_project.reader p) ~contents file with
+  | Ok paths ->
+      Alcotest.check
+        Alcotest.(list string)
+        "only lexer locations, resolved beside the owner"
+        [ "/project/lib/inputs/first.ml"; "/project/lib/inputs/second.ml" ]
+        (List.map Fpath.to_string paths)
+  | Error (`Msg e) -> Alcotest.failf "located: %s" e
+
 let suite =
   ( "reader",
     [
@@ -410,4 +522,11 @@ let suite =
       Alcotest.test_case "unstarted" `Quick test_unstarted;
       Alcotest.test_case "lookup" `Quick test_lookup;
       Alcotest.test_case "widen" `Quick test_widen;
+      Alcotest.test_case "imports" `Quick test_imports;
+      Alcotest.test_case "imports of other bytes" `Quick
+        test_imports_of_other_bytes;
+      Alcotest.test_case "object imports" `Quick test_object_imports;
+      Alcotest.test_case "object imports of an unbuilt source" `Quick
+        test_object_imports_of_an_unbuilt_source;
+      Alcotest.test_case "located" `Quick test_located;
     ] )

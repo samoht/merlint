@@ -45,6 +45,7 @@ let with_project files f =
   result
 
 let root t = t.root
+let reader t = t.reader
 let file t path = Filename.concat t.root path
 
 let facts t path =

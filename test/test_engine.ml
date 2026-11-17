@@ -9,7 +9,7 @@ let test_run_empty_filter () =
       let fs = Eio.Stdenv.fs env in
       let index () = Project_index.build ~fs ~monorepo:(Fpath.v ".") () in
       let result =
-        Engine.run ~fs
+        Engine.run
           ~load_file:(fun f -> In_channel.with_open_text f In_channel.input_all)
           ~filter ~index "."
       in
@@ -85,7 +85,7 @@ let run_on ?(spec = "none") ?(load_file = read_file) ?analyze_set ?watch root =
           ~monorepo:(Fpath.v root) ()
       in
       with_reader env ~filter root @@ fun reader ->
-      Engine.run ~fs ~load_file ~filter ?analyze_set ?watch
+      Engine.run ~load_file ~filter ?analyze_set ?watch
         ?reader:(Option.map Lazy.from_val reader)
         ~index root
 
@@ -690,7 +690,7 @@ let domains_asked root analyze_set =
           ~monorepo:(Fpath.v root) ()
       in
       ignore
-        (Engine.run ~domain_mgr ~fs ~load_file:read_file ~filter
+        (Engine.run ~domain_mgr ~load_file:read_file ~filter
            ~analyze_set:(List.map Fpath.v analyze_set)
            ~index root);
       Atomic.get asked
@@ -850,6 +850,8 @@ let test_catalogue_source_facts_start_at_its_own_bytes () =
               Alcotest.fail "second.ml has no facts"
           | Fact.Signature _ -> Alcotest.fail "a unit answered as a signature"
           | Fact.Parsed _ -> Alcotest.fail "a unit answered as a parse"
+          | Fact.Imports _ | Fact.Catalogue _ | Fact.Located _ ->
+              Alcotest.fail "a unit answered with no facts"
           | Fact.Failed reason -> Alcotest.failf "the reader failed: %s" reason))
 
 (* A catalogue holds the bytes its source had when the catalogue was written.

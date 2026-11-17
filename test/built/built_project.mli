@@ -11,6 +11,9 @@ val with_project : (string * string) list -> (t -> 'a) -> 'a
     with, and is [f] of the result. The directory is removed when [f] returns.
 *)
 
+val reader : t -> Merlint.Reader.t
+(** [reader t] is the reader of the compiler that built [t]. *)
+
 val root : t -> string
 (** [root t] is the project's directory. *)
 

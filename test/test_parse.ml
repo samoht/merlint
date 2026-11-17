@@ -11,7 +11,9 @@ let parsed ~filename content =
   match Built_project.parse p ~filename content with
   | F.Parsed parse -> parse
   | F.Failed reason -> failf "the reader failed: %s" reason
-  | F.Facts _ | F.Unusable _ | F.Signature _ -> fail "not a parse"
+  | F.Facts _ | F.Unusable _ | F.Signature _ | F.Imports _ | F.Catalogue _
+  | F.Located _ ->
+      fail "not a parse"
 
 let names (ds : F.Declaration.t list) =
   List.map (fun d -> d.F.Declaration.name) ds
