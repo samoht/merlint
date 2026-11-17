@@ -109,14 +109,16 @@ Test executable modules are not flagged - bin/common.ml should not require a tes
 
 Test a case runner: test.bc.exe prints the rules that test/cases/dune includes
 from their committed copy, dune.inc, so @runtest runs its modules and
-test/test_config.ml covers lib/config.ml:
+test/test_config.ml covers lib/config.ml, and lib/hold.ml, which no
+test_hold.ml names but test_config.ml calls, as a compiled test stanza's
+import would:
   $ (cd cases && dune build @check)
 
   $ merlint --build -r E605 cases/
   Dune root: $TESTCASE_ROOT/cases/
   Running merlint analysis...
   
-  Analyzing 3 files
+  Analyzing 4 files
   
   ✓ Code Quality (0 total issues)
   ✓ Code Style (0 total issues)
